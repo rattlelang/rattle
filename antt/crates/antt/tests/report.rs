@@ -2083,3 +2083,47 @@ fn a_twin_goes_by_its_abbrevs_name() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A consumer needs both the verdict and the trust record. Exit zero can leave
+/// open goals, and a clean trust record can accompany a check that stopped.
+#[test]
+fn primer_report_verdicts() {
+    let primer = workspace_root().join("docs/primer");
+    let check = |file: &str, flags: &[&str], code, verdict: &str, goals, clean, assumptions| {
+        let output = Command::new(common::antt_program())
+            .current_dir(&primer)
+            .args(["report", "--no-cache"])
+            .args(flags)
+            .arg(file)
+            .output()
+            .expect("run antt report");
+        let label = format!("{file} {flags:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(code),
+            "{label}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: serde_json::Value =
+            serde_json::from_slice(&output.stdout).expect("JSON report");
+        assert_eq!(report["verdict"], verdict, "{label}");
+        assert_eq!(report["holes"]["goals"], goals, "{label}");
+        assert_eq!(report["trust"]["clean"], clean, "{label}");
+        let assumed = report["trust"]["assumed"].as_array().expect("assumptions");
+        assert_eq!(assumed.len(), assumptions, "{label}");
+    };
+    let toy = "src/Toy.antt";
+    let holes = "src/Holes.antt";
+    check(toy, &[], 0, "accepted", 0, true, 0);
+    check(holes, &[], 1, "rejected:user", 3, true, 0);
+    check(
+        holes,
+        &["--allow-holes"],
+        0,
+        "accepted:with-holes",
+        3,
+        false,
+        3,
+    );
+    check(toy, &["--step-limit", "1"], 3, "step-limit", 0, true, 0);
+}

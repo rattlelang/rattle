@@ -64,6 +64,23 @@ cargo build --release -p antt -p antt-core
 
 Start with [the primer](docs/primer.md). See [the index](docs/README.md) for the rest of the documentation. [The standard library](lib/README.md) is in `lib/`, `editors/` has grammars for AnTT, and `antt lsp` provides a language server. Files ported from other projects are under `third_party/` and symlinked into the correct locations, so copy folders such as `lib/` with `cp -rL`.
 
+### Reading proof reports on Linux and Apple Silicon
+
+Run this quick check from the `antt` directory. It uses the [primer](docs/primer.md), bypasses the cache and needs no Rattle compiler.
+
+```sh
+cargo test --locked -p antt --test antt_report -- primer_report_verdicts --exact
+```
+
+| Input to `antt report --no-cache` from `docs/primer` | Exit | Verdict | What an agent should do |
+| --- | --- | --- | --- |
+| `src/Toy.antt` | 0 | `accepted` | Check the target and trust record before reporting success. |
+| `src/Holes.antt` | 1 | `rejected:user` | Inspect the three open goals. |
+| `--allow-holes src/Holes.antt` | 0 | `accepted:with-holes` | Surface the three assumptions and keep the task open. |
+| `--step-limit 1 src/Toy.antt` | 3 | `step-limit` | Report an inconclusive check. |
+
+Read `verdict`, `holes.goals` and `trust` together. Even a stopped check can have `trust.clean` set to true. A missing or malformed report gives no usable verdict. This checks AnTT source files only. It says nothing about a compiled Rattle executable.
+
 ## Trusted base
 
 This repository contains a fast AnTT kernel and a slow AnTT kernel, the latter of which was verified via [Aeneas](https://github.com/AeneasVerif/aeneas)[^5] (an interesting project would be to bootstrap, writing the fast AnTT kernel in Rattle). `antt check` trusts the fast kernel, the serializer and other code that pass terms to it, any cache from previous runs, any enabled native extensions, the third-party crates `libc`, `num-bigint`, and `mimalloc`, and the Rust toolchain. It also trusts that the elaborator and any plugins transform your source into the intended statement. As a final check for an important theorem, you can recheck it with a fresh cache and the slow kernel:

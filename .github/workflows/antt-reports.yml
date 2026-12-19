@@ -1,0 +1,34 @@
+name: AnTT reports
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'antt/**'
+      - '.github/workflows/antt-reports.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  primer:
+    if: github.repository == 'rattlelang/rattle'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: antt
+      - name: Check all four primer verdicts
+        working-directory: antt
+        shell: bash
+        run: |
+          uname -sm
+          rustc --version
+          cargo test --locked -j 3 -p antt --test antt_report -- primer_report_verdicts --exact | tee "$RUNNER_TEMP/primer.log"
+          grep -F 'test primer_report_verdicts ... ok' "$RUNNER_TEMP/primer.log"
