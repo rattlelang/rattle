@@ -4,14 +4,14 @@
 
 Anthropic marks the original release as unmaintained. We track changes to the upstream repository, review them for inclusion and develop our own improvements to the language, compiler, libraries and tools. This fork is independent of Anthropic.
 
-[Report a bug](https://github.com/rattlelang/rattle/issues/new?template=bug.yml) · [Propose a change](https://github.com/rattlelang/rattle/issues/new?template=proposal.yml) · [Contribute](CONTRIBUTING.md) · [Upstream status](https://github.com/rattlelang/rattle/actions/workflows/upstream.yml) · [Awesome Rattle](https://github.com/rattlelang/awesome-rattle) · [Join Discord](https://discord.gg/c6Ap8GQkFA)
+[Roadmap](ROADMAP.md) · [Report a bug](https://github.com/rattlelang/rattle/issues/new?template=bug.yml) · [Propose a change](https://github.com/rattlelang/rattle/issues/new?template=proposal.yml) · [Contribute](CONTRIBUTING.md) · [Upstream status](https://github.com/rattlelang/rattle/actions/workflows/upstream.yml) · [Awesome Rattle](https://github.com/rattlelang/awesome-rattle) · [Join Discord](https://discord.gg/c6Ap8GQkFA)
 
 > [!WARNING]
 > Rattle is not security audited, so it should not be used for deployment or verification of untrusted or malicious code.
 
 ## Community development
 
-Useful contributions include reproducible build instructions, clearer proof diagnostics and small examples that pair contracts with tests. We welcome independent work on the compiler, AnTT and the x86 model. Start with the [language guide](rattle/docs/GUIDE.md), the [AnTT primer](antt/docs/primer.md) or the [open questions](#open-questions).
+Our [roadmap](ROADMAP.md) prioritizes proof feedback for coding agents, AnTT on Apple Silicon and reproducible Linux builds. Start with the [language guide](rattle/docs/GUIDE.md), the [AnTT primer](antt/docs/primer.md) or the [open questions](#open-questions).
 
 The fork starts from [Anthropic’s initial release](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56). The [maintenance guide](CONTRIBUTING.md#tracking-upstream) explains how upstream changes are reviewed. The overview and benchmark claims below describe the original research release.
 

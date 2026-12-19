@@ -1,0 +1,30 @@
+name: Roadmap
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  scope:
+    if: github.repository == 'rattlelang/rattle'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the goal and evidence in the PR description
+        shell: python
+        run: |
+          import json, os, re, sys
+
+          with open(os.environ["GITHUB_EVENT_PATH"]) as event:
+              body = json.load(event)["pull_request"]["body"] or ""
+          body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+          goals = [line.strip() for line in body.splitlines()
+                   if line.strip().lower().startswith("roadmap:")]
+          if len(goals) != 1 or goals[0] not in {"Roadmap: AGENT", "Roadmap: MAC", "Roadmap: BASE"}:
+              sys.exit("Choose exactly one active goal from ROADMAP.md, e.g. Roadmap: MAC")
+          for heading in ("Change and motivation", "How to check it"):
+              section = re.search(r"^## " + heading + r" *\r?\n(.*?)(?=^## |\Z)", body, re.M | re.S)
+              if not section or not section[1].strip():
+                  sys.exit("Please fill in the section titled " + heading)

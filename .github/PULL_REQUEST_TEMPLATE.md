@@ -1,6 +1,8 @@
+Roadmap: <!-- Choose one active ID from https://github.com/rattlelang/rattle/blob/main/ROADMAP.md -->
+
 ## Change and motivation
 
-<!-- Link the issue or upstream commit. Explain how users are affected. -->
+<!-- Link the issue or credit the upstream author, PR and commit. Explain how users are affected. -->
 
 ## How to check it
 

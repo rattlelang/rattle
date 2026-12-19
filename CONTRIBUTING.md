@@ -10,6 +10,12 @@ Open issues and pull requests against [rattlelang/rattle](https://github.com/rat
 
 Keep reports free of secrets and private code. Use trusted inputs and isolated builds. The [threat model](rattle/docs/THREAT_MODEL.md) describes limitations of the research toolchain.
 
+## Scope and credit
+
+Choose one active goal from the [roadmap](ROADMAP.md). Put its ID on a line by itself, for example `Roadmap: MAC`. Fill in the change and verification sections. The automated check confirms that these fields are present. Maintainers review whether the change advances that goal and whether the evidence supports it.
+
+For an upstream patch, link the original PR and exact commit, name the author and explain any adaptations. Preserve authorship when importing commits. Reproduce the problem and rerun the same check against the proposed fix. A revision needs fresh review when its code changes.
+
 ## Preparing a change
 
 Fork **rattlelang/rattle** and create a branch from its latest `main`. Select **rattlelang/rattle → main** as the base when opening your pull request. GitHub may otherwise suggest the original repository.
