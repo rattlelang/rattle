@@ -4716,6 +4716,13 @@ fn info(
         ));
         ExitCode::from(2)
     };
+    // Only a colon in the last path component can introduce a position.
+    let name = spec
+        .rsplit_once(std::path::is_separator)
+        .map_or(spec, |(_, name)| name);
+    if !name.contains(':') {
+        return info_of_file(spec, json, no_cache, step_limit, natives, out);
+    }
     let stretch = a_stretch(spec);
     let mut parts = stretch.map_or(spec, |(from, _)| from).rsplitn(3, ':');
     let (col, line, file) = match (parts.next(), parts.next(), parts.next()) {
@@ -4723,10 +4730,6 @@ fn info(
             (Ok(l), Ok(c)) => (c, l, f.to_owned()),
             _ => return malformed(),
         },
-        // (no colon: a file)
-        (Some(f), None, None) if stretch.is_none() => {
-            return info_of_file(f, json, no_cache, step_limit, natives, out);
-        }
         _ => return malformed(),
     };
     if let Err(code) = natives_looked_at_with(&file, natives) {

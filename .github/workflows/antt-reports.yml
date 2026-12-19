@@ -24,11 +24,13 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: antt
-      - name: Check all four primer verdicts
+      - name: Check primer verdicts and file queries
         working-directory: antt
         shell: bash
         run: |
           uname -sm
           rustc --version
-          cargo test --locked -j 3 -p antt --test antt_report -- primer_report_verdicts --exact | tee "$RUNNER_TEMP/primer.log"
-          grep -F 'test primer_report_verdicts ... ok' "$RUNNER_TEMP/primer.log"
+          cargo test --locked -j 3 -p antt --test antt_report --test cli_info_fillings -- \
+            --exact primer_report_verdicts a_colon_in_a_directory_is_part_of_the_path | tee "$RUNNER_TEMP/antt.log"
+          grep -F 'test primer_report_verdicts ... ok' "$RUNNER_TEMP/antt.log"
+          grep -F 'test a_colon_in_a_directory_is_part_of_the_path ... ok' "$RUNNER_TEMP/antt.log"
