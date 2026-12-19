@@ -14,6 +14,8 @@ We want people and coding agents to write fast systems software and show exactly
 
 Start with [maximum](rattle/tests/programs/separate/a/src/lib.rt), its [specification](rattle/tests/programs/separate/a/specs/Lib.antt) and its [proof](rattle/tests/programs/separate/a/proofs/Lib.antt). Reverse the comparison so that the function returns 2 for inputs 2 and 7. Show which proof obligation fails. Repair only the function body and replay the check from a clean checkout.
 
+The [repair experiment](rattle/tests/programs/separate/repair.md) prepares all three inputs without editing your checkout. CI checks the inputs with simulated builds. The milestone still needs a proof failure and a successful repair on Linux.
+
 Tools must distinguish a verified result, a conditional result, a failed obligation, an unchecked build and an inconclusive run. A timeout, a missing report or an accepted proof with holes must never appear as an unconditional success.
 
 ### Where macOS stands
