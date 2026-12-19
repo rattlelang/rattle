@@ -25,6 +25,14 @@ AnTT is the proof assistant used by Rattle. Running it on a Mac is useful even w
 - **Faster iteration.** Measure cold builds, edit-to-feedback time, proof time and peak memory. Require repeatable gains on two workloads with unchanged proof results.
 - **Language design.** Explore embedding data with a checkable contract. A prototype must invalidate old results when an input changes.
 
+### From Rust to Rattle
+
+After the first repair, we want to see how much of a real Rust project an agent can port while keeping its behavior and making its guarantees explicit. These are candidates for future work.
+
+1. **Rust porting tools.** Start with one small Rust library. Have an agent identify unsupported features and dependencies, port one function and run the same tests against both versions. Show which contracts Rattle proved and which still need work.
+2. **JSON parsing.** Support JSON arrays of integers from 0 to 255. Prove that serializing a byte array and parsing it again returns the original bytes. Test that `[0,255]` succeeds and that `[256]` and `[1]x` fail.
+3. **TLS integration with [Rustls](https://github.com/rustls/rustls).** Model a client that sends application data only after Rustls reports a successful, authenticated handshake. Prove that rule for the client and test that a rejected certificate stops the request. List the [foreign-code assumptions](rattle/docs/THREAT_MODEL.md#with-foreign-code). The proof would cover the client’s decision to send and leave certificate validation and cryptography to Rustls and its providers.
+
 ## How work gets selected
 
 Choose one active ID per pull request. State what changes for users and how someone else can check it. We apply the same test to original work and to [upstream proposals](https://github.com/anthropics/rattle/pulls). Linked proposals still need review.
