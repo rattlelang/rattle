@@ -28,7 +28,9 @@ A verified program can still abort by running out of stack or heap, and the back
 
 ## Getting started
 
-You will need x86-64 Linux with AVX2, 16 GiB of memory, about 10 GB of disk, network access, gcc, and [Bazelisk](https://bazel.build/install/bazelisk) installed as `bazel`. [Build the compiler from source](#building-from-source), which takes four to six hours and also needs rustup and 32 GiB of memory, and then run the following from this folder.
+Use x86-64 Linux. The default [processor model](docs/THREAT_MODEL.md#the-machine) assumes x86-64-v3, which includes more than AVX2. [Check the CPU flags and build environment](bootstrap/README.md#check-the-linux-host) before starting a long build.
+
+For the examples below, allow 16 GiB of memory and about 10 GB of disk. You also need network access, gcc and [Bazelisk](https://bazel.build/install/bazelisk) installed as `bazel`. [Build the compiler from source](#building-from-source), which takes four to six hours and also needs rustup and 32 GiB of memory, and then run the following from this folder.
 
 ```sh
 echo hello | bazel run //tests/programs/cat   # prove a program that copies its input, and run it

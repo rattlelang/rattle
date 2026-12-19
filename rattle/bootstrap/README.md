@@ -2,6 +2,29 @@
 
 The Rattle compiler is written in Rattle, so something else has to compile it first. We use AnTT for this, which means that you can build the whole toolchain from source without a prebuilt Rattle binary. See [building from source](../README.md#building-from-source) for the commands.
 
+## Check the Linux host
+
+Run these commands from `rattle/` on the machine or VM that will execute the generated code. The CPU check reads a local file and needs no compiler or network access.
+
+```sh
+uname -sm                       # expect Linux x86_64
+awk -f bootstrap/check-cpu.awk /proc/cpuinfo
+```
+
+The default [processor assumption](../docs/THREAT_MODEL.md#the-machine) is x86-64-v3. An AVX2 flag alone misses requirements such as BMI2. The command compares every processor’s reported flags with the [13 features named by the backend](../compiler/backend/x86/inst/specs/Level.antt). Linux calls LZCNT `abm` and spells SSE4.1 and SSE4.2 `sse4_1` and `sse4_2`.
+
+- Exit 0 means the input lists those features for every processor. This is a partial check. It cannot certify the entire x86-64-v3 level, OS behavior, optional AVX-512 features or any proof.
+- Exit 1 identifies missing flags by processor. Check which features the VM exposes before running generated code.
+- Empty or malformed processor records give exit 2. Treat unreadable input or any other failure as inconclusive.
+
+Run `bash bootstrap/check-cpu-test.sh` to exercise the parser on synthetic records, including a second processor without BMI2. This works without a Linux host.
+
+### Record a baseline
+
+1. Record the Git revision, kernel, CPU check, available memory and free space. Check the checkout and temporary filesystem separately. Allow 32 GiB of RAM for the [bootstrap](../README.md#building-from-source) and 100 GB of disk for the [full tests](../README.md#testing). Build actions need a writable temporary directory that permits execution.
+2. Record the versions of Bash, GNU coreutils, GCC, Bazel and the Rust toolchain selected in `../antt`. Use the [pinned Bazel version](../.bazelversion) and the musl target from the build instructions. [Stage 0](steps.sh) uses Cargo for `x86_64-unknown-linux-musl`. Its [Rust flags](../bazel/rust.bzl) do not select x86-64-v3. Building AnTT alone cannot establish that later compiler stages will run.
+3. Follow the [source build](../README.md#building-from-source) in a fresh checkout. Save the [bootstrap script](../bootstrap.sh) exit status, its stage 4 and 5 comparison and the final compiler checksum together. Record the compiler tests and proof checks separately. Matching stage outputs establish reproducibility within this build. Compiler correctness is a separate question.
+
 ## Stages
 
 `bootstrap.sh` runs a fixed schedule, similar to rustc's.
