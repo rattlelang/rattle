@@ -2089,6 +2089,9 @@ fn a_twin_goes_by_its_abbrevs_name() {
 #[test]
 fn primer_report_verdicts() {
     let primer = workspace_root().join("docs/primer");
+    let toy = "src/Toy.antt";
+    let holes = "src/Holes.antt";
+    let source = std::fs::read_to_string(primer.join(holes)).expect("primer holes");
     let check = |file: &str, flags: &[&str], code, verdict: &str, goals, clean, assumptions| {
         let output = Command::new(common::antt_program())
             .current_dir(&primer)
@@ -2106,14 +2109,49 @@ fn primer_report_verdicts() {
         );
         let report: serde_json::Value =
             serde_json::from_slice(&output.stdout).expect("JSON report");
+        assert_eq!(report["file"], file, "{label}");
+        let module = if file == toy { "toy.Toy" } else { "toy.Holes" };
+        assert_eq!(report["module"], module, "{label}");
         assert_eq!(report["verdict"], verdict, "{label}");
         assert_eq!(report["holes"]["goals"], goals, "{label}");
         assert_eq!(report["trust"]["clean"], clean, "{label}");
         let assumed = report["trust"]["assumed"].as_array().expect("assumptions");
         assert_eq!(assumed.len(), assumptions, "{label}");
+        if file == holes {
+            let decls = report["declarations"].as_array().expect("declarations");
+            for (name, token) in [
+                ("unit_right₁", "?"),
+                ("unit_right₂", "?rest"),
+                ("unit_right₃", "{! hu u !}"),
+            ] {
+                let decl = decls.iter().find(|d| d["name"] == name).expect(name);
+                assert_eq!(decl["status"], "has-holes", "{label}: {name}");
+                assert_eq!(decl["assumed"], assumptions != 0, "{label}: {name}");
+                if assumptions != 0 {
+                    let qualified = format!("{module}.{name}");
+                    assert!(assumed.iter().any(|a| *a == qualified), "{label}: {name}");
+                }
+                let goals = decl["goals"].as_array().expect("goals");
+                assert_eq!(goals.len(), 1, "{label}: {name}");
+                let goal = &goals[0];
+                assert_eq!(goal["id"], format!("{name}/?0"), "{label}");
+                // Anchor each hole to its clause to skip examples in comments.
+                let clause = source.find(&format!("\n  {name} ")).expect(name);
+                let start = clause + source[clause..].find(token).expect(name);
+                let prefix = &source[..start];
+                let line = prefix.lines().count();
+                let column = prefix.lines().next_back().expect(name).chars().count() + 1;
+                let span = &goal["span"];
+                assert_eq!(span["file"], file, "{label}: {name}");
+                let bytes = serde_json::json!([start, start + token.len()]);
+                let from = serde_json::json!([line, column]);
+                let to = serde_json::json!([line, column + token.chars().count()]);
+                assert_eq!(span["bytes"], bytes, "{label}: {name}");
+                assert_eq!(span["start"], from, "{label}: {name}");
+                assert_eq!(span["end"], to, "{label}: {name}");
+            }
+        }
     };
-    let toy = "src/Toy.antt";
-    let holes = "src/Holes.antt";
     check(toy, &[], 0, "accepted", 0, true, 0);
     check(holes, &[], 1, "rejected:user", 3, true, 0);
     check(
