@@ -81,6 +81,21 @@ cargo test --locked -p antt --test antt_report -- primer_report_verdicts --exact
 
 Read `verdict`, `holes.goals` and `trust` together. Even a stopped check can have `trust.clean` set to true. A missing or malformed report gives no usable verdict. This checks AnTT source files only. It says nothing about a compiled Rattle executable.
 
+### Run the portability checks
+
+From the repository root on Apple Silicon or x86-64 Linux, use the Rust and C toolchains described [above](#getting-started). Cargo builds the test binaries on the first run. A Rattle bootstrap is unnecessary.
+
+```sh
+bash antt/tools/check-portability.sh
+```
+
+The [AnTT reports workflow](../.github/workflows/antt-reports.yml) runs the same seven tests on both platforms. The command fails if Cargo fails or any named test fails to report a pass, including a renamed or ignored test.
+
+- The primer checks the four verdicts above. Three more tests cover paths containing colons, a missing records directory and failing values in a proof report.
+- Two tests exercise imports on case-insensitive filesystems and invalid filenames. The seventh checks how the language server responds when it cannot write its log.
+
+Three other stream tests need cache files that the current macOS build does not produce. This selection leaves cache reuse and invalidation open. It does not build the Rattle compiler or establish native macOS support.
+
 ## Trusted base
 
 This repository contains a fast AnTT kernel and a slow AnTT kernel, the latter of which was verified via [Aeneas](https://github.com/AeneasVerif/aeneas)[^5] (an interesting project would be to bootstrap, writing the fast AnTT kernel in Rattle). `antt check` trusts the fast kernel, the serializer and other code that pass terms to it, any cache from previous runs, any enabled native extensions, the third-party crates `libc`, `num-bigint`, and `mimalloc`, and the Rust toolchain. It also trusts that the elaborator and any plugins transform your source into the intended statement. As a final check for an important theorem, you can recheck it with a fresh cache and the slow kernel:

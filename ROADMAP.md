@@ -18,7 +18,9 @@ Tools must distinguish a verified result, a conditional result, a failed obligat
 
 ### Where macOS stands
 
-AnTT is the proof assistant used by Rattle. Running it on a Mac is useful even while the [full compiler bootstrap](rattle/README.md#building-from-source) requires x86-64 Linux. We’re evaluating [cache identity](https://github.com/anthropics/rattle/pull/83) and [portable tests](https://github.com/anthropics/rattle/pull/134) together. Native Apple Silicon code generation and end-to-end verification on Darwin would need a separate design.
+You can [run seven standalone AnTT checks](antt/README.md#run-the-portability-checks) on Apple Silicon and x86-64 Linux. They cover proof reports, command-line diagnostics, filesystem differences and language server logging. Three more stream tests still need a working macOS cache. Next, compare reuse, rebuild invalidation and uncached results before relying on [cache identity](https://github.com/anthropics/rattle/pull/83).
+
+The [full Rattle bootstrap](rattle/README.md#building-from-source) still requires x86-64 Linux. Native Apple Silicon code generation and end-to-end verification on Darwin need a separate design.
 
 ## Later
 
@@ -37,6 +39,6 @@ After the first repair, we want to see how much of a real Rust project an agent 
 
 Choose one active ID per pull request. State what changes for users and how someone else can check it. We apply the same test to original work and to [upstream proposals](https://github.com/anthropics/rattle/pulls). Linked proposals still need review.
 
-We finish one maintainer-led change at a time. New goals, breaking changes, weaker guarantees and changes to trusted code need a design decision before implementation. If a proposal doesn’t fit, [open a discussion in an issue](https://github.com/rattlelang/rattle/issues/new?template=proposal.yml) before writing a patch.
+We keep at most one maintainer pull request open per active goal, up to three in total. Independent work can proceed in parallel. We merge one change at a time and recheck the others against the updated branch. New goals, breaking changes, weaker guarantees and changes to trusted code need a design decision before implementation. If a proposal doesn’t fit, [open a discussion in an issue](https://github.com/rattlelang/rattle/issues/new?template=proposal.yml) before writing a patch.
 
 [Contributing](CONTRIBUTING.md) · [Open pull requests](https://github.com/rattlelang/rattle/pulls) · [Known limitations](rattle/docs/THREAT_MODEL.md)

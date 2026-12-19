@@ -24,16 +24,10 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: antt
-      - name: Check AnTT reports and command-line diagnostics
+      - name: Check standalone AnTT reports and portability
         working-directory: antt
         shell: bash
         run: |
           uname -sm
           rustc --version
-          cargo test --locked -j 3 -p antt --test antt_report --test cli_info_fillings --test cli_flags --test grind -- \
-            --exact primer_report_verdicts a_colon_in_a_directory_is_part_of_the_path \
-            a_refusal_keeps_values_that_the_message_leaves_out recheck_links_needs_a_records_folder | tee "$RUNNER_TEMP/antt.log"
-          grep -F 'test primer_report_verdicts ... ok' "$RUNNER_TEMP/antt.log"
-          grep -F 'test a_colon_in_a_directory_is_part_of_the_path ... ok' "$RUNNER_TEMP/antt.log"
-          grep -F 'test a_refusal_keeps_values_that_the_message_leaves_out ... ok' "$RUNNER_TEMP/antt.log"
-          grep -F 'test recheck_links_needs_a_records_folder ... ok' "$RUNNER_TEMP/antt.log"
+          bash tools/check-portability.sh
