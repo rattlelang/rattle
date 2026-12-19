@@ -96,6 +96,36 @@ The [AnTT reports workflow](../.github/workflows/antt-reports.yml) runs the same
 
 Three other stream tests need cache files that the current macOS build does not produce. This selection leaves cache reuse and invalidation open. It does not build the Rattle compiler or establish native macOS support.
 
+### Check what a second build reuses
+
+Run these checks from `antt/` with Python 3 and trusted local binaries. The [comparison](tools/check-cache.py) copies the [incremental checking fixture](fixtures/surface/libraries/incr/src/Top.antt) and gives every run in one comparison the same temporary cache. It leaves your usual cache alone.
+
+On x86-64 Linux, link the same sources twice with different ELF symbol hash tables. Use the same Cargo profile and target directory for both links. With the default target directory, run the following in Bash.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  for style in gnu both; do
+    cargo rustc --locked -j 2 -p antt --bin antt -- -C link-arg="-Wl,--hash-style=$style"
+    cp target/debug/antt "$work/antt-$style"
+  done
+  python3 tools/check-cache.py "$work/antt-gnu" "$work/antt-both"
+)
+```
+
+The first build should check `p` and its imports from scratch. A copy of that binary should reuse the results and disclose that trust. The second build must check everything again before it can reuse its own results. Its final `--no-cache` run must check everything afresh. Passing the same binary twice must fail. If the linker cannot produce distinct build IDs, the experiment cannot establish invalidation.
+
+On Apple Silicon, the current checker cannot identify its build through `/proc/self/exe`. Check that repeated runs and an explicit uncached run do fresh work.
+
+```sh
+cargo build --locked -p antt
+python3 tools/check-cache.py --expect-unavailable target/debug/antt
+```
+
+A pass here confirms the fallback. It leaves macOS cache reuse and invalidation untested. Run `python3 tools/test-check-cache.py` for the synthetic controls without building AnTT.
+
 ## Trusted base
 
 This repository contains a fast AnTT kernel and a slow AnTT kernel, the latter of which was verified via [Aeneas](https://github.com/AeneasVerif/aeneas)[^5] (an interesting project would be to bootstrap, writing the fast AnTT kernel in Rattle). `antt check` trusts the fast kernel, the serializer and other code that pass terms to it, any cache from previous runs, any enabled native extensions, the third-party crates `libc`, `num-bigint`, and `mimalloc`, and the Rust toolchain. It also trusts that the elaborator and any plugins transform your source into the intended statement. As a final check for an important theorem, you can recheck it with a fresh cache and the slow kernel:

@@ -31,3 +31,20 @@ jobs:
           uname -sm
           rustc --version
           bash tools/check-portability.sh
+      - name: Check cache report controls
+        working-directory: antt
+        run: python3 tools/test-check-cache.py
+      - name: Check fresh reports without macOS cache support
+        if: runner.os == 'macOS'
+        working-directory: antt
+        run: python3 tools/check-cache.py --expect-unavailable target/debug/antt
+      - name: Compare two Linux builds sharing one cache
+        if: runner.os == 'Linux'
+        working-directory: antt
+        shell: bash
+        run: |
+          for style in gnu both; do
+            cargo rustc --locked --offline -j 2 -p antt --bin antt -- -C link-arg="-Wl,--hash-style=$style"
+            cp target/debug/antt "$RUNNER_TEMP/antt-$style"
+          done
+          python3 tools/check-cache.py "$RUNNER_TEMP/antt-gnu" "$RUNNER_TEMP/antt-both"
