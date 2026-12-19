@@ -32,3 +32,14 @@ sh_test(
         "cpu:8",
     ],
 )
+
+sh_test(
+    name = "check_test",
+    size = "small",
+    srcs = ["check_test.sh"],
+    args = ["$(rootpath :check.sh)"],
+    data = [
+        "check.sh",
+        "compare.awk",
+    ],
+)
