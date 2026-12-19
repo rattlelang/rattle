@@ -18,7 +18,11 @@ Tools must distinguish a verified result, a conditional result, a failed obligat
 
 ### Where macOS stands
 
-You can [run seven standalone AnTT checks](antt/README.md#run-the-portability-checks) on Apple Silicon and x86-64 Linux. They cover proof reports, command-line diagnostics, filesystem differences and language server logging. Three more stream tests still need a working macOS cache. Next, compare reuse, rebuild invalidation and uncached results before relying on [cache identity](https://github.com/anthropics/rattle/pull/83).
+You can [run seven standalone AnTT checks](antt/README.md#run-the-portability-checks) on Apple Silicon and x86-64 Linux. They cover proof reports, command-line diagnostics, filesystem differences and language server logging.
+
+In the [cache comparison](antt/README.md#check-what-a-second-build-reuses) on x86-64 Linux, a copy of the first AnTT binary reused its results for `incr.Top` and its imports. Relinking unchanged sources with a different build ID forced a fresh check. The next run reused those results, and `--no-cache` checked everything afresh.
+
+On Apple Silicon, every run checked from scratch. Cache reuse and invalidation remain untested there. Before relying on a proposed [cache identity](https://github.com/anthropics/rattle/pull/83), repeat the comparison on macOS and pass the three stream tests that still need a working cache.
 
 The [full Rattle bootstrap](rattle/README.md#building-from-source) still requires x86-64 Linux. Native Apple Silicon code generation and end-to-end verification on Darwin need a separate design.
 
