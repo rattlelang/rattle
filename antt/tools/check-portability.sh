@@ -44,6 +44,6 @@ tests=(
     tests::the_walk::behind_a_row::a_path_goes_down_behind_each_of_several_rows
     tests::modules::a_name_that_cannot_be_read_by_eye_is_an_error_not_a_skip
 )
-check -p antt-elab --lib
+check -p antt-elab --lib --config 'profile.test.package.antt-elab.opt-level=0'
 
 echo "Seven standalone AnTT tests passed. Cache reuse, Rattle bootstrap and native code generation were not tested."

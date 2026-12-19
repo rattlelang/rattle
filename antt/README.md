@@ -92,7 +92,7 @@ bash antt/tools/check-portability.sh
 The [AnTT reports workflow](../.github/workflows/antt-reports.yml) runs the same seven tests on both platforms. The command fails if Cargo fails or any named test fails to report a pass, including a renamed or ignored test.
 
 - The primer checks the four verdicts above. Three more tests cover paths containing colons, a missing records directory and failing values in a proof report.
-- Two tests exercise imports on case-insensitive filesystems and invalid filenames. The seventh checks how the language server responds when it cannot write its log.
+- Two tests exercise imports on case-insensitive filesystems and invalid filenames. To shorten compilation, the script builds `antt-elab` without optimization only for these two tests. The seventh checks how the language server responds when it cannot write its log.
 
 Three other stream tests need cache files that the current macOS build does not produce. This selection leaves cache reuse and invalidation open. It does not build the Rattle compiler or establish native macOS support.
 
