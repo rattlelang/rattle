@@ -14,6 +14,8 @@ case ${CARGO_TARGET_DIR:-} in
     *) export CARGO_TARGET_DIR="$PWD/$CARGO_TARGET_DIR" ;;
 esac
 unset CDPATH
+# Compare checked-in reports even if the caller set the update flag to an empty value.
+unset ANTT_BLESS_REPORT_GOLDENS
 cd "$(dirname "$0")/.."
 log=$(mktemp "${TMPDIR:-/tmp}/antt-portability.XXXXXXXX")
 trap 'rm -- "$log"' EXIT
@@ -32,6 +34,7 @@ check() {
 
 tests=(
     primer_report_verdicts
+    report_goldens
     a_colon_in_a_directory_is_part_of_the_path
     recheck_links_needs_a_records_folder
     a_refusal_keeps_values_that_the_message_leaves_out
@@ -46,4 +49,4 @@ tests=(
 )
 check -p antt-elab --lib --config 'profile.test.package.antt-elab.opt-level=0'
 
-echo "Seven standalone AnTT tests passed. Cache reuse, Rattle bootstrap and native code generation were not tested."
+echo "Eight standalone AnTT tests passed. Cache reuse, Rattle bootstrap and native code generation were not tested."

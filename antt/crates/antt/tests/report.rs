@@ -109,6 +109,14 @@ fn report_goldens() {
     );
     let bless = std::env::var_os("ANTT_BLESS_REPORT_GOLDENS").is_some();
     let mut failures = Vec::new();
+    // Each surface fixture verdict needs an example, even when renewing the goldens.
+    let outcomes = [
+        ("accepted", Some(0)),
+        ("accepted:with-axioms", Some(0)),
+        ("accepted:with-holes", Some(0)),
+        ("rejected:user", Some(1)),
+    ];
+    let mut missing = std::collections::BTreeSet::from(outcomes.map(|(name, _)| name));
     for golden in &goldens {
         let fixture = golden.with_extension("").with_extension("antt");
         let rel = fixture.strip_prefix(&root).expect("under the root");
@@ -168,6 +176,23 @@ fn report_goldens() {
                 continue;
             }
         };
+        let verdict = got["verdict"].as_str().unwrap_or("");
+        if outcomes.contains(&(verdict, out.status.code()))
+            && (verdict != "accepted:with-holes" || flagged)
+        {
+            missing.remove(verdict);
+        } else {
+            failures.push(format!(
+                "{}: unexpected verdict {} with {} (allow-holes: {flagged}); stderr: {}",
+                rel.display(),
+                got["verdict"],
+                out.status,
+                String::from_utf8_lossy(&out.stderr)
+            ));
+            if bless {
+                continue;
+            }
+        }
         let pretty = serde_json::to_string_pretty(&got).expect("serializes") + "\n";
         if bless {
             // (into the repository's own fixtures, whose `mod` lines are written by hand)
@@ -197,9 +222,14 @@ fn report_goldens() {
             ));
         }
     }
+    for name in missing {
+        failures.push(format!(
+            "no report golden exercised {name} with its expected exit status"
+        ));
+    }
     assert!(
         failures.is_empty(),
-        "{} report golden(s) out of date (ANTT_BLESS_REPORT_GOLDENS=1 renews them — read the diff):\n{}",
+        "{} report golden check(s) failed (ANTT_BLESS_REPORT_GOLDENS=1 renews output — read the diff):\n{}",
         failures.len(),
         failures.join("\n")
     );

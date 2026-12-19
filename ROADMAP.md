@@ -18,7 +18,7 @@ Tools must distinguish a verified result, a conditional result, a failed obligat
 
 ### Where macOS stands
 
-You can [run seven standalone AnTT checks](antt/README.md#run-the-portability-checks) on Apple Silicon and x86-64 Linux. They cover proof reports, command-line diagnostics, filesystem differences and language server logging.
+You can [run eight standalone AnTT checks](antt/README.md#run-the-portability-checks) on Apple Silicon and x86-64 Linux. Both platforms compare normalized reports and exit codes against the same examples. The other checks cover the primer, command-line diagnostics, filesystem differences and language server logging.
 
 In the [cache comparison](antt/README.md#check-what-a-second-build-reuses) on x86-64 Linux, a copy of the first AnTT binary reused its results for `incr.Top` and its imports. Relinking unchanged sources with a different build ID forced a fresh check. The next run reused those results, and `--no-cache` checked everything afresh.
 

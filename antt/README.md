@@ -89,10 +89,12 @@ From the repository root on Apple Silicon or x86-64 Linux, use the Rust and C to
 bash antt/tools/check-portability.sh
 ```
 
-The [AnTT reports workflow](../.github/workflows/antt-reports.yml) runs the same seven tests on both platforms. The command fails if Cargo fails or any named test fails to report a pass, including a renamed or ignored test.
+The [AnTT reports workflow](../.github/workflows/antt-reports.yml) runs the same eight tests on both platforms. The command fails if Cargo fails or any named test fails to report a pass, including a renamed or ignored test.
 
-- The primer checks the four verdicts above. Three more tests cover paths containing colons, a missing records directory and failing values in a proof report.
-- Two tests exercise imports on case-insensitive filesystems and invalid filenames. To shorten compilation, the script builds `antt-elab` without optimization only for these two tests. The seventh checks how the language server responds when it cannot write its log.
+- The primer checks the four verdicts above.
+- Both platforms compare normalized JSON reports against the same [checked-in fixtures](fixtures/surface) and check the exit code for each verdict. Of the 62 current cases, 57 expect a user error and exit 1. The other five exit 0. Three are accepted outright, one relies on an axiom and one admits holes under `--allow-holes`. [Normalization](crates/antt/tests/report.rs) leaves out build IDs, timings, step counts and other variable details. The script unsets `ANTT_BLESS_REPORT_GOLDENS` to avoid updating the expected reports during a check.
+- Four tests cover paths containing colons, a missing records directory, failing values in a proof report and a language server that cannot write its log.
+- Two tests exercise imports on case-insensitive filesystems and invalid filenames. To shorten compilation, the script builds `antt-elab` without optimization only for these two tests.
 
 Three other stream tests need cache files that the current macOS build does not produce. This selection leaves cache reuse and invalidation open. It does not build the Rattle compiler or establish native macOS support.
 
