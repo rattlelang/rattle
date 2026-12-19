@@ -22,6 +22,10 @@ enum To {
     NoRoom,
 }
 
+fn full_device() -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new().write(true).open("/dev/full")
+}
+
 impl To {
     fn stdio(self) -> Stdio {
         match self {
@@ -30,10 +34,7 @@ impl To {
                 drop(reader);
                 writer.into()
             }
-            To::NoRoom => {
-                let full = std::fs::OpenOptions::new().write(true).open("/dev/full");
-                full.expect("/dev/full").into()
-            }
+            To::NoRoom => full_device().expect("/dev/full").into(),
         }
     }
 }
@@ -307,8 +308,14 @@ fn the_language_server_goes_on_where_its_log_cannot_be_written() {
     // (PREMISE: the session writes a line of its log)
     assert!(log.contains("antt lsp: "), "{log}");
     assert_eq!(status, Some(0), "{log}");
-    for to in [To::NoReader, To::NoRoom] {
-        let (ends, answered, _) = session(to.stdio());
+    let check = |log, to: To| {
+        let (ends, answered, _) = session(log);
         assert_eq!((ends, answered), (status, answers.clone()), "{to:?}");
+    };
+    check(To::NoReader.stdio(), To::NoReader);
+    match full_device() {
+        Ok(full) => check(full.into(), To::NoRoom),
+        Err(e) if cfg!(target_os = "macos") && e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => panic!("cannot open /dev/full: {e}"),
     }
 }
