@@ -79,6 +79,40 @@ fn a_flag_twice_or_unknown_is_a_usage_error() {
     }
 }
 
+#[test]
+fn recheck_links_needs_a_records_folder() {
+    let flag = "--recheck-links";
+    let missing = |args: &[&str]| {
+        let o = antt(args);
+        assert_eq!(o.status.code(), Some(2), "{args:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&o.stderr).trim(),
+            "antt: --recheck-links needs DIR, the folder of records",
+            "{args:?}"
+        );
+    };
+    for cmd in ["check", "print", "nf", "type", "report"] {
+        missing(&[cmd, flag]);
+    }
+    let core = church();
+    // --interfaces is taken first, wherever it stands.
+    missing(&["check", &core, "--interfaces", flag]);
+    missing(&["check", &core, flag, "--interfaces"]);
+    for args in [
+        &["info", &core, flag][..],
+        &["check", &core, flag, "records", flag],
+    ] {
+        let o = antt(args);
+        assert!(is_usage_error(&o), "{args:?}: {o:?}");
+        assert!(String::from_utf8_lossy(&o.stderr).contains("`--recheck-links` is not a flag"));
+    }
+    // A directory name can itself look like a flag.
+    for dir in ["-records", "--no-cache"] {
+        let o = antt(&["check", &core, flag, dir]);
+        assert_eq!(o.status.code(), Some(0), "{dir}: {o:?}");
+    }
+}
+
 /// `antt --version` prints one line on standard output, with the build's stamp, and exits 0. The help names whom a bug is reported to.
 #[test]
 fn the_version_is_one_line_and_the_help_has_an_address() {

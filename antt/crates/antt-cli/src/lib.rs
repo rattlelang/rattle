@@ -5817,8 +5817,13 @@ fn take_flags(
     use antt_elab::interface::Taken;
     let is_told = !is(&["info", "tokens", "interface"]);
     let on_trust = is_told && take_flag(args, "--interfaces");
-    let links = args.iter().position(|a| a == "--recheck-links");
-    let links = links.filter(|k| is_told && k + 1 < args.len());
+    let links = args.iter().position(|a| is_told && a == "--recheck-links");
+    if links.is_some_and(|k| k + 1 == args.len()) {
+        say(format_args!(
+            "antt: --recheck-links needs DIR, the folder of records"
+        ));
+        return Err(ExitCode::from(2));
+    }
     let interfaces = match links.and_then(|k| args.drain(k..k + 2).next_back()) {
         Some(folder) => Taken::Linked(folder.into()),
         None if on_trust => Taken::Unlinked,
