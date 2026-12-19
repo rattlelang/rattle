@@ -2046,6 +2046,56 @@ u : (f : ℕ → ℕ) ({names} : ℕ) → 5 ≤ x13 → f ({sum}) + x0 ≡ {sum}
     );
 }
 
+/// Only all zeros refute these goals. The tactic hands over at most 24 rows.
+#[test]
+fn a_refusal_keeps_values_that_the_message_leaves_out() {
+    // Variables, pairs in the report, pairs in the message.
+    let cases = [(12, 12, 12), (13, 13, 13), (14, 14, 12), (25, 24, 12)];
+    let mut text = HEAD.to_owned();
+    for (n, _, _) in cases {
+        let vars: Vec<_> = (0..n).map(|i| format!("x{i}")).collect();
+        let (names, sum) = (vars.join(" "), vars.join(" + "));
+        text += &format!("g{n} : ({names} : ℕ) → 0 < {sum}\ng{n} {names} = grind arith\n\n");
+    }
+    let out = run("reported-values", &[("Lib.antt", &text)]);
+    assert_eq!(out.status.code(), Some(1));
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("a report");
+    assert_eq!(doc["verdict"], "rejected:user");
+    let declarations = doc["declarations"].as_array().expect("declarations");
+    for (n, kept, shown) in cases {
+        let name = format!("g{n}");
+        let d = declarations
+            .iter()
+            .find(|d| d["name"] == name)
+            .expect(&name);
+        assert_eq!(d["status"], "rejected", "{name}");
+        let error = &d["errors"][0];
+        assert_eq!(error["matter"]["code"], "grind-goal-fails", "{error}");
+        let at = &error["matter"]["found"]["at"];
+        let values = at["values"].as_array().expect("values");
+        assert_eq!(values.len(), kept, "{name}");
+        assert_eq!(at["more"], n - kept, "{name}");
+        let printed = |term: &serde_json::Value| {
+            let i = term["term"].as_u64().expect("term index") as usize;
+            error["terms"][i]["text"].as_str().expect("term text")
+        };
+        for (i, pair) in values.iter().enumerate() {
+            assert_eq!(printed(&pair["term"]), format!("x{i}"), "{name}");
+            assert_eq!(printed(&pair["value"]), "0", "{name}");
+        }
+        let words = error["message"].as_str().expect("message");
+        assert_eq!(words.matches("` = `").count(), shown, "{words}");
+        if n > shown {
+            assert!(
+                words.contains(&format!("and {} more terms", n - shown)),
+                "{words}"
+            );
+        } else {
+            assert!(!words.contains("more terms"), "{words}");
+        }
+    }
+}
+
 /// A shut definition in the goal or in a hypothesis is tried on an `unfolding` line; in a signature, where no line serves, it is named.
 #[test]
 fn a_shut_definition_gets_a_trial_run() {
