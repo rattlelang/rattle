@@ -54,11 +54,23 @@ build/bank
 
 ## Building from source
 
-Bootstrapping the compiler takes four to six hours on 12 cores with 32 GiB of memory. You will need [rustup](https://rustup.rs), network access, Bash 4.4 or later, the GNU command line tools (coreutils 8.31 or later), and the x86 model in `../x86-model`. Then run:
+Bootstrapping the compiler takes four to six hours on 12 cores with 32 GiB of memory. You will need [rustup](https://rustup.rs), network access, Bash 4.4 or later, the GNU command line tools (coreutils 8.31 or later), and the x86 model in `../x86-model`.
 
-```sh
-(cd ../antt && rustup target add x86_64-unknown-linux-musl)
-./bootstrap.sh
+Run this block in Bash from `rattle/` and save the output for your [build record](bootstrap/README.md#record-a-baseline). The subshell clears three environment overrides for this build only. Check for directory overrides and direct binaries on your `PATH` before starting. The commands print the selected versions without enforcing the [pinned nightly](../antt/rust-toolchain.toml).
+
+```bash
+(
+  set -euo pipefail
+  unset RUSTUP_TOOLCHAIN RUSTC CARGO_BUILD_RUSTC
+  cd ../antt
+  rustup show active-toolchain
+  rustc -vV
+  cargo -vV
+  rustup target add x86_64-unknown-linux-musl
+  rustup target list --installed | grep -Fx x86_64-unknown-linux-musl
+  cd ../rattle
+  ./bootstrap.sh
+)
 ```
 
 This builds AnTT with Cargo, uses AnTT to build a first compiler, and then rebuilds the compiler with itself four times, checking that the last two builds match byte for byte. The result is in `build/rattle`. A healthy run can be silent for an hour, and it prints a harmless note that some functions aren't compiled. After editing the compiler or the logic, run `./bootstrap.sh build/rattle` to rebuild from your existing compiler in about 45 minutes.
