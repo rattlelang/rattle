@@ -2,17 +2,25 @@ name: AnTT reports
 on:
   pull_request:
     branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
     paths:
       - 'antt/**'
+      - '!antt/README.md'
+      - '!antt/docs/**/*.md'
       - '.github/workflows/antt-reports.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Isolate draft and manual events so they cannot cancel a review run.
+concurrency:
+  group: antt-reports-${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: true
+
 jobs:
   primer:
-    if: github.repository == 'rattlelang/rattle'
+    if: github.repository == 'rattlelang/rattle' && (github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft)
     strategy:
       fail-fast: false
       matrix:
@@ -24,6 +32,14 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: antt
+      # Keep compiled artifacts and AnTT proof caches local to this job.
+      - name: Cache Cargo registry downloads
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: antt-registry-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('antt/Cargo.lock') }}
       - name: Check standalone AnTT reports and portability
         working-directory: antt
         shell: bash
