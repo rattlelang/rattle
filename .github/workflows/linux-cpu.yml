@@ -3,7 +3,9 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'rattle/bootstrap.sh'
       - 'rattle/bootstrap/check-cpu*'
+      - 'rattle/bootstrap/check-stages-test.sh'
       - '.github/workflows/linux-cpu.yml'
 
 permissions:
@@ -19,6 +21,8 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: rattle/bootstrap
+      - name: Test the bootstrap driver with simulated stages
+        run: bash rattle/bootstrap/check-stages-test.sh
       - name: Check synthetic records
         run: bash rattle/bootstrap/check-cpu-test.sh
       - name: Parse the runner's CPU flags

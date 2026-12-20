@@ -19,6 +19,12 @@ The default [processor assumption](../docs/THREAT_MODEL.md#the-machine) is x86-6
 
 Run `bash bootstrap/check-cpu-test.sh` to exercise the parser on synthetic records, including a second processor without BMI2. This works without a Linux host.
 
+### Test the bootstrap driver
+
+From `rattle/`, run `bash bootstrap/check-stages-test.sh`. It runs [bootstrap.sh](../bootstrap.sh) in a temporary directory with simulated compiler steps. Matching stages must install the compiler and print its checksum. A difference in a nested file or a failed stage 5 must leave no installed compiler, even if one existed before the run.
+
+This quick check does not build Rattle or establish that real stages 4 and 5 match.
+
 ### Record a baseline
 
 1. Record the Git revision, kernel, CPU check, available memory and free space. Check the checkout and temporary filesystem separately. Allow 32 GiB of RAM for the [bootstrap](../README.md#building-from-source) and 100 GB of disk for the [full tests](../README.md#testing). Build actions need a writable temporary directory that permits execution.
