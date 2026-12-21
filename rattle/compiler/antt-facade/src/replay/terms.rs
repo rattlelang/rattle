@@ -40,7 +40,6 @@ use crate::outline::unescaped;
 use crate::packed::Named;
 use crate::packed::Subterm;
 use crate::positions::has_dollar_pattern;
-use crate::positions::values_in_patterns;
 use crate::project::Path;
 use crate::term::Snippet;
 use crate::term::Term;
@@ -444,23 +443,14 @@ impl<'t> Replay<'_, '_, '_, 't> {
         let text = self
             .filling
             .stretch(self.snippets.partition_point(|other| *other < snippet));
+        if snippet.text.contains('↦') {
+            self.texts_with_cases.push(text);
+        }
         let node = self.filling.term(&mut self.names, group, text, &self.scope);
 
         // A macro's `$name` reads as its value, even in a pattern.
         if node.is_ok() && has_dollar_pattern(snippet, self.filling.stack()) {
             let message = "a `$name` would match anything in a pattern; compare with it instead";
-            return Err(Refusal::new(at, message));
-        }
-
-        // antt gives no warning, since it doesn't know the code's constants and literals. A name in scope may be a
-        // constructor or a `pattern abbrev`. If it is neither, antt warns of a variable that hides it unused.
-        let mut values = values_in_patterns(snippet, self.filling.stack()).into_iter();
-        if node.is_ok()
-            && let Some(value) = values.find(|it| !self.is_in_scope(it))
-        {
-            let message = format!(
-                "`{value}` would match anything in a pattern; compare with it instead, or write a variant's path"
-            );
             return Err(Refusal::new(at, message));
         }
         node
