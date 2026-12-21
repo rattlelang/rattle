@@ -281,6 +281,69 @@ fn rejects_a_macros_variable_in_a_pattern() {
 }
 
 #[test]
+fn rejects_a_value_that_a_pattern_would_bind() {
+    let specs = "pub LIMIT : ℕ\nLIMIT = 2\n
+pub data Few : Type 0 where\n  none : Few\n  some : ℕ → Few\n  both : Few → Few → Few\n
+pub few : Few\nfew = both none (some 7)";
+    let matching = |pattern: &str| {
+        let text = format!("elim specs.few [ specs.none ↦ 0 | {pattern} ↦ 1 | _ ↦ 2 ]");
+        check_beside(specs, &text)
+    };
+
+    for name in ["n", "_", "N", "Limit", "limit_2", "n1"] {
+        matching(&format!("specs.some {name}")).unwrap();
+        matching(&format!("specs.both _ (specs.some {name})")).unwrap();
+    }
+    for name in ["LIMIT", "«LIMIT»", "MAX_2", "1u8", "-1", "-1i8", "'a'"] {
+        for pattern in [
+            format!("specs.some {name}"),
+            format!("specs.both _ (specs.some {name})"),
+        ] {
+            let error = matching(&pattern).unwrap_err();
+            assert!(error.message().contains("match anything"), "{error:?}");
+        }
+    }
+
+    // Outside a pattern they are what they seem, or antt refuses them.
+    check_beside(specs, "elim specs.few [ specs.some n ↦ specs.LIMIT | _ ↦ 1 ]").unwrap();
+    let error = matching("specs.some 7").unwrap_err();
+    assert!(!error.message().contains("match anything"), "{error:?}");
+}
+
+#[test]
+fn accepts_a_constructor_in_capitals() {
+    let specs = path(&["Host", "specs"]);
+    let check_cases = |is_open: bool, cases: &str| {
+        let mut files = Files::default();
+        let mut text = "pub from Prim.Native.Nat use ℕ\n".to_string();
+        text += "pub data Code : Type 0 where\n  ADD MOV : Code\n";
+        text += "pattern abbrev pub FIRST : Code\nFIRST = ADD\n";
+        files.add("Lib.antt", &text, NO_LOCATION);
+
+        let mut module = Module::default();
+        if is_open {
+            module.open(specs.clone());
+        } else {
+            module.use_module(specs.clone());
+        }
+        let global = |name| Term::global(specs.clone(), name);
+        let ty = Term::pi("code", global("Code"), global("ℕ"));
+        let body = Term::snippet(&format!("λ code. elim code [ {cases} ]"), 0, CLAIM, "");
+        module.define("size", ty, body, false, NO_LOCATION);
+
+        let mut project = Project::default();
+        project.add_files(&specs, files);
+        project.add_module(&path(&["Host", "claims"]), module);
+        check(project, "claims")
+    };
+
+    check_cases(false, "specs.ADD ↦ 1 | specs.MOV ↦ 2").unwrap();
+    check_cases(true, "ADD ↦ 1 | MOV ↦ 2").unwrap();
+    check_cases(true, "FIRST ↦ 1 | MOV ↦ 2").unwrap();
+    check_cases(false, "ADD ↦ 1").unwrap_err();
+}
+
+#[test]
 fn rejects_such_a_pattern_in_text_that_never_names_the_module() {
     let mut text = "pub data Side : Type 0 where\n  up : Side\n  flip : Side → Side\n".to_string();
     text += "pattern abbrev pub upright : Side\nupright = up\n";

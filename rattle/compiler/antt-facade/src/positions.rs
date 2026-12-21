@@ -16,6 +16,7 @@ use antt_elab::cst::Stmt;
 use antt_elab::layout::layout;
 use antt_elab::parse::parse;
 use antt_elab::token::TokIx;
+use antt_elab::token::TokKind;
 use antt_elab::token::lex;
 use antt_terms::StackBudget;
 
@@ -78,6 +79,43 @@ fn read_dollar_pattern(snippet: &Snippet, stack: StackBudget) -> Option<bool> {
     let in_patterns = patterns.flatten();
     let mut words = in_patterns.map(|it| tokens.text(&file, TokIx(it)));
     Some(words.any(|word| word.len() > 1 && word.starts_with('$')))
+}
+
+/// The names with no path on the left side of the term's cases that read as a constant, like `LIMIT`, or as a
+/// literal, like `1u8`, `-1` or `'a'`. antt takes those literals for names, but not a plain numeral. A term that
+/// doesn't parse has none.
+pub(crate) fn values_in_patterns(snippet: &Snippet, stack: StackBudget) -> Vec<String> {
+    // This only saves parsing.
+    if !snippet.text.contains('↦') {
+        return Vec::new();
+    }
+
+    let words = words_in_cases(snippet, stack).unwrap_or_default().into_iter();
+    let names = words.filter(|(kind, _)| *kind == TokKind::Name).map(|(_, name)| name);
+    names.filter(|it| is_like_a_constant(it) || is_like_a_literal(it)).collect()
+}
+
+/// A single capital is as likely a variable.
+fn is_like_a_constant(name: &str) -> bool {
+    let is_in_one = |it: char| it.is_ascii_uppercase() || it.is_ascii_digit() || it == '_';
+    let begins_one = name.starts_with(|it: char| it.is_ascii_uppercase());
+    name.len() > 1 && begins_one && name.chars().all(is_in_one)
+}
+
+fn is_like_a_literal(name: &str) -> bool {
+    let number = name.strip_prefix('-').unwrap_or(name);
+    number.starts_with(|it: char| it.is_ascii_digit()) || name.starts_with('\'')
+}
+
+/// All that is on the left side of the term's cases.
+fn words_in_cases(snippet: &Snippet, stack: StackBudget) -> Option<Vec<(TokKind, String)>> {
+    let file = as_file(&(" ".repeat(snippet.column as usize) + &snippet.text));
+    let tokens = layout(&file, lex(&file).ok()?).ok()?;
+    let tree = parse(&file, &tokens, stack).ok()?;
+
+    let in_patterns = patterns_in(&tree).into_iter().flatten().map(TokIx);
+    let words = in_patterns.map(|it| (tokens.kind(it), tokens.text(&file, it).to_string()));
+    Some(words.collect())
 }
 
 fn read_binders(file: &str, stack: StackBudget) -> Option<Vec<String>> {

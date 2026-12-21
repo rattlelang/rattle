@@ -389,6 +389,15 @@ impl<'m, 't> Replay<'m, '_, '_, 't> {
         Vec::from_iter(named.map(|item| (item.global, item.passes.clone())))
     }
 
+    /// Whether an item has this name with no path before it.
+    pub(super) fn is_in_scope(&self, spelling: &str) -> bool {
+        let mut leaves = self.scope.uses.iter().filter_map(|it| match &it.brings {
+            GuestBrings::Item { rename } => rename.as_ref().or(it.path.last()),
+            _ => None,
+        });
+        !self.meanings(spelling).is_empty() || leaves.any(|it| it.canonical() == spelling)
+    }
+
     /// Where it isn't in scope, a pattern would read it as a variable, and antt wouldn't warn.
     fn is_renamed_constructor(&self, id: GlobalId, alias: &Name) -> bool {
         let declared = self.filling.global(id).map(|it| it.name.as_str());
