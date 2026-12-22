@@ -1,19 +1,82 @@
 # 🪇 Rattle
 
-**[rattlelang/rattle](https://github.com/rattlelang/rattle) is an independently maintained community fork** of [Anthropic’s Rattle research preview](https://github.com/anthropics/rattle). Rattle is a Rust-like systems language with contracts and proofs written in AnTT.
+**Fast systems code, with promises a machine can check.**
 
-Anthropic marks the original release as unmaintained. We track changes to the upstream repository, review them for inclusion and develop our own improvements to the language, compiler, libraries and tools. This fork is independent of Anthropic.
+Rattle is a Rust-like language. You write what a function must do next to its code, and a proof checker called AnTT decides whether the proof holds. That matters most when an AI agent wrote the code and nobody has time to read every line.
 
-[Roadmap](ROADMAP.md) · [Report a bug](https://github.com/rattlelang/rattle/issues/new?template=bug.yml) · [Propose a change](https://github.com/rattlelang/rattle/issues/new?template=proposal.yml) · [Contribute](CONTRIBUTING.md) · [Upstream status](https://github.com/rattlelang/rattle/actions/workflows/upstream.yml) · [Awesome Rattle](https://github.com/rattlelang/awesome-rattle) · [Join Discord](https://discord.gg/c6Ap8GQkFA)
+```rattle
+pub fn max(x: u8, y: u8) -> u8
+    ensures { result ≡ specs.larger x y }
+{
+    if x < y { y } else { x }
+}
+```
+
+Write `x > y` by mistake and `max` returns the smaller number. The code no longer matches its promise, so no valid proof exists. See [the code](rattle/tests/programs/separate/a/src/lib.rt), [its specification](rattle/tests/programs/separate/a/specs/Lib.antt) and [its proof](rattle/tests/programs/separate/a/proofs/Lib.antt).
+
+## What this fork is for
+
+Anthropic released Rattle as a research preview and marks it as unmaintained. This independent community fork continues work on the core: **the language, the compiler, the proofs and the core library.** We make small, reviewed changes and give each one a check you can run yourself.
+
+Web, UI and server frameworks are welcome as separate projects. [Awesome Rattle](https://github.com/rattlelang/awesome-rattle) lists what people are building.
 
 > [!WARNING]
-> Rattle is not security audited, so it should not be used for deployment or verification of untrusted or malicious code.
+> Rattle is a research toolchain with known holes and no security audit. Don't use it in production or to check code you don't trust.
 
-## Community development
+## Progress
 
-Our [roadmap](ROADMAP.md) prioritizes proof feedback for coding agents, AnTT on Apple Silicon and reproducible Linux builds. Start with the [language guide](rattle/docs/GUIDE.md), the [AnTT primer](antt/docs/primer.md) or the [open questions](#open-questions).
+Updated 22 December 2026. Each finished item links to the change, which says how to check it.
 
-The fork starts from [Anthropic’s initial release](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56). The [maintenance guide](CONTRIBUTING.md#tracking-upstream) explains how upstream changes are reviewed. The overview and benchmark claims below describe the original research release.
+**Done**
+
+- [x] Run the proof checker's seven portability checks on Apple Silicon and Linux ([#13](https://github.com/rattlelang/rattle/pull/13))
+- [x] Test that proof reports tell finished, unfinished and stopped checks apart ([#2](https://github.com/rattlelang/rattle/pull/2))
+- [x] Show the values that made a check fail in its report ([#9](https://github.com/rattlelang/rattle/pull/9))
+- [x] Test on Linux that a new build of the checker doesn't reuse an older build's results ([#15](https://github.com/rattlelang/rattle/pull/15))
+- [x] Spot an unsuitable Linux processor before a build that takes hours ([#14](https://github.com/rattlelang/rattle/pull/14))
+- [x] Prepare a repeatable experiment: break `max`, then repair it with the promise unchanged ([#12](https://github.com/rattlelang/rattle/pull/12))
+
+**Next**
+
+- [ ] Reuse earlier proof results on a Mac ([#23](https://github.com/rattlelang/rattle/pull/23), open)
+- [ ] Enforce memory limits on a Mac ([#24](https://github.com/rattlelang/rattle/pull/24), draft)
+- [ ] Run the `max` experiment on Linux and publish the failed proof and its repair
+- [ ] Publish the record of a full Linux build in which the last two compilers match
+
+**Main goals ahead**
+
+- [ ] **Rattle on your Mac.** Install it, then prove, build and run a program without a Linux machine
+- [ ] **Repairs you can trust.** Publish how often agents fix broken code without weakening its promises
+- [ ] **Downloads you can check.** Confirm what a program does without trusting whoever built it
+- [ ] **A real Rust library.** Port one and show what is proved
+
+The [roadmap](ROADMAP.md) lists the steps to each goal and how we'll know it's met.
+
+## Check your first proof
+
+You need an Apple Silicon Mac or x86-64 Linux, [rustup](https://rustup.rs) and a C compiler. The build takes about 15 minutes and 9 GiB of memory.
+
+```sh
+git clone https://github.com/rattlelang/rattle
+cd rattle/antt
+cargo build --release -p antt
+cd docs/primer
+../../target/release/antt check --no-cache src/Toy.antt     # finished: 28 declarations admitted
+../../target/release/antt check --no-cache src/Holes.antt   # unfinished: refused, with its open goals
+```
+
+Then read [the AnTT primer](antt/docs/primer.md), which explains both files, or [the language guide](rattle/docs/GUIDE.md).
+
+## Take part
+
+- **Star** the repository to help other people find it, or **watch** it to follow the work.
+- **Test a change on your machine.** [Open pull requests](https://github.com/rattlelang/rattle/pulls) say what to run. A result from another Mac or Linux machine is a useful review.
+- **Fix something.** Pick an [open issue](https://github.com/rattlelang/rattle/issues), or [report a bug](https://github.com/rattlelang/rattle/issues/new?template=bug.yml) with a small example.
+- **Propose something larger.** [Open a proposal](https://github.com/rattlelang/rattle/issues/new?template=proposal.yml) before you write a big patch.
+
+Work from people and from AI agents gets the same review. Read [how to contribute](CONTRIBUTING.md), fork the repository and open your pull request here, or ask on [Discord](https://discord.gg/c6Ap8GQkFA).
+
+This fork is independent of Anthropic. It starts from [the initial release](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56), and we [review upstream changes](CONTRIBUTING.md#tracking-upstream) as they appear. The overview and benchmark claims below describe the original release.
 
 ## Original project goals
 
