@@ -20,7 +20,7 @@ Today the proof checker, AnTT, runs on Apple Silicon. The compiler in this repos
 **Done when** a newcomer with an Apple Silicon Mac can install a pinned release, then prove, build and run a small program without a Linux machine. Our target is 30 minutes from download to running program.
 
 - [x] Run seven AnTT portability checks on Apple Silicon and Linux ([#13](https://github.com/rattlelang/rattle/pull/13))
-- [ ] Reuse earlier proof results safely on a Mac ([#23](https://github.com/rattlelang/rattle/pull/23))
+- [x] Reuse earlier proof results safely on a Mac ([#23](https://github.com/rattlelang/rattle/pull/23))
 - [ ] Enforce memory limits on a Mac ([#24](https://github.com/rattlelang/rattle/pull/24))
 - [ ] Choose a compiler design, after comparing it with the public [xymoxy/rattle](https://github.com/xymoxy/rattle) port
 - [ ] Rebuild the compiler from its own source on a Mac, twice, with identical results

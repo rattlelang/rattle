@@ -35,10 +35,10 @@ Updated 22 December 2026. Each finished item links to the change, which says how
 - [x] Test on Linux that a new build of the checker doesn't reuse an older build's results ([#15](https://github.com/rattlelang/rattle/pull/15))
 - [x] Spot an unsuitable Linux processor before a build that takes hours ([#14](https://github.com/rattlelang/rattle/pull/14))
 - [x] Prepare a repeatable experiment: break `max`, then repair it with the promise unchanged ([#12](https://github.com/rattlelang/rattle/pull/12))
+- [x] Reuse earlier proof results on a Mac, and check again when the checker is rebuilt ([#23](https://github.com/rattlelang/rattle/pull/23))
 
 **Next**
 
-- [ ] Reuse earlier proof results on a Mac ([#23](https://github.com/rattlelang/rattle/pull/23), open)
 - [ ] Enforce memory limits on a Mac ([#24](https://github.com/rattlelang/rattle/pull/24), draft)
 - [ ] Run the `max` experiment on Linux and publish the failed proof and its repair
 - [ ] Publish the record of a full Linux build in which the last two compilers match
