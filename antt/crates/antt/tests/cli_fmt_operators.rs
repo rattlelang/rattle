@@ -797,3 +797,29 @@ fn a_file_is_replaced_in_one_step() {
     assert_eq!(std::fs::read_dir(&dir).expect("a folder").count(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A file with another name is written in place, so that each name reads the new text; and a file whose name is as long as a name may be is formatted too.
+#[test]
+#[cfg(unix)]
+fn a_linked_file_keeps_its_names_and_a_long_name_is_formatted() {
+    let long = format!("{}.antt", "L".repeat(250));
+    let dir = project(
+        "linked",
+        &[("A.antt", "x  =  y\n"), (long.as_str(), "x  =  y\n")],
+    );
+    let (file, twin) = (dir.join("A.antt"), dir.join("B.antt"));
+    std::fs::hard_link(&file, &twin).expect("a link");
+    for f in [&file, &dir.join(&long)] {
+        let ran = (Command::new(common::antt_program()).arg("fmt").arg(f)).status();
+        assert!(ran.expect("antt runs").success(), "{f:?}");
+    }
+    for f in [&file, &twin, &dir.join(&long)] {
+        assert_eq!(
+            std::fs::read_to_string(f).expect("readable"),
+            "x = y\n",
+            "{f:?}"
+        );
+    }
+    assert_eq!(std::fs::read_dir(&dir).expect("a folder").count(), 3);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -1,48 +1,93 @@
 # Rattle roadmap
 
-We want people and coding agents to write fast systems software and show exactly which promises the code keeps. Our first milestone is a repair that another developer can reproduce with the contract held fixed.
+We want people and coding agents to write fast systems software and show exactly which promises it keeps. We have four goals. Each one ends with something you can try yourself.
 
-## Active work
+## Goals
 
-| ID | What we want to make possible | How we’ll know it works |
+| ID | Goal | Stage |
 | --- | --- | --- |
-| `AGENT` | An agent can tell why a check failed and repair the implementation. | Reproduce a failure, repair and successful check with the same specification, proof inputs and settings. Report scope and assumptions separately from compilation. |
-| `MAC` | Developers on Apple Silicon can run AnTT locally and rely on its reports. | Build from a clean checkout. Compare accepted and rejected examples with Linux. Check cache reuse, invalidation after a rebuild and uncached runs. Keep Linux coverage intact. |
-| `BASE` | A contributor can reproduce the Linux build and catch regressions. | Record the toolchain and commands on x86-64 Linux with AVX2. Compare bootstrap stages 4 and 5, run compiler tests and report proof checks separately. |
+| `MAC` | [Prove, build and run Rattle programs on your Mac](#1-rattle-on-your-mac) | Now |
+| `AGENT` | [Agents repair broken code without weakening its promises](#2-repairs-you-can-trust) | Now |
+| `VERIFY` | [Check a downloaded program without trusting whoever built it](#3-downloads-you-can-check) | Next |
+| `PORT` | [Port a real Rust library and show what is proved](#4-a-real-rust-library) | Next |
 
-### The first repair
+One standing check, **`BASE`**, supports all four. It keeps the Linux build reproducible and catches regressions. Its next step is to publish the record of a full Linux build in which the last two compilers match.
 
-Start with [maximum](rattle/tests/programs/separate/a/src/lib.rt), its [specification](rattle/tests/programs/separate/a/specs/Lib.antt) and its [proof](rattle/tests/programs/separate/a/proofs/Lib.antt). Reverse the comparison so that the function returns 2 for inputs 2 and 7. Show which proof obligation fails. Repair only the function body and replay the check from a clean checkout.
+### 1. Rattle on your Mac
 
-Tools must distinguish a verified result, a conditional result, a failed obligation, an unchecked build and an inconclusive run. A timeout, a missing report or an accepted proof with holes must never appear as an unconditional success.
+Today the proof checker, AnTT, runs on Apple Silicon. The compiler in this repository still needs x86-64 Linux and a build that takes hours.
 
-### Where macOS stands
+**Done when** a newcomer with an Apple Silicon Mac can install a pinned release, then prove, build and run a small program without a Linux machine. Our target is 30 minutes from download to running program.
 
-You can [run eight standalone AnTT checks](antt/README.md#run-the-portability-checks) on Apple Silicon and x86-64 Linux. Both platforms compare normalized reports and exit codes against the same examples. The other checks cover the primer, command-line diagnostics, filesystem differences and language server logging.
+- [x] Run eight AnTT portability checks on Apple Silicon and Linux ([#13](https://github.com/rattlelang/rattle/pull/13), [#17](https://github.com/rattlelang/rattle/pull/17))
+- [x] Reuse earlier proof results safely on a Mac ([#23](https://github.com/rattlelang/rattle/pull/23))
+- [ ] Enforce memory limits on a Mac ([#24](https://github.com/rattlelang/rattle/pull/24))
+- [ ] Choose a compiler design, after comparing it with the public [xymoxy/rattle](https://github.com/xymoxy/rattle) port
+- [ ] Rebuild the compiler from its own source on a Mac, twice, with identical results
+- [ ] Give the same answers as Linux on the shared tests, including programs that must be rejected
+- [ ] Publish a download that a second person has installed and checked
 
-In the [cache comparison](antt/README.md#check-what-a-second-build-reuses) on x86-64 Linux, a copy of the first AnTT binary reused its results for `incr.Top` and its imports. Relinking unchanged sources with a different build ID forced a fresh check. The next run reused those results, and `--no-cache` checked everything afresh.
+### 2. Repairs you can trust
 
-On Apple Silicon, every run checked from scratch. Cache reuse and invalidation remain untested there. Before relying on a proposed [cache identity](https://github.com/anthropics/rattle/pull/83), repeat the comparison on macOS and pass the three stream tests that still need a working cache.
+When an agent fixes code, the promise must stay the same. Changing the specification to fit the bug doesn't count.
 
-The [full Rattle bootstrap](rattle/README.md#building-from-source) still requires x86-64 Linux. Native Apple Silicon code generation and end-to-end verification on Darwin need a separate design.
+**Done when** we publish a success rate over at least 30 broken programs, with every input and result available to rerun.
+
+- [x] Show the values that made a check fail ([#9](https://github.com/rattlelang/rattle/pull/9))
+- [x] Prepare the first experiment, which breaks and repairs `max` ([#12](https://github.com/rattlelang/rattle/pull/12))
+- [ ] Publish the failed proof and successful repair of `max` on Linux, by following the [repair guide](rattle/tests/programs/separate/repair.md)
+- [ ] Collect at least 30 broken programs of different kinds
+- [ ] Run agents on all of them, and report failures and unfinished runs as well as successes
+
+Each run fixes the specification, the settings and the limits on time and attempts. A timeout, a missing report or a proof with holes never counts as a success.
+
+### 3. Downloads you can check
+
+A signature tells you who published a program. We want you to be able to check what the program does.
+
+**Done when** someone on a clean machine can check that the exact file they downloaded keeps a promise they chose, without trusting the publisher's compiler or build machine.
+
+- [ ] Start with one small x86-64 Linux program and the existing [recheck tool](rattle/bootstrap/recheck/README.md)
+- [ ] Check the proof, regenerate the program from what was proved and compare it with the download byte for byte
+- [ ] Refuse a changed program, a proof of a different program and a proof of a weaker promise
+- [ ] Publish the time, memory and proof size this takes, and what the recipient still has to trust
+
+### 4. A real Rust library
+
+**Done when** one small, published Rust library passes the same tests in Rust and in Rattle, with a list of what is proved, what is only tested and what is missing.
+
+- [ ] Choose a library, and list the features it needs that Rattle lacks
+- [ ] Port one function with its tests and a useful promise
+- [ ] Port the rest, and compare its speed with the original
+
+## How far a proof reaches
+
+"Verified" can mean different things on different platforms, so we'll say how far each one goes.
+
+| Platform | Check proofs | Build programs | What a proof covers |
+| --- | --- | --- | --- |
+| x86-64 Linux | Yes | Yes | The finished program, against models of the processor and Linux. With foreign code, only the compiler's intermediate form (MIR) |
+| Apple Silicon Mac | Yes, on trial | Not yet | Statements checked in AnTT. No Mac program yet |
+
+If a Mac compiler's last steps are tested rather than proved, this table will say so. Every result also depends on the parts listed in the [threat model](rattle/docs/THREAT_MODEL.md).
 
 ## Later
 
-- **Faster iteration.** Measure cold builds, edit-to-feedback time, proof time and peak memory. Require repeatable gains on two workloads with unchanged proof results.
-- **Language design.** Explore embedding data with a checkable contract. A prototype must invalidate old results when an input changes.
+- **Faster feedback.** Measure build time, edit-to-answer time, proof time and memory. Require repeatable gains on two workloads with unchanged proof results.
+- **JSON.** Prove that writing a byte array as JSON and reading it back returns the original. Test that `[256]` and `[1]x` are refused.
+- **TLS with [Rustls](https://github.com/rustls/rustls).** Prove that a client sends data only after Rustls reports an authenticated connection. Certificate checks and cryptography stay with Rustls.
+- **Embedded data.** Build files into a program with a promise about their contents.
 
-### From Rust to Rattle
+## What we leave to other projects
 
-After the first repair, we want to see how much of a real Rust project an agent can port while keeping its behavior and making its guarantees explicit. These are candidates for future work.
+Web, UI and server frameworks, phones and GPUs are outside this roadmap. They can grow as separate projects, and [Awesome Rattle](https://github.com/rattlelang/awesome-rattle) lists some of them. We do want to hear when one is held back by the language, the compiler or the core library.
 
-1. **Rust porting tools.** Start with one small Rust library. Have an agent identify unsupported features and dependencies, port one function and run the same tests against both versions. Show which contracts Rattle proved and which still need work.
-2. **JSON parsing.** Support JSON arrays of integers from 0 to 255. Prove that serializing a byte array and parsing it again returns the original bytes. Test that `[0,255]` succeeds and that `[256]` and `[1]x` fail.
-3. **TLS integration with [Rustls](https://github.com/rustls/rustls).** Model a client that sends application data only after Rustls reports a successful, authenticated handshake. Prove that rule for the client and test that a rejected certificate stops the request. List the [foreign-code assumptions](rattle/docs/THREAT_MODEL.md#with-foreign-code). The proof would cover the client’s decision to send and leave certificate validation and cryptography to Rustls and its providers.
+## How we work
 
-## How work gets selected
-
-Choose one active ID per pull request. State what changes for users and how someone else can check it. We apply the same test to original work and to [upstream proposals](https://github.com/anthropics/rattle/pulls). Linked proposals still need review.
-
-We keep at most one maintainer pull request open per active goal, up to three in total. Independent work can proceed in parallel. We merge one change at a time and recheck the others against the updated branch. New goals, breaking changes, weaker guarantees and changes to trusted code need a design decision before implementation. If a proposal doesn’t fit, [open a discussion in an issue](https://github.com/rattlelang/rattle/issues/new?template=proposal.yml) before writing a patch.
+- Put one ID on each pull request: `MAC`, `AGENT` or `BASE`. `VERIFY` and `PORT` open when their first task starts. To begin one sooner, [open a proposal](https://github.com/rattlelang/rattle/issues/new?template=proposal.yml).
+- Say what changes for users and how someone else can check it. Work from people, agents and [upstream proposals](https://github.com/anthropics/rattle/pulls) gets the same review.
+- Tick an item in the pull request that finishes it, with a link to the evidence.
+- Maintainers keep at most one pull request open per goal, and three in total. We merge one at a time and recheck the rest.
+- Propose new goals, breaking changes, weaker guarantees and changes to trusted code before writing them.
 
 [Contributing](CONTRIBUTING.md) · [Open pull requests](https://github.com/rattlelang/rattle/pulls) · [Known limitations](rattle/docs/THREAT_MODEL.md)

@@ -19,11 +19,19 @@ The default [processor assumption](../docs/THREAT_MODEL.md#the-machine) is x86-6
 
 Run `bash bootstrap/check-cpu-test.sh` to exercise the parser on synthetic records, including a second processor without BMI2. This works without a Linux host.
 
+### Test the bootstrap driver
+
+From `rattle/`, run `bash bootstrap/check-stages-test.sh`. It runs [bootstrap.sh](../bootstrap.sh) in a temporary directory with simulated compiler steps. Matching stages must install the compiler and print its checksum. A difference in a nested file or a failed stage 5 must leave no installed compiler, even if one existed before the run.
+
+This quick check does not build Rattle or establish that real stages 4 and 5 match.
+
 ### Record a baseline
 
 1. Record the Git revision, kernel, CPU check, available memory and free space. Check the checkout and temporary filesystem separately. Allow 32 GiB of RAM for the [bootstrap](../README.md#building-from-source) and 100 GB of disk for the [full tests](../README.md#testing). Build actions need a writable temporary directory that permits execution.
-2. Record the versions of Bash, GNU coreutils, GCC, Bazel and the Rust toolchain selected in `../antt`. Use the [pinned Bazel version](../.bazelversion) and the musl target from the build instructions. [Stage 0](steps.sh) uses Cargo for `x86_64-unknown-linux-musl`. Its [Rust flags](../bazel/rust.bzl) do not select x86-64-v3. Building AnTT alone cannot establish that later compiler stages will run.
+2. Record the versions of Bash, GNU coreutils, GCC and Bazel. Use the [pinned Bazel version](../.bazelversion). Save the active toolchain, verbose `rustc` and Cargo versions and installed musl target printed by the source build. Check that Rust matches [AnTT’s pin](../../antt/rust-toolchain.toml), `nightly-2026-08-15`. A [rustup directory override](https://github.com/rust-lang/rustup/blob/411bf22d57cfad43c7f9903d7a3e9093f97833cb/doc/user-guide/src/overrides.md) can change the selection, and direct binaries on `PATH` can bypass rustup.
 3. Follow the [source build](../README.md#building-from-source) in a fresh checkout. Save the [bootstrap script](../bootstrap.sh) exit status, its stage 4 and 5 comparison and the final compiler checksum together. Record the compiler tests and proof checks separately. Matching stage outputs establish reproducibility within this build. Compiler correctness is a separate question.
+
+Both [Cargo invocations](steps.sh) run in `../antt`. Stage 0 inherits `RUSTUP_TOOLCHAIN`, `RUSTC` and `CARGO_BUILD_RUSTC` if set. Stage 2 drops them when building the shared image. The recipe clears all three before installing the target. The [Rust flags](../bazel/rust.bzl) for stage 0 do not select x86-64-v3. Building AnTT alone cannot establish that later compiler stages will run.
 
 ## Stages
 

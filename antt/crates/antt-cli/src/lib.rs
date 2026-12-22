@@ -611,21 +611,45 @@ fn fmt(
 }
 
 /// Puts `text` in the place of the file at `path` in one step, since another run may be reading that file for its fixities. A symlink's target is replaced, and the file's
-/// mode is kept. A file that may not be written is left alone.
+/// mode, owner and group are kept. A file that may not be written is left alone. A file with another name, or whose owner or group cannot be given to a new
+/// file, is written in place, so that it keeps them.
 fn replace(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     let path = std::fs::canonicalize(path)?;
     let old = std::fs::OpenOptions::new().append(true).open(&path)?;
-    let mut beside = path.clone().into_os_string();
+    let was = old.metadata()?;
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(&was) > 1 {
+        return in_place(&path, text);
+    }
     let now = std::time::UNIX_EPOCH
         .elapsed()
         .map_or(0, |it| it.as_nanos());
-    beside.push(format!(".{}.{now:x}.fmt", std::process::id()));
+    // (a name of its own: one that adds to the file's name is too long where the file's is nearly so)
+    let beside = path.with_file_name(format!(".antt-fmt.{}.{now:x}", std::process::id()));
     let mut new = std::fs::File::create_new(&beside)?;
-    let written = (old.metadata())
-        .and_then(|old| new.set_permissions(old.permissions()))
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if std::os::unix::fs::fchown(&new, Some(was.uid()), Some(was.gid())).is_err() {
+            drop(new);
+            let _ = std::fs::remove_file(&beside);
+            return in_place(&path, text);
+        }
+    }
+    let written = (new.set_permissions(was.permissions()))
         .and_then(|()| std::io::Write::write_all(&mut new, text.as_bytes()))
         .and_then(|()| std::fs::rename(&beside, &path));
     written.inspect_err(|_| _ = std::fs::remove_file(&beside))
+}
+
+/// Writes `text` over the file at `path`, for [`replace`] where a new file would part it from its other names, its owner or its group.
+#[cfg(unix)]
+fn in_place(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(path)?;
+    std::io::Write::write_all(&mut file, text.as_bytes())
 }
 
 /// `antt check FILE.antt` on a surface file: elaborate it declaration by declaration through

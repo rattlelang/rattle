@@ -119,14 +119,23 @@ On x86-64 Linux, link the same sources twice with different ELF symbol hash tabl
 
 The first build should check `p` and its imports from scratch. A copy of that binary should reuse the results and disclose that trust. The second build must check everything again before it can reuse its own results. Its final `--no-cache` run must check everything afresh. Passing the same binary twice must fail. If the linker cannot produce distinct build IDs, the experiment cannot establish invalidation.
 
-On Apple Silicon, the current checker cannot identify its build through `/proc/self/exe`. Check that repeated runs and an explicit uncached run do fresh work.
+On Apple Silicon, the build ID is the Mach-O `LC_UUID`. Apple's linker derives it from the output, so relinking unchanged sources keeps it. Touch the binary's source so that each pass links again, and ask for a random one each time.
 
 ```sh
-cargo build --locked -p antt
-python3 tools/check-cache.py --expect-unavailable target/debug/antt
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  for n in 1 2; do
+    touch crates/antt/src/main.rs
+    cargo rustc --locked -j 2 -p antt --bin antt -- -C link-arg=-Wl,-random_uuid
+    cp target/debug/antt "$work/antt-$n"
+  done
+  python3 tools/check-cache.py "$work/antt-1" "$work/antt-2"
+)
 ```
 
-A pass here confirms the fallback. It leaves macOS cache reuse and invalidation untested. Run `python3 tools/test-check-cache.py` for the synthetic controls without building AnTT.
+Pass the flag after `--` as shown. `RUSTFLAGS` would also change the source stamp, and the comparison would stop at the second build. Run `python3 tools/test-check-cache.py` for the synthetic controls without building AnTT.
 
 ## Trusted base
 

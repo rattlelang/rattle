@@ -30,6 +30,14 @@ Fork **rattlelang/rattle** and create a branch from its latest `main`. Select **
 
 Keep unrelated formatting changes out of the diff. Preserve copyright, license and notice files. Check the [license](LICENSE) and any directory-specific terms for the files you change.
 
+## Running AnTT checks
+
+Use a draft while iterating. Marking a qualifying PR ready for review starts the Linux and macOS checks. Overlapping review runs on the same PR can cancel each other. Changes confined to `antt/README.md` and Markdown under `antt/docs/` skip the matrix. Changes to the primer programs still trigger it.
+
+Check the current PR description against the roadmap before merging. Each scope check sees the description at the time of its event, and several edits can share a commit.
+
+Run `bash tools/check-portability.sh` from `antt/` for a local check. Hosted jobs also test cache behavior. They can reuse Cargo downloads, but build the checker afresh. Before merging a qualifying change, confirm both platforms passed on the latest revision. A skipped job provides no test evidence.
+
 ## Reviewing proofs
 
 Explain the property being checked and its assumptions. For a fix, include a case that fails before the change and passes after it when practical. For a new contract, show an incorrect implementation it rules out.
