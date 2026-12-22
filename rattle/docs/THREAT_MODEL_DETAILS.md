@@ -324,7 +324,6 @@ Such a program can get a verdict, which is about the code that runs.
 - In a closure that writes through a `&mut` whose variable `p` has no `mut`, `&p` is the address of the closure's own copy.
 - A glob import can swap `core`'s silent `panic!` and assertions with `std`'s, which print. A dependency's macro can replace a prelude macro by writing a `macro_rules!` or a `use`.
 - A macro's fragment goes by Rattle's grammar, so `pin x` matches a `$p:pat`. `local_inner_macros` doesn't reach a macro that another crate's macro writes. `stringify!` spaces a few tokens in its own way, and breaks no long line. `column!` counts in bytes what a `cfg` erased from its line. `stringify!` keeps the carriage return of a line break inside a literal, and a macro's rule can fail to match such a literal or doc comment, so that another rule runs.
-- Any crate's macro may write `builtin # NAME`. With `option_env` or `with_tests`, the tokens after it count as the caller's own, so the macro can read or change the caller's variables.
 - A dependency can forge a test's entry, by exporting the name `__test_ID`.
 - If an argument changes a `&mut` through a raw pointer, a method that is called on it can get the new target. So can `+=` of a reference.
 - What is left of an array after a pattern is dropped from first to last, and a derived `==` compares fields in their written order.
