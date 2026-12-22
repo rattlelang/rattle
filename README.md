@@ -38,6 +38,7 @@ Updated 22 December 2026. Each finished item links to the change or the result, 
 - [x] Reuse earlier proof results on a Mac, and check again when the checker is rebuilt ([#23](https://github.com/rattlelang/rattle/pull/23))
 - [x] Break and repair `max` on Linux with its promise unchanged ([result](rattle/tests/programs/separate/repair-result.md))
 - [x] Build the compiler from source on Linux, with its last two builds identical ([record](rattle/bootstrap/records/2026-12-20-x86-64-linux.md))
+- [x] Install a ready-made proof checker on a Mac, with a way to go back to an earlier version ([rattleup](https://github.com/rattlelang/rattleup), preview)
 
 **Next**
 
@@ -56,7 +57,9 @@ The [roadmap](ROADMAP.md) lists the steps to each goal and how we'll know it's m
 
 ## Check your first proof
 
-You need an Apple Silicon Mac or x86-64 Linux, [rustup](https://rustup.rs) and a C compiler. The build takes about 15 minutes and 9 GiB of memory.
+**On an Apple Silicon Mac**, you can skip the build. [rattleup](https://github.com/rattlelang/rattleup#start-here) downloads a ready-made proof checker, checks the file and tests that it works. It's an early preview, it isn't signed by Apple, and it doesn't include the Rattle compiler.
+
+**To build it yourself**, you need an Apple Silicon Mac or x86-64 Linux, [rustup](https://rustup.rs) and a C compiler. The build takes about 15 minutes and 9 GiB of memory.
 
 ```sh
 git clone https://github.com/rattlelang/rattle
