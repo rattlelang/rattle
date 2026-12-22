@@ -11,7 +11,7 @@ We want people and coding agents to write fast systems software and show exactly
 | `VERIFY` | [Check a downloaded program without trusting whoever built it](#3-downloads-you-can-check) | Next |
 | `PORT` | [Port a real Rust library and show what is proved](#4-a-real-rust-library) | Next |
 
-One standing check, **`BASE`**, supports all four. It keeps the Linux build reproducible and catches regressions. Its next step is to publish the record of a full Linux build in which the last two compilers match.
+One standing check, **`BASE`**, supports all four. It keeps the Linux build reproducible and catches regressions. In our [first recorded build](rattle/bootstrap/records/2026-12-20-x86-64-linux.md), the compiler's last two builds matched byte for byte. The next step is to record the compiler's tests and proof checks.
 
 ### 1. Rattle on your Mac
 
@@ -35,7 +35,7 @@ When an agent fixes code, the promise must stay the same. Changing the specifica
 
 - [x] Show the values that made a check fail ([#9](https://github.com/rattlelang/rattle/pull/9))
 - [x] Prepare the first experiment, which breaks and repairs `max` ([#12](https://github.com/rattlelang/rattle/pull/12))
-- [ ] Publish the failed proof and successful repair of `max` on Linux, by following the [repair guide](rattle/tests/programs/separate/repair.md)
+- [x] Publish the [failed proof and successful repair of `max`](rattle/tests/programs/separate/repair-result.md) on Linux
 - [ ] Collect at least 30 broken programs of different kinds
 - [ ] Run agents on all of them, and report failures and unfinished runs as well as successes
 

@@ -2,6 +2,8 @@
 
 The [implementation](a/src/lib.rt) returns the larger of two bytes. Change `x < y` to `x > y` and it returns 2 for inputs 2 and 7. The [specification](a/specs/Lib.antt) still requires 7. The [proof](a/proofs/Lib.antt) must establish that the return value satisfies this contract in both branches.
 
+See [our result from 20 December 2026](repair-result.md), or repeat the experiment yourself.
+
 ## Check the inputs
 
 From the repository’s `rattle/` directory, use a fresh output path.

@@ -27,6 +27,8 @@ This quick check does not build Rattle or establish that real stages 4 and 5 mat
 
 ### Record a baseline
 
+For an example, see [our build of 20 December 2026](records/2026-12-20-x86-64-linux.md).
+
 1. Record the Git revision, kernel, CPU check, available memory and free space. Check the checkout and temporary filesystem separately. Allow 32 GiB of RAM for the [bootstrap](../README.md#building-from-source) and 100 GB of disk for the [full tests](../README.md#testing). Build actions need a writable temporary directory that permits execution.
 2. Record the versions of Bash, GNU coreutils, GCC and Bazel. Use the [pinned Bazel version](../.bazelversion). Save the active toolchain, verbose `rustc` and Cargo versions and installed musl target printed by the source build. Check that Rust matches [AnTT’s pin](../../antt/rust-toolchain.toml), `nightly-2026-08-15`. A [rustup directory override](https://github.com/rust-lang/rustup/blob/411bf22d57cfad43c7f9903d7a3e9093f97833cb/doc/user-guide/src/overrides.md) can change the selection, and direct binaries on `PATH` can bypass rustup.
 3. Follow the [source build](../README.md#building-from-source) in a fresh checkout. Save the [bootstrap script](../bootstrap.sh) exit status, its stage 4 and 5 comparison and the final compiler checksum together. Record the compiler tests and proof checks separately. Matching stage outputs establish reproducibility within this build. Compiler correctness is a separate question.

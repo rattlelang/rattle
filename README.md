@@ -25,7 +25,7 @@ Web, UI and server frameworks are welcome as separate projects. [Awesome Rattle]
 
 ## Progress
 
-Updated 22 December 2026. Each finished item links to the change, which says how to check it.
+Updated 22 December 2026. Each finished item links to the change or the result, which says how to check it.
 
 **Done**
 
@@ -36,12 +36,14 @@ Updated 22 December 2026. Each finished item links to the change, which says how
 - [x] Spot an unsuitable Linux processor before a build that takes hours ([#14](https://github.com/rattlelang/rattle/pull/14))
 - [x] Prepare a repeatable experiment: break `max`, then repair it with the promise unchanged ([#12](https://github.com/rattlelang/rattle/pull/12))
 - [x] Reuse earlier proof results on a Mac, and check again when the checker is rebuilt ([#23](https://github.com/rattlelang/rattle/pull/23))
+- [x] Break and repair `max` on Linux with its promise unchanged ([result](rattle/tests/programs/separate/repair-result.md))
+- [x] Build the compiler from source on Linux, with its last two builds identical ([record](rattle/bootstrap/records/2026-12-20-x86-64-linux.md))
 
 **Next**
 
 - [ ] Enforce memory limits on a Mac ([#24](https://github.com/rattlelang/rattle/pull/24), draft)
-- [ ] Run the `max` experiment on Linux and publish the failed proof and its repair
-- [ ] Publish the record of a full Linux build in which the last two compilers match
+- [ ] Collect at least 30 broken programs to test how well agents repair code
+- [ ] Choose a design for a native Mac compiler
 
 **Main goals ahead**
 
