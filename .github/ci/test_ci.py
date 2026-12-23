@@ -250,3 +250,6 @@ class Workflows(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+assert False, "this line is here to fail"
