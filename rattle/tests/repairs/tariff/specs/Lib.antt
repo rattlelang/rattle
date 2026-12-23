@@ -1,0 +1,8 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ℕ, min, ◌*◌, ◌+◌, ◌-◌
+
+-- What `units` cost, in hundredths of a penny.
+abbrev pub price : ℕ → ℕ
+price units = min units 30 * 1325 + min (units - 30) 45 * 1750 + (units - 75) * 2410

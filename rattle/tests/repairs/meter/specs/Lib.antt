@@ -1,0 +1,11 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ℕ, cond, eqb, ltb, ◌%◌, ◌*◌, ◌+◌, ◌/◌
+
+-- `sum / count`, rounded to the nearest whole number, with ties to even.
+abbrev pub rounded : ℕ → ℕ → ℕ
+rounded sum count =
+    let whole = sum / count in
+    let twice = 2 * (sum % count) in
+    cond (ltb twice count) whole (cond (eqb twice count) (whole + whole % 2) (whole + 1))

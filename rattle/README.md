@@ -95,7 +95,7 @@ The `rattle` executable checks these proofs itself, and it is not verified since
 | `logic/` | The semantics of MIR and the program logic, as AnTT libraries |
 | `bootstrap/`, `reference/` | The backend and front end, written in AnTT, that bootstrap the compiler |
 | `examples/` | Larger verified programs, such as [a compiler](examples/exprc/README.md), [zlib](examples/zlib/README.md) and [a ray tracer](examples/ray_tracer/README.md) |
-| `tests/` | Compiler tests and [smaller verified programs](tests/programs/README.md) |
+| `tests/` | Compiler tests, [smaller verified programs](tests/programs/README.md) and [broken programs to repair](tests/repairs/README.md) |
 | `docs/` | The guide, the threat model, and references for [macros](docs/MACROS.md) and handwritten proofs |
 | `tools/` | [The formatter](tools/format/README.md), [a tracer](tools/tracer/README.md) and other utilities |
 | `bazel/`, `antt/` | Bazel rules and links to AnTT's libraries |

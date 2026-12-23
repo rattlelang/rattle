@@ -1,0 +1,51 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from native.Nat use mod-eq_of_lt, mod-lt, mod-mod, mod-mul-mod, mul-mod, mul-mod-mod, mul-one, mul_assoc, mul_comm, one-mul, pow-suc, pow-zero
+from std.Path use ap, sym, ◌∙◌
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+
+pub power-mod : (x n m : ℕ) → (x % m) ^ n % m ≡ x ^ n % m
+power-mod x zero m = ap (λ p. p % m) (pow-zero (x % m) ∙ sym (pow-zero x))
+power-mod x (suc n) m =
+    ap (λ p. p % m) (pow-suc (x % m) n) ∙ mul-mod ((x % m) ^ n) (x % m) m
+        ∙ rw (power-mod x n m, mod-mod x m) (sym (mul-mod (x ^ n) x m)) ∙ ap (λ p. p % m) (sym (pow-suc x n))
+
+pub power-square : (x n : ℕ) → (x * x) ^ n ≡ x ^ (2 * n)
+power-square x zero = pow-zero (x * x) ∙ sym (pow-zero x)
+power-square x (suc n) =
+    let twice : 2 * suc n ≡ suc (suc (2 * n)) = omega in
+    pow-suc (x * x) n ∙ ap (λ p. p * (x * x)) (power-square x n)
+        ∙ sym (ap (λ k. x ^ k) twice ∙ pow-suc x (suc (2 * n)) ∙ ap (λ p. p * x) (pow-suc x (2 * n)) ∙ mul_assoc (x ^ (2 * n)) x x)
+
+-- `a` times a power of `x`, where only the remainder of each matters.
+pub power-in : (a x n m : ℕ) → a * (x % m) ^ n % m ≡ a * x ^ n % m
+power-in a x n m = sym (mul-mod-mod a ((x % m) ^ n) m) ∙ ap (λ p. a * p % m) (power-mod x n m) ∙ mul-mod-mod a (x ^ n) m
+
+pub power-start : (a x n m : ℕ) → a ≡ 1 → a * (x % m) ^ n % m ≡ x ^ n % m
+power-start a x n m is_one = power-in a x n m ∙ ap (λ p. p % m) (rw is_one (one-mul (x ^ n)))
+
+pub power-end : (a s left m : ℕ) → left ≡ 0 → a * s ^ left % m ≡ a % m
+power-end a s left m is_zero = ap (λ p. p % m) (rw is_zero (ap (λ p. a * p) (pow-zero s) ∙ mul-one a))
+
+pub power-even : (a s left m : ℕ) → left % 2 ≢ 1 → a * (s * s % m) ^ (left / 2) % m ≡ a * s ^ left % m
+power-even a s left m even =
+    let whole : 2 * (left / 2) ≡ left = omega in
+    power-in a (s * s) (left / 2) m ∙ ap (λ p. a * p % m) (power-square s (left / 2) ∙ ap (λ k. s ^ k) whole)
+
+pub power-odd : (a s left m : ℕ) → left % 2 ≡ 1 → a * s % m * (s * s % m) ^ (left / 2) % m ≡ a * s ^ left % m
+power-odd a s left m odd =
+    let whole : left ≡ suc (2 * (left / 2)) = omega in
+    power-in (a * s % m) (s * s) (left / 2) m ∙ mod-mul-mod (a * s) ((s * s) ^ (left / 2)) m
+        ∙ ap (λ p. a * s * p % m) (power-square s (left / 2))
+        ∙ ap (λ p. p % m) (mul_assoc a s (s ^ (2 * (left / 2)))
+            ∙ ap (λ p. a * p) (mul_comm s (s ^ (2 * (left / 2))) ∙ sym (pow-suc s (2 * (left / 2))) ∙ sym (ap (λ k. s ^ k) whole)))
+
+pub ruleset default_tactic = (auto, power-start, power-end, power-even, power-odd, mod-eq_of_lt, mod-lt)

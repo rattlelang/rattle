@@ -1,0 +1,14 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+
+-- Whether the brackets match when `depth` of them are open before the list. 40 opens one and 41 closes one.
+abbrev pub matched : ℕ → List ℕ → Bool
+matched depth [] = eqb depth 0
+matched depth (c ∷ rest) =
+    cond (eqb c 40) (matched (depth + 1) rest)
+        (cond (eqb c 41) (cond (eqb depth 0) false (matched (depth - 1) rest)) (matched depth rest))

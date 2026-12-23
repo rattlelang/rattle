@@ -1,0 +1,23 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+const OPEN: u8 = 40;
+const CLOSE: u8 = 41;
+
+/// Whether each closing bracket has an opening one before it, and none is left open. Other bytes don't matter.
+#[total]
+pub fn matched(text: &[u8]) -> bool
+    ensures { result ≡ specs.matched 0 text.now }
+{
+    let mut depth: usize = 0;
+    for &c in text {
+        if c == OPEN {
+            depth = depth.wrapping_add(1);
+        } else if c == CLOSE {
+            depth = depth.wrapping_sub(1);
+        }
+    }
+    depth == 0
+}

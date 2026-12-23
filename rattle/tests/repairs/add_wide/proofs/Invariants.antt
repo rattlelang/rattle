@@ -1,0 +1,23 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.add_wide.crate.given use add_wide-given
+from Rattle.add_wide.specs use Added, number, place
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use drop, get_elem?, get_or
+
+abbrev pub add_wide {𝓁} : add_wide-given {𝓁, _}
+add_wide = record {
+  loop-i = λ now. (now.i ≤ length now.other.now) × (length now.total.old ≡ length now.args.total.old) × (now.carry ≤ 1)
+      × Added now.args.total.old now.other.now now.i now.total.old now.carry;
+  loop-i-measure = λ now. length now.other - now.i;
+  loop-j = λ now. (length now.other.now ≤ now.j) × (now.j ≤ length now.total.old) × (length now.total.old ≡ length now.args.total.old) × (now.carry ≤ 1)
+      × Added now.args.total.old now.other.now now.j now.total.old now.carry;
+  loop-j-measure = λ now. length now.total - now.j;
+}

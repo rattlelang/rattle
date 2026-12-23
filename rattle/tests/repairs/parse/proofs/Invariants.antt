@@ -1,0 +1,17 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.parse.crate.given use parse-given
+from Rattle.parse.specs use digits, value
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+
+abbrev pub parse {𝓁} : parse-given {𝓁, _}
+parse = record {
+  loop-c = λ now. (value now.number now.c-iterator ≡ value 0 now.text.now) × (digits now.c-iterator ≡ digits now.text.now);
+}

@@ -1,0 +1,31 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use drop, get_elem?, get_or
+
+-- How many items at the front of the list equal `key`, before the first that doesn't.
+abbrev pub run_of : ℕ → List ℕ → ℕ
+run_of _ [] = 0
+run_of key (x ∷ rest) = cond (eqb x key) (suc (run_of key rest)) 0
+
+-- The run at place `k`, if the list ended at place `i`.
+abbrev pub run_within : ℕ → List ℕ → ℕ → ℕ → ℕ
+run_within key items i k = run_of key (drop k (take i items))
+
+-- After `i` items: the longest run so far starts at `at` and has `best` items, and `run` equal ones come just before `i`.
+pub record ScannedFacts (key : ℕ) (items : List ℕ) (i run at best : ℕ) : Type 0 where
+  pub inside : at ≤ i
+  pub run_fits : run ≤ i
+  pub run_counted : run ≤ best
+  pub length_is : run_within key items i at ≡ best
+  pub longest : (k : ℕ) → run_within key items i k ≤ best
+  pub first : (k : ℕ) → k < at → run_within key items i k < best
+  pub in_run : (k : ℕ) → k ≤ i → i ≤ k + run → run_within key items i k + k ≡ i
+  pub before_run : (k : ℕ) → k + run < i → run_within key items i k + k < i
+
+unfoldable pub Scanned : ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Scanned key items i run at best = ScannedFacts key items i run at best

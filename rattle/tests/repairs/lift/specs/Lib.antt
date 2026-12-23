@@ -1,0 +1,19 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_or
+
+-- The first `count` items are a heap.
+unfoldable pub Heap : ℕ → List ℕ → Type 0
+Heap count items = (k : ℕ) → 0 < k → k < count → get_or items k 0 ≤ get_or items ((k - 1) / 2) 0
+
+-- All items are a heap, except that the one at `at` may be larger than those above it.
+unfoldable pub Lifting : ℕ → List ℕ → Type 0
+Lifting at items =
+    ((k : ℕ) → 0 < k → k < length items → k ≢ at → get_or items k 0 ≤ get_or items ((k - 1) / 2) 0)
+    × ((k : ℕ) → 0 < k → k < length items → 0 < at → (k - 1) / 2 ≡ at
+        → get_or items k 0 ≤ get_or items ((at - 1) / 2) 0)

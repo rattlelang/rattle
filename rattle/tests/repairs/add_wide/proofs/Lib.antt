@@ -1,0 +1,87 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.add_wide.specs use Added, number, place
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_bound, at_set, at_set_other, at_set_same, at_take, drop_next, has_some, same_or_not, take_next, written_next
+from native.List use
+    drop, drop-append_of_le, drop-set_of_lt, drop_of_length-le, elements, ext_get_or, get_elem?, get_elem?-eq-get_or, get_or, length-drop,
+    lengths, set, take-set_of_le, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+pub place-next : (i : ℕ) → place (i + 1) ≡ 4294967296 * place i
+place-next i = let next : i + 1 ≡ suc i = omega in ap place next
+
+pub number-set : (xs : List ℕ) (i s : ℕ) {t : ℕ} → get_elem? xs i ≡ Some t
+    → number (set xs i s) + place i * t ≡ number xs + place i * s
+number-set [] i s at = grind
+number-set (x ∷ xs) zero s at = grind
+number-set (x ∷ xs) (suc i) s at = grind (number-set xs i s at)
+
+pub number-snoc : (xs : List ℕ) (d : ℕ) → number (xs ++ [ d ]) ≡ number xs + place (length xs) * d
+number-snoc [] d = grind
+number-snoc (x ∷ xs) d = grind (number-snoc xs d)
+
+-- One step of a loop: the digit `t` of `now` becomes `s`, and `new_carry` goes on to the next position.
+pub advance : (now : List ℕ) (i carry s new_carry digit whole : ℕ) {t : ℕ} → get_elem? now i ≡ Some t
+    → number now + carry * place i ≡ whole → s + 4294967296 * new_carry ≡ t + digit + carry
+    → number (set now i s) + new_carry * place (i + 1) ≡ whole + place i * digit
+advance now i carry s new_carry digit whole {t} at before step =
+    let scaled : place i * (s + 4294967296 * new_carry) ≡ place i * (t + digit + carry) = ap (λ n. place i * n) step in
+    let carried : new_carry * place (i + 1) ≡ new_carry * (4294967296 * place i) = ap (λ n. new_carry * n) (place-next i) in
+    omega only (scaled, number-set now i s at, before, carried)
+
+pub number-take : (xs : List ℕ) (i : ℕ) {d : ℕ} → get_elem? xs i ≡ Some d
+    → number (take (i + 1) xs) ≡ number (take i xs) + place i * d
+number-take xs i {d} at =
+    let inside = at_bound xs i at in
+    let size : length (take i xs) ≡ i = grind (lengths) in
+    rw (take_next xs i at) (number-snoc (take i xs) d ∙ ap (λ n. number (take i xs) + place n * d) size)
+
+pub added-start : (old other : List ℕ) → Added old other 0 old 0
+unfolding Added
+added-start old other = grind
+
+pub added-digit : {old other now : List ℕ} {i next carry s new_carry t digit : ℕ} → Added old other i now carry
+    → get_elem? now i ≡ Some t → get_elem? other i ≡ Some digit → next ≡ i + 1
+    → s + 4294967296 * new_carry ≡ t + digit + carry → Added old other next (set now i s) new_carry
+unfolding Added
+added-digit {old} {other} {now} {i} {next} {carry} {s} {new_carry} {t} {digit} before at at_other is_next step =
+    let more = number-take other i at_other in
+    let done = advance now i carry s new_carry digit _ at before step in
+    rw is_next (omega only (more, done))
+
+-- The same past the end of `other`.
+pub added-carry : {old other now : List ℕ} {i next carry s new_carry t : ℕ} → Added old other i now carry
+    → get_elem? now i ≡ Some t → length other ≤ i → next ≡ i + 1
+    → s + 4294967296 * new_carry ≡ t + carry → Added old other next (set now i s) new_carry
+unfolding Added
+added-carry {old} {other} {now} {i} {next} {carry} {s} {new_carry} {t} before at past is_next step =
+    let more : number (take (i + 1) other) ≡ number (take i other) =
+        ap number (take_of_length-le other omega ∙ sym (take_of_length-le other past)) in
+    let done = advance now i carry s new_carry 0 _ at before omega in
+    rw is_next (omega only (more, done))
+
+pub added-all : {old other now : List ℕ} {i carry : ℕ} → Added old other i now carry → length other ≤ i
+    → (i ≡ length old) ⊎ (carry ≡ 0) → number now + carry * place (length old) ≡ number old + number other
+unfolding Added
+added-all {old} {other} {now} {i} {carry} before past (inl whole) =
+    let all = ap number (take_of_length-le other past) in
+    let same = ap (λ n. carry * place n) whole in
+    omega only (before, all, same)
+added-all {old} {other} {now} {i} {carry} before past (inr none) =
+    let all = ap number (take_of_length-le other past) in
+    let old_carry = ap (λ n. n * place i) none in
+    let new_carry = ap (λ n. n * place (length old)) none in
+    omega only (before, all, old_carry, new_carry)
+
+pub ruleset default_tactic = (auto, lengths, added-start, added-digit, added-carry, added-all)

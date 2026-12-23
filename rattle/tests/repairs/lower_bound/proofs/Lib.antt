@@ -1,0 +1,32 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.lower_bound.crate.needs use lower_bound-loop-low-preserved-goal
+from RattleGenerated.Prelude use inl, inr
+
+pub ruleset default_tactic = (with_elements)
+
+-- The list is sorted, so what holds at `middle` also holds on one side of it. Both arms are the same, so
+-- that the proof doesn't depend on which way round the `if` is written.
+pub lower_bound-loop-low-preserved {𝓁} : lower_bound-loop-low-preserved-goal {𝓁}
+lower_bound-loop-low-preserved known =
+    let sorted = known.requires in
+    let middle = known.middle.result in
+    let before = known.loop-low.invariant.2 in
+    let after = known.loop-low.invariant.3 in
+    elim known.if-items-key.branch [
+      | inl way ↦ (
+          grind_qf,
+          grind_qf,
+          (λ i is_before. grind (with_elements, sorted i middle, before i)),
+          (λ i is_after in_bounds. grind (with_elements, sorted middle i, after i)))
+      | inr way ↦ (
+          grind_qf,
+          grind_qf,
+          (λ i is_before. grind (with_elements, sorted i middle, before i)),
+          (λ i is_after in_bounds. grind (with_elements, sorted middle i, after i)))
+    ]

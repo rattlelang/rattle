@@ -1,0 +1,20 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_bound, at_set, at_set_other, at_set_same, at_take, drop_next, has_some, same_or_not, take_next, written_next
+from native.List use
+    drop, drop-append_of_le, drop-set_of_lt, drop_of_length-le, elements, ext_get_or, get_elem?, get_elem?-eq-get_or, get_or, length-drop,
+    lengths, set, take-set_of_le, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+pub ruleset default_tactic = (with_elements)

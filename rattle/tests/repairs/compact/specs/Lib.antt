@@ -1,0 +1,13 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use drop, get_elem?, get_or
+
+-- The items other than 0, in their order.
+abbrev pub nonzero : List ℕ → List ℕ
+nonzero [] = []
+nonzero (x ∷ rest) = cond (eqb x 0) [] [ x ] ++ nonzero rest

@@ -1,0 +1,26 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+ghost { from native.List use get_or };
+
+#[total]
+pub fn largest(items: &[u32]) -> usize
+    requires { 0 < length items.now }
+    ensures bound { result < length items.now }
+    ensures largest { (k : ℕ) → k < length items.now → get_or items.now k 0 ≤ get_or items.now result 0 }
+    ensures first { (k : ℕ) → k < result → get_or items.now k 0 < get_or items.now result 0 }
+{
+    let mut at = 0;
+    let mut top = items[0];
+    let mut i = 1;
+    while i < items.len() {
+        if items[i] > top {
+            at = i;
+            top = items[i];
+        }
+        i += 1;
+    }
+    at
+}

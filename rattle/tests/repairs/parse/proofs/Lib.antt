@@ -1,0 +1,19 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.parse.specs use digits, value
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+
+-- More digits never make a number smaller.
+pub value-grows : (before : ℕ) (text : List ℕ) → before ≤ value before text
+value-grows before [] = omega
+value-grows before (c ∷ rest) = let later = value-grows (before * 10 + (c - 48)) rest in omega
+
+pub ruleset default_tactic = (auto, value-grows)

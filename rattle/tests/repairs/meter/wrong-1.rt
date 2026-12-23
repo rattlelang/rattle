@@ -1,0 +1,45 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+#[derive(Drop)]
+pub struct Meter {
+    sum: u32,
+    count: u32,
+    ghost empty: { count ≡ 0 → sum ≡ 0 },
+}
+
+impl Meter {
+    // The mean of the readings, rounded to the nearest whole number. A tie goes to the even one.
+    #[total]
+    pub fn mean(&self) -> Option<u32>
+        ensures none { self.now.count ≡ 0 → result ≡ None }
+        ensures some { 0 < self.now.count → result ≡ Some (specs.rounded self.now.sum self.now.count) }
+    {
+        if self.count == 0 {
+            return None;
+        }
+        let whole = self.sum / self.count;
+        let rest = self.sum % self.count;
+        let half = (self.count + 1) / 2;
+        if rest > half || (rest == half && whole % 2 == 1) {
+            Some(whole + 1)
+        } else {
+            Some(whole)
+        }
+    }
+
+    #[total]
+    pub fn add(&mut self, reading: u32) -> bool
+        ensures added { result ≡ true → (self.new.sum ≡ self.old.sum + reading) × (self.new.count ≡ self.old.count + 1) }
+        ensures full { result ≡ false → self.new ≡ self.old }
+    {
+        if self.count == u32::MAX || reading > u32::MAX - self.sum {
+            return false;
+        }
+        self.sum += reading;
+        self.count += 1;
+        true
+    }
+}

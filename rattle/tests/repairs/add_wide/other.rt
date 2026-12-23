@@ -1,0 +1,33 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+/// Adds `other` to `total`. Both are long numbers with the lowest digit first, in base 2^32.
+/// Returns what doesn't fit in `total`.
+#[total]
+pub fn add_wide(total: &mut [u32], other: &[u32]) -> u32
+    requires { length other.now ≤ length total.old }
+    ensures size { length total.new ≡ length total.old }
+    ensures sum {
+        specs.number total.new + result * specs.place (length total.old)
+            ≡ specs.number total.old + specs.number other.now
+    }
+{
+    let mut carry = 0;
+    let mut i = 0;
+    while i < other.len() {
+        let sum = total[i] as u64 + other[i] as u64 + carry as u64;
+        total[i] = (sum % 4294967296) as u32;
+        carry = (sum / 4294967296) as u32;
+        i += 1;
+    }
+    let mut j = other.len();
+    while j < total.len() && carry > 0 {
+        let sum = total[j].wrapping_add(carry);
+        carry = if sum < total[j] { 1 } else { 0 };
+        total[j] = sum;
+        j += 1;
+    }
+    carry
+}

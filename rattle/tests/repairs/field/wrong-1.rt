@@ -1,0 +1,15 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+/// The `width` bits of `word` from bit `at` upwards, where bit 0 is the lowest.
+#[total]
+pub fn field(word: u32, at: u32, width: u32) -> u32
+    requires inside { at + width ≤ 32 }
+    requires start { at < 32 }
+    ensures { result ≡ word / 2 ^ at % 2 ^ width }
+{
+    let rest = word >> at;
+    rest & (u32::MAX >> (32 - width))
+}

@@ -1,0 +1,21 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use drop, get_elem?, get_or
+
+-- What a digit at this position is worth.
+abbrev pub place : ℕ → ℕ
+place zero = 1
+place (suc i) = 4294967296 * place i
+
+abbrev pub number : List ℕ → ℕ
+number [] = 0
+number (digit ∷ rest) = digit + 4294967296 * number rest
+
+-- `now` holds the sum of `old` and the first `i` digits of `other`, but for a `carry` into position `i`.
+unfoldable pub Added : List ℕ → List ℕ → ℕ → List ℕ → ℕ → Type 0
+Added old other i now carry = number now + carry * place i ≡ number old + number (take i other)

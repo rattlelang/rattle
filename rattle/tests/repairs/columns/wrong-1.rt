@@ -1,0 +1,29 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+// A spreadsheet names its columns A to Z, then AA to ZZ, then AAA and so on. The first column is number 1.
+// This is the length of a column's name.
+#[total]
+pub fn letters(column: u32) -> u32
+    requires { 0 < column }
+    ensures some { 0 < result }
+    ensures enough { column ≤ specs.columns result }
+    ensures needed { specs.columns (result - 1) < column }
+{
+    if column <= 26 {
+        return 1;
+    }
+    1 + letters(column / 26)
+}
+
+// The last letter of a column's name, where A is 0.
+#[total]
+pub fn last_letter(column: u32) -> u32
+    requires { 0 < column }
+    ensures range { result < 26 }
+    ensures name { (column - 1) / 26 * 26 + result + 1 ≡ column }
+{
+    (column - 1) % 26
+}

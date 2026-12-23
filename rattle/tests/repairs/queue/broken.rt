@@ -1,0 +1,61 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+/// A queue of at most 8 numbers. The oldest is at `head`, and the places go round from 7 to 0.
+#[derive(Drop)]
+pub struct Queue {
+    items: [u32; 8],
+    head: usize,
+    len: usize,
+    ghost start: { head < 8 },
+    ghost fits: { len ≤ 8 },
+}
+
+impl Queue {
+    /// Adds a number at the end, unless the queue is full.
+    #[total]
+    pub fn push(&mut self, value: u32) -> bool
+        ensures full { self.old.len ≡ 8 → (result ≡ false) × (self.new ≡ self.old) }
+        ensures longer { self.old.len < 8 → (result ≡ true) × (self.new.len ≡ self.old.len + 1) }
+        ensures last { self.old.len < 8 → specs.at self.new.items self.new.head self.old.len ≡ value }
+        ensures others {
+            (k : ℕ) → k < self.old.len
+                → specs.at self.new.items self.new.head k ≡ specs.at self.old.items self.old.head k
+        }
+    {
+        if self.len == 8 {
+            return false;
+        }
+        let mut at = self.head + self.len;
+        if at > 8 {
+            at -= 8;
+        }
+        self.items[at] = value;
+        self.len += 1;
+        true
+    }
+
+    /// Takes the oldest number.
+    #[total]
+    pub fn pop(&mut self) -> Option<u32>
+        ensures empty { self.old.len ≡ 0 → (result ≡ None) × (self.new ≡ self.old) }
+        ensures oldest {
+            0 < self.old.len
+                → (result ≡ Some (specs.at self.old.items self.old.head 0)) × (self.new.len + 1 ≡ self.old.len)
+        }
+        ensures others {
+            (k : ℕ) → k < self.new.len
+                → specs.at self.new.items self.new.head k ≡ specs.at self.old.items self.old.head (k + 1)
+        }
+    {
+        if self.len == 0 {
+            return None;
+        }
+        let value = self.items[self.head];
+        self.head = (self.head + 1) % 8;
+        self.len -= 1;
+        Some(value)
+    }
+}

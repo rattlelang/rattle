@@ -1,0 +1,811 @@
+{
+  "add_wide": {
+    "kind": "Long arithmetic",
+    "mistake": "Loses a carry in a rare case",
+    "what_it_does": "Misses the carry if the other digit is the largest and a carry comes in",
+    "example": "add_wide([1, 0], [4294967295, 4294967295]) leaves [0, 0] and returns 0 instead of 1",
+    "goals": [
+      "loop-i-preserved"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Compares with <=, so adding 0 looks like a carry",
+        "example": "add_wide([0], [0]) returns 1 instead of 0",
+        "goals": [
+          "loop-i-preserved"
+        ]
+      }
+    }
+  },
+  "brackets": {
+    "kind": "Byte parser",
+    "mistake": "Hides an error",
+    "what_it_does": "Ignores a closing bracket that has no partner",
+    "example": "matched(\")\") returns true",
+    "goals": [
+      "loop-c-preserved"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Stops at the bad bracket, when no bracket is open",
+        "example": "matched(\")\") returns true",
+        "goals": [
+          "returns"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Lets the count go below zero and come back",
+        "example": "matched(\")(\") returns true",
+        "goals": [
+          "loop-c-preserved"
+        ]
+      }
+    }
+  },
+  "bridge": {
+    "kind": "Loop",
+    "mistake": "Counts a 0 that may not be there",
+    "what_it_does": "Leaves the bridged 0 out of the stretch, and adds 1 for it even if there was none",
+    "example": "bridge([1, 1]) returns 3 instead of 2",
+    "goals": [
+      "loop-x-preserved"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Leaves the bridged 0 out and no longer adds it anywhere",
+        "example": "bridge([0]) returns 0 instead of 1",
+        "goals": [
+          "loop-x-preserved"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Counts the bridged 0 twice",
+        "example": "bridge([1]) returns 2 instead of 1",
+        "goals": [
+          "loop-x-preserved"
+        ]
+      }
+    }
+  },
+  "bucket": {
+    "kind": "Type with a rule",
+    "mistake": "Loses a remainder between calls",
+    "what_it_does": "Restarts the clock on each refill, so seconds that haven't earned a token are lost",
+    "example": "A bucket at 0 of 5 since 0: refill(15) sets since to 15 instead of 10",
+    "goals": [
+      "returns-clause-kept"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Keeps the remainder even when the bucket is full",
+        "example": "An empty bucket of 3 since 0: refill(31) sets since to 30 instead of 31",
+        "goals": [
+          "returns-clause-full"
+        ]
+      }
+    }
+  },
+  "clamp": {
+    "kind": "Branches",
+    "mistake": "Two results swapped",
+    "what_it_does": "Each branch returns the other limit",
+    "example": "clamp(0, 1, 2) returns 2 instead of 1",
+    "goals": [
+      "returns"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Swaps back only one of the two results",
+        "example": "clamp(3, 0, 1) returns 0 instead of 1",
+        "goals": [
+          "returns"
+        ]
+      }
+    }
+  },
+  "columns": {
+    "kind": "Recursion",
+    "mistake": "Treats a numbering without a zero as base 26",
+    "what_it_does": "Divides the column number by 26 without first subtracting 1",
+    "example": "letters(26) returns 2 instead of 1",
+    "goals": [
+      "returns-clause-needed"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Fixes the first test but not the division",
+        "example": "letters(702) returns 3 instead of 2",
+        "goals": [
+          "returns-clause-needed"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Fixes the division but not the first test",
+        "example": "letters(26) returns 2 instead of 1",
+        "goals": [
+          "letters-requires"
+        ]
+      }
+    }
+  },
+  "commas": {
+    "kind": "State machine",
+    "mistake": "Leaves a state too late",
+    "what_it_does": "Takes a backslash that is itself escaped as the start of another escape",
+    "example": "commas('\"\\\\\\\\\",') returns 0 instead of 1: the text is a quote, two backslashes, a quote and a comma",
+    "goals": [
+      "loop-c-preserved"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Lets an escaped quote end the quotes",
+        "example": "commas('\"\\\\\",') returns 1 instead of 0: the text is a quote, a backslash, a quote and a comma",
+        "goals": [
+          "loop-c-preserved"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Leaves the quotes after any escape",
+        "example": "commas('\"\\\\,,') returns 1 instead of 0: the text is a quote, a backslash and two commas",
+        "goals": [
+          "loop-c-preserved"
+        ]
+      }
+    }
+  },
+  "compact": {
+    "kind": "Writing in place",
+    "mistake": "Writes to the wrong index",
+    "what_it_does": "Counts the items to keep, but writes each one back to its old place",
+    "example": "compact([0, 5]) returns 1 and leaves [0, 5], so the item kept is 0",
+    "goals": [
+      "loop-i-preserved"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Clears the old place, which may also be the new one",
+        "example": "compact([1]) returns 1 and leaves [0]",
+        "goals": [
+          "loop-i-preserved"
+        ]
+      }
+    }
+  },
+  "field": {
+    "kind": "Bit manipulation",
+    "mistake": "Shift as wide as the word",
+    "what_it_does": "Builds the mask with a shift by the width, which may be 32",
+    "example": "field(1, 0, 32) shifts a 32-bit number by 32",
+    "goals": [
+      "overflow_shl-result",
+      "overflow_sub-result",
+      "returns"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Shifts by 32 for an empty field instead",
+        "example": "field(1, 0, 0) shifts a 32-bit number by 32",
+        "goals": [
+          "overflow_shr-result",
+          "returns"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Lets the shift wrap around, which gives an empty mask",
+        "example": "field(1, 0, 32) returns 0 instead of 1",
+        "goals": [
+          "returns"
+        ]
+      }
+    }
+  },
+  "find": {
+    "kind": "Search",
+    "mistake": "Loop starts in the wrong place",
+    "what_it_does": "Skips the first item",
+    "example": "find([7], 7) returns None instead of Some(0)",
+    "goals": [
+      "loop-i-init"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Starts at the first item but stops before the last",
+        "example": "find([7], 7) returns None instead of Some(0)",
+        "goals": [
+          "proofs/Lib.antt:19",
+          "overflow_add-i"
+        ]
+      }
+    }
+  },
+  "hours": {
+    "kind": "Branches",
+    "mistake": "Wrong in one of three cases",
+    "what_it_does": "Adds a day to the closing time of an overnight shop even when it is already past midnight",
+    "example": "A shop open from 1200 to 120: minutes_left(60) returns Some(1500) instead of Some(60)",
+    "goals": [
+      "returns-clause-open"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Leaves out the minute at which the shop opens",
+        "example": "A shop open from 1200 to 120: minutes_left(1200) computes 120 - 1200",
+        "goals": [
+          "overflow_sub-result",
+          "returns-clause-open"
+        ]
+      }
+    }
+  },
+  "largest": {
+    "kind": "Search",
+    "mistake": "Index and value out of step",
+    "what_it_does": "Updates the index of the largest item, but not its value",
+    "example": "largest([1, 3, 2]) returns 2 instead of 1",
+    "goals": [
+      "loop-i-preserved"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Prefers the last of equal items",
+        "example": "largest([1, 1]) returns 1 instead of 0",
+        "goals": [
+          "loop-i-preserved"
+        ]
+      }
+    }
+  },
+  "last": {
+    "kind": "Indexing",
+    "mistake": "Index out of bounds",
+    "what_it_does": "Reads one past the end",
+    "example": "last([7]) reads items[1]",
+    "goals": [
+      "in_bounds-items",
+      "returns"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Avoids the crash by returning the first item",
+        "example": "last([1, 2]) returns 1 instead of 2",
+        "goals": [
+          "returns"
+        ]
+      }
+    }
+  },
+  "lift": {
+    "kind": "Data structure with an invariant",
+    "mistake": "Wrong parent in a heap",
+    "what_it_does": "Takes at / 2 for the place above, which is right only if places are counted from 1",
+    "example": "lift([2, 1, 2, 1, 2]) leaves the last 2 below a 1",
+    "goals": [
+      "loop-at-preserved",
+      "returns-clause-heap"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Subtracts 1 after halving, which is wrong for odd places",
+        "example": "lift([2, 1, 1, 2]) compares the last 2 with item 0 and leaves it below a 1",
+        "goals": [
+          "loop-at-preserved",
+          "returns-clause-heap"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Treats even places apart, but keeps the mistake there",
+        "example": "lift([2, 1, 2, 1, 2]) leaves the last 2 below a 1",
+        "goals": [
+          "loop-at-preserved",
+          "returns-clause-heap"
+        ]
+      }
+    }
+  },
+  "lights": {
+    "kind": "State machine",
+    "mistake": "Assumes at most one step",
+    "what_it_does": "Moves on by one light, even if enough time passes for several",
+    "example": "later(Green, 1, 6) returns (Yellow, 0) instead of (Red, 25)",
+    "goals": [
+      "overflow_sub-result-3",
+      "returns-clause-lit",
+      "returns-clause-time"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Stops the subtraction at 0",
+        "example": "later(Green, 1, 6) returns (Yellow, 0) instead of (Red, 25)",
+        "goals": [
+          "returns-clause-lit",
+          "returns-clause-time"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Takes the remainder within one light",
+        "example": "later(Green, 1, 6) returns (Yellow, 5) instead of (Red, 25)",
+        "goals": [
+          "returns-clause-time"
+        ]
+      },
+      "wrong-3": {
+        "what_it_does": "Removes whole minutes, then still moves on by one light",
+        "example": "later(Green, 1, 6) returns (Yellow, 0) instead of (Red, 25)",
+        "goals": [
+          "overflow_sub-result-3",
+          "returns-clause-lit",
+          "returns-clause-time"
+        ]
+      }
+    }
+  },
+  "lower_bound": {
+    "kind": "Search",
+    "mistake": "Never finishes",
+    "what_it_does": "Binary search that can stop making progress",
+    "example": "lower_bound([0], 1) loops forever",
+    "goals": [
+      "loop-low-smaller"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Finishes, but skips items equal to the key",
+        "example": "lower_bound([1], 1) returns 1 instead of 0",
+        "goals": [
+          "proofs/Lib.antt:25"
+        ]
+      }
+    }
+  },
+  "meter": {
+    "kind": "Rounding",
+    "mistake": "Rounds half of an odd number",
+    "what_it_does": "Compares the remainder with count / 2, so an odd count sees ties that aren't there",
+    "example": "sum 17, count 5 (3.4): mean() returns Some(4) instead of Some(3)",
+    "goals": [
+      "overflow_add-result",
+      "returns-clause-some"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Rounds half of an odd number up instead of down",
+        "example": "sum 2, count 3: mean() returns Some(0) instead of Some(1)",
+        "goals": [
+          "overflow_add-half",
+          "returns-clause-some"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Rounds every tie up",
+        "example": "sum 1, count 2: mean() returns Some(1) instead of Some(0)",
+        "goals": [
+          "returns-clause-some"
+        ]
+      },
+      "wrong-3": {
+        "what_it_does": "Doubles the remainder, which may not fit",
+        "example": "sum 2147483648, count 4294967295: the doubled remainder overflows",
+        "goals": [
+          "overflow_mul-rest"
+        ]
+      }
+    }
+  },
+  "midpoint": {
+    "kind": "Arithmetic",
+    "mistake": "Overflow",
+    "what_it_does": "Adds two large numbers before halving",
+    "example": "midpoint(2^31, 2^31): the sum doesn't fit in 32 bits",
+    "goals": [
+      "overflow_add-result"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Halves each number first and loses two halves",
+        "example": "midpoint(1, 1) returns 0 instead of 1",
+        "goals": [
+          "returns"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Lets the sum wrap around",
+        "example": "midpoint(1, 4294967295) returns 0 instead of 2147483648",
+        "goals": [
+          "returns"
+        ]
+      }
+    }
+  },
+  "pair_sum": {
+    "kind": "Search",
+    "mistake": "Sum wraps around",
+    "what_it_does": "Compares the sum modulo 2^32 with the target",
+    "example": "pair_sum([2147483648, 2147483648], 0) returns Some((0, 1)) instead of None",
+    "goals": [
+      "returns-then-sum-target-clause-hit",
+      "loop-low-preserved"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Stops the sum at the largest number, which may be the target",
+        "example": "pair_sum([1, 4294967295], 4294967295) returns Some((0, 1)) instead of None",
+        "goals": [
+          "returns-then-sum-target-clause-hit"
+        ]
+      }
+    }
+  },
+  "parse": {
+    "kind": "Byte parser",
+    "mistake": "Overflow check forgets the last digit",
+    "what_it_does": "Checks that ten times the number fits, but not that the digit still does",
+    "example": "parse(\"4294967296\") overflows instead of returning None",
+    "goals": [
+      "overflow_add-number"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Refuses the last numbers that fit",
+        "example": "parse(\"4294967295\") returns None instead of Some(4294967295)",
+        "goals": [
+          "returns-then-number-clause-refused"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Looks for a smaller result, which not every overflow gives",
+        "example": "parse(\"8589934590\") returns Some(4294967294) instead of None",
+        "goals": [
+          "loop-c-preserved"
+        ]
+      }
+    }
+  },
+  "power": {
+    "kind": "Proof with lemmas",
+    "mistake": "Forgets the smallest modulus",
+    "what_it_does": "Starts from 1, which is not a remainder modulo 1",
+    "example": "power(5, 0, 1) returns 1 instead of 0",
+    "goals": [
+      "returns"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Handles exponent 0 apart, but still returns 1",
+        "example": "power(5, 0, 1) returns 1 instead of 0",
+        "goals": [
+          "returns-then-exponent-eq0",
+          "returns"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Returns 0 for base 0, also with exponent 0",
+        "example": "power(0, 0, 2) returns 0 instead of 1",
+        "goals": [
+          "returns-then-base-eq0"
+        ]
+      }
+    }
+  },
+  "queue": {
+    "kind": "Data structure with an invariant",
+    "mistake": "Goes round one place late",
+    "what_it_does": "Compares the place with > 8 instead of >= 8",
+    "example": "A queue with head 1 and 7 numbers: push writes to items[8]",
+    "goals": [
+      "in_bounds-self-items"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Always goes back to place 0",
+        "example": "Head 2 and 7 numbers: push overwrites items[0] instead of items[1]",
+        "goals": [
+          "returns-clause-last",
+          "returns-clause-others"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Goes back by 7 places instead of 8",
+        "example": "Head 1 and 7 numbers: push overwrites items[1] instead of items[0]",
+        "goals": [
+          "returns-clause-last",
+          "returns-clause-others"
+        ]
+      }
+    }
+  },
+  "remaining": {
+    "kind": "Library call",
+    "mistake": "Wrong library call",
+    "what_it_does": "Wraps around instead of stopping at zero",
+    "example": "remaining(0, 1) returns 4294967295 instead of 0",
+    "goals": [
+      "returns"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Gives the distance, in whichever direction",
+        "example": "remaining(0, 1) returns 1 instead of 0",
+        "goals": [
+          "returns"
+        ]
+      }
+    }
+  },
+  "rounds": {
+    "kind": "Recursion",
+    "mistake": "Recursion misses its base case",
+    "what_it_does": "Stops at 0 players, but a round never leaves fewer than 1",
+    "example": "rounds(1) calls itself forever instead of returning 0",
+    "goals": [
+      "rounds-smaller",
+      "returns-clause-needed"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Stops at 1 player, but rounds an odd number down",
+        "example": "rounds(3) returns 1 instead of 2",
+        "goals": [
+          "returns-clause-enough"
+        ]
+      }
+    }
+  },
+  "same_items": {
+    "kind": "Loop",
+    "mistake": "Lengths never compared",
+    "what_it_does": "Compares two slices up to the end of the shorter one",
+    "example": "same_items([1], [1, 2]) returns true",
+    "goals": [
+      "returns-clause-same"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Checks the end of only one slice",
+        "example": "same_items([1], []) returns true",
+        "goals": [
+          "returns-clause-same"
+        ]
+      }
+    }
+  },
+  "screen": {
+    "kind": "Helper call",
+    "mistake": "Swapped arguments in a call",
+    "what_it_does": "Passes column and row to a helper in the wrong order",
+    "example": "index_at(0, 1) returns Some(1) instead of Some(80)",
+    "goals": [
+      "cell-requires-clause-row",
+      "returns-clause-inside"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Swaps the limits instead of the arguments",
+        "example": "index_at(0, 1) returns Some(1) instead of Some(80)",
+        "goals": [
+          "returns-clause-inside",
+          "returns-clause-outside"
+        ]
+      }
+    }
+  },
+  "sender": {
+    "kind": "Wrapping numbers",
+    "mistake": "Compares numbers that wrap around",
+    "what_it_does": "Orders packet numbers with <, which fails once the window goes past 65535",
+    "example": "first 65530, sent 10: acknowledge(2) returns 0 instead of 8",
+    "goals": [
+      "returns-then-next-end-clause-news"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Subtracts with wrapping, but still compares with <",
+        "example": "first 65530, sent 10: acknowledge(2) returns 0 instead of 8",
+        "goals": [
+          "returns-then-next-end-clause-news"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Drops the comparison with the first number",
+        "example": "first 5, sent 0: acknowledge(0) takes a stale number as news",
+        "goals": [
+          "returns-then-next-end-clause-news",
+          "overflow_sub-sent",
+          "returns-clause-stale"
+        ]
+      },
+      "wrong-3": {
+        "what_it_does": "Accepts a number on either side of the window",
+        "example": "first 0, sent 0: acknowledge(1) takes a number that was never sent",
+        "goals": [
+          "overflow_sub-sent",
+          "returns-clause-stale"
+        ]
+      }
+    }
+  },
+  "share": {
+    "kind": "Branches",
+    "mistake": "Checks the wrong variable",
+    "what_it_does": "Guards against the wrong zero",
+    "example": "share(1, 0) divides by zero",
+    "goals": [
+      "returns-then-total-eq0-clause-shared",
+      "nonzero_div-result",
+      "returns-clause-nobody"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Adds the right guard but keeps the wrong one",
+        "example": "share(0, 1) returns None instead of Some(0)",
+        "goals": [
+          "returns-then-people-eq0-clause-shared"
+        ]
+      }
+    }
+  },
+  "shares": {
+    "kind": "Type with a rule",
+    "mistake": "Breaks a type's rule",
+    "what_it_does": "Rounds a third to the nearest penny, so the last person can pay the most",
+    "example": "new(1) gives shares of 0, 0 and 1 instead of 1, 0 and 0",
+    "goals": [
+      "invariant_of-result"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Rounds a third up",
+        "example": "new(1) computes 1 - 1 - 1",
+        "goals": [
+          "overflow_sub-third-2",
+          "invariant_of-result",
+          "returns"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Rounds a third down and leaves the rest to the last person",
+        "example": "new(1) gives shares of 0, 0 and 1 instead of 1, 0 and 0",
+        "goals": [
+          "invariant_of-result"
+        ]
+      },
+      "wrong-3": {
+        "what_it_does": "Turns the order round without fixing the rounding",
+        "example": "new(2) gives shares of 0, 1 and 1 instead of 1, 1 and 0",
+        "goals": [
+          "invariant_of-result"
+        ]
+      }
+    }
+  },
+  "spikes": {
+    "kind": "Loop",
+    "mistake": "Wrong comparison at the boundary",
+    "what_it_does": "Counts readings equal to the limit",
+    "example": "count_above([5], 5) returns 1 instead of 0",
+    "goals": [
+      "loop-x-preserved"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Moves the limit up by one, which may not fit",
+        "example": "count_above([5], 4294967295) computes 4294967295 + 1",
+        "goals": [
+          "overflow_add-limit"
+        ]
+      }
+    }
+  },
+  "stretch": {
+    "kind": "Loop",
+    "mistake": "Start of a run off by one at the front",
+    "what_it_does": "Takes the start of a run for the place before it, which is wrong for a run at index 0",
+    "example": "stretch([7, 7], 7) returns (1, 1) instead of (0, 2)",
+    "goals": [
+      "loop-i-preserved"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Fixes a run at the front and breaks every other one",
+        "example": "stretch([1, 7], 7) returns (0, 2) instead of (1, 1)",
+        "goals": [
+          "loop-i-preserved"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Starts the next run in the right place but still counts one too few",
+        "example": "stretch([7], 7) returns (0, 0) instead of (0, 1)",
+        "goals": [
+          "loop-i-preserved"
+        ]
+      }
+    }
+  },
+  "tank": {
+    "kind": "Type with a rule",
+    "mistake": "Breaks a type's rule",
+    "what_it_does": "Compares with the old capacity, so the level can end up above the new one",
+    "example": "A tank at 1 of 1, resized to 0, keeps level 1",
+    "goals": [
+      "invariant_of-self",
+      "returns-clause-spilled"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Fills the tank whenever it gets smaller",
+        "example": "A tank at 0 of 2, resized to 1, gets level 1 instead of 0",
+        "goals": [
+          "returns-clause-kept"
+        ]
+      }
+    }
+  },
+  "tariff": {
+    "kind": "Rounding",
+    "mistake": "Rounds too early",
+    "what_it_does": "Rounds each part of the price down, instead of the total",
+    "example": "bill(31) returns 414 instead of 415",
+    "goals": [
+      "returns"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Rounds the first part up instead",
+        "example": "bill(1) returns 14 instead of 13",
+        "goals": [
+          "returns"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Rounds each part to the nearest penny",
+        "example": "bill(2) returns 27 instead of 26",
+        "goals": [
+          "returns"
+        ]
+      }
+    }
+  },
+  "thin": {
+    "kind": "Writing in place",
+    "mistake": "Assumes that the items are sorted",
+    "what_it_does": "Compares only with the item two places back, which is enough only if equal items are adjacent",
+    "example": "thin([1, 2, 1]) returns 2 instead of 3",
+    "goals": [
+      "loop-i-preserved"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Compares only with the item just before",
+        "example": "thin([1, 1]) returns 1 instead of 2",
+        "goals": [
+          "loop-i-preserved"
+        ]
+      },
+      "wrong-2": {
+        "what_it_does": "Compares with the original place, which may have been overwritten",
+        "example": "thin([1, 2, 1]) returns 2 instead of 3",
+        "goals": [
+          "loop-i-preserved",
+          "loop-i-preserved-2"
+        ]
+      }
+    }
+  },
+  "transfer": {
+    "kind": "State change",
+    "mistake": "Changes state, then fails",
+    "what_it_does": "Takes the money before checking that it can arrive",
+    "example": "transfer(2^32 - 1, 1, 2^32 - 1) returns false, but the money is gone",
+    "goals": [
+      "returns-then-to-amount-clause-refused"
+    ],
+    "wrong": {
+      "wrong-1": {
+        "what_it_does": "Refuses an amount that just fits",
+        "example": "transfer(1, 4294967294, 1) returns false instead of true",
+        "goals": [
+          "returns-then-to-amount-clause-possible"
+        ]
+      }
+    }
+  }
+}

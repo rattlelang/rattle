@@ -1,0 +1,10 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use ℕ, ◌*◌, ◌+◌
+
+-- How many columns have a name of at most this many letters.
+abbrev pub columns : ℕ → ℕ
+columns zero = 0
+columns (suc letters) = 26 * columns letters + 26

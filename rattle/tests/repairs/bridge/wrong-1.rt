@@ -1,0 +1,27 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+/// The length of the longest stretch of consecutive items with at most one 0 among them.
+#[total]
+pub fn bridge(items: &[u32]) -> usize
+    ensures { result ≡ specs.longest 1 items.now }
+{
+    let mut best = 0;
+    let mut run = 0;
+    let mut joined = 0;
+    for &x in items {
+        if x == 0 {
+            joined = run;
+            run = 0;
+        } else {
+            run += 1;
+            joined += 1;
+        }
+        if joined > best {
+            best = joined;
+        }
+    }
+    best
+}

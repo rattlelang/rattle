@@ -1,0 +1,59 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+// Packets are numbered from 0 to 65535, and then from 0 again. `sent` of them, from `first` on, wait to be
+// acknowledged.
+#[derive(Drop)]
+pub struct Sender {
+    first: u16,
+    sent: u16,
+    ghost window: { sent ≤ 1000 },
+}
+
+impl Sender {
+    // The receiver has everything before `next`. Returns how many packets that newly acknowledges.
+    #[total]
+    pub fn acknowledge(&mut self, next: u16) -> u16
+        ensures news {
+            specs.ahead self.old.first next ≤ self.old.sent
+                → (result ≡ specs.ahead self.old.first next) × (self.new.first ≡ next) × (self.new.sent + result ≡ self.old.sent)
+        }
+        ensures stale {
+            self.old.sent < specs.ahead self.old.first next
+                → (result ≡ 0) × (self.new.first ≡ self.old.first) × (self.new.sent ≡ self.old.sent)
+        }
+    {
+        let first = self.first as u32;
+        let mut position = next as u32;
+        if position < first {
+            position += 65536;
+        }
+        if position > first + self.sent as u32 {
+            return 0;
+        }
+        let count = (position - first) as u16;
+        self.first = next;
+        self.sent -= count;
+        count
+    }
+
+    // The number of the next packet to send, unless too many are waiting.
+    #[total]
+    pub fn send(&mut self) -> Option<u16>
+        ensures full { self.old.sent ≡ 1000 → (result ≡ None) × (self.new.sent ≡ 1000) }
+        ensures sent {
+            self.old.sent < 1000
+                → (result ≡ Some ((self.old.first + self.old.sent) % 65536)) × (self.new.sent ≡ self.old.sent + 1)
+        }
+        ensures first { self.new.first ≡ self.old.first }
+    {
+        if self.sent == 1000 {
+            return None;
+        }
+        let number = self.first.wrapping_add(self.sent);
+        self.sent += 1;
+        Some(number)
+    }
+}

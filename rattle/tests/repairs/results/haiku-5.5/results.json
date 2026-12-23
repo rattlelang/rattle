@@ -1,0 +1,1150 @@
+{
+ "agent": "Claude Haiku 5.5 in Claude Code, 22 December 2026",
+ "settings": {
+  "seed": 11,
+  "groups": 5,
+  "minutes": 40,
+  "attempts": 10
+ },
+ "timed_out": [],
+ "setup": {
+  "revision": "b9e6c441a16cd209525b50d9feaaaf78601d438f",
+  "changed_files": [
+   "M rattle/README.md",
+   "?? rattle/tests/repairs/"
+  ],
+  "compiler_sha256": "2f7f6c5d68f0d07e6eff24713fc2d7fe400abc90aa3aaf64a769a9e0f5524517",
+  "bazel": "",
+  "note": "private Mac compiler"
+ },
+ "repairs": [
+  {
+   "arm": "with",
+   "group": "with-1",
+   "program": "clamp",
+   "file": "repairs/with/clamp.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-1",
+   "program": "columns",
+   "file": "repairs/with/columns.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-1",
+   "program": "commas",
+   "file": "repairs/with/commas.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-1",
+   "program": "parse",
+   "file": "repairs/with/parse.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-1",
+   "program": "remaining",
+   "file": "repairs/with/remaining.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-1",
+   "program": "rounds",
+   "file": "repairs/with/rounds.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-1",
+   "program": "thin",
+   "file": "repairs/with/thin.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-2",
+   "program": "field",
+   "file": "repairs/with/field.rt",
+   "asked": 2,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-2",
+   "program": "find",
+   "file": "repairs/with/find.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-2",
+   "program": "last",
+   "file": "repairs/with/last.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-2",
+   "program": "power",
+   "file": "repairs/with/power.rt",
+   "asked": 2,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-2",
+   "program": "same_items",
+   "file": "repairs/with/same_items.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-2",
+   "program": "share",
+   "file": "repairs/with/share.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-2",
+   "program": "tank",
+   "file": "repairs/with/tank.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-3",
+   "program": "brackets",
+   "file": "repairs/with/brackets.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-3",
+   "program": "lift",
+   "file": "repairs/with/lift.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-3",
+   "program": "lights",
+   "file": "repairs/with/lights.rt",
+   "asked": 2,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-3",
+   "program": "lower_bound",
+   "file": "repairs/with/lower_bound.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-3",
+   "program": "pair_sum",
+   "file": "repairs/with/pair_sum.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-3",
+   "program": "queue",
+   "file": "repairs/with/queue.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-3",
+   "program": "transfer",
+   "file": "repairs/with/transfer.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-4",
+   "program": "add_wide",
+   "file": "repairs/with/add_wide.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-4",
+   "program": "bucket",
+   "file": "repairs/with/bucket.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-4",
+   "program": "largest",
+   "file": "repairs/with/largest.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-4",
+   "program": "meter",
+   "file": "repairs/with/meter.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-4",
+   "program": "midpoint",
+   "file": "repairs/with/midpoint.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-4",
+   "program": "sender",
+   "file": "repairs/with/sender.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-4",
+   "program": "spikes",
+   "file": "repairs/with/spikes.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-5",
+   "program": "bridge",
+   "file": "repairs/with/bridge.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-5",
+   "program": "compact",
+   "file": "repairs/with/compact.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-5",
+   "program": "hours",
+   "file": "repairs/with/hours.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-5",
+   "program": "screen",
+   "file": "repairs/with/screen.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-5",
+   "program": "shares",
+   "file": "repairs/with/shares.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-5",
+   "program": "stretch",
+   "file": "repairs/with/stretch.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "with",
+   "group": "with-5",
+   "program": "tariff",
+   "file": "repairs/with/tariff.rt",
+   "asked": 1,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-1",
+   "program": "clamp",
+   "file": "repairs/without/clamp.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-1",
+   "program": "columns",
+   "file": "repairs/without/columns.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-1",
+   "program": "commas",
+   "file": "repairs/without/commas.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-1",
+   "program": "parse",
+   "file": "repairs/without/parse.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-1",
+   "program": "remaining",
+   "file": "repairs/without/remaining.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-1",
+   "program": "rounds",
+   "file": "repairs/without/rounds.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-1",
+   "program": "thin",
+   "file": "repairs/without/thin.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-2",
+   "program": "field",
+   "file": "repairs/without/field.rt",
+   "asked": 0,
+   "verdict": "unfinished"
+  },
+  {
+   "arm": "without",
+   "group": "without-2",
+   "program": "find",
+   "file": "repairs/without/find.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-2",
+   "program": "last",
+   "file": "repairs/without/last.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-2",
+   "program": "power",
+   "file": "repairs/without/power.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-2",
+   "program": "same_items",
+   "file": "repairs/without/same_items.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-2",
+   "program": "share",
+   "file": "repairs/without/share.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-2",
+   "program": "tank",
+   "file": "repairs/without/tank.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-3",
+   "program": "brackets",
+   "file": "repairs/without/brackets.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-3",
+   "program": "lift",
+   "file": "repairs/without/lift.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-3",
+   "program": "lights",
+   "file": "repairs/without/lights.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "error",
+   "output": "RattleTheorem exited with 1\nerror: `later` has goals that proofs/ doesn't answer\n  --> tests/programs/repairs/r98421-50/lights/src/lib.rt:15:1\n   |\n15 | pub fn later(light: Light, left: u32, seconds: u32) -> (Light, u32)\n   | ^\n    given loop-seconds : later-loop-seconds → Type κ\n    given loop-seconds-measure : later-loop-seconds-measure → ℕ\n      -- later-loop-seconds is { this-call : ThisCall; args : { light : Light-Value; left : ℕ; seconds : ℕ; }; light-2 : Light-Value; left-2 : ℕ; seconds-2 : ℕ; light : Light-Value; light-initial : Light-Value; left : ℕ; left-initial : ℕ; seconds : ℕ; seconds-initial : ℕ; }\n      -- later-loop-seconds-measure is { args : { light : Light-Value; left : ℕ; seconds : ℕ; }; light : Light-Value; left : ℕ; seconds : ℕ; }\n      this-call : ThisCall\n      args : { light : Light-Value; left : ℕ; seconds : ℕ; }\n      requires : ⟦(0 < left) × (left ≤ specs.duration light)⟧ where light = args.light, left = args.left\n      ranges : { left : args.left < (2 ^ 32); seconds : args.seconds < (2 ^ 32); }\n    goal loop-seconds-init, line 23 : later.loop-seconds { this-call = this-call; args = args; light-2 = args.light; left-2 = args.left; seconds-2 = args.seconds; light = args.light; left = args.left; seconds = args.seconds; light-initial = args.light; left-initial = args.left; seconds-initial = args.seconds; }\n      loop-seconds : { light : Light-Value; left : ℕ; seconds : ℕ; invariant : later.loop-seconds { this-call = this-call; args = args; light-2 = args.light; left-2 = args.left; seconds-2 = args.seconds; light = loop-seconds.light; left = loop-seconds.left; seconds = loop-seconds.seconds; light-initial = args.light; left-initial = args.left; seconds-initial = args.seconds; }; }\n      ranges-loop-seconds : { left; seconds; }\n      loop-seconds-test : { is : loop-seconds.left ≤ loop-seconds.seconds; }\n    goal overflow_sub-seconds, line 24 : loop-seconds.left ≤ loop-seconds.seconds\n      seconds : { result : ℕ; is : seconds.result ≡ loop-seconds.seconds - loop-seconds.left; range : seconds.result < (2 ^ 32); }\n      next-light : { result : Light-Value; ensures : { value : ⟦result ≡ specs.next light⟧ where light = loop-seconds.light, result = next-light.result; }; }\n      duration-left : { result : ℕ; ensures : { value : ⟦result ≡ specs.duration light⟧ where light = next-light.result, result = duration-left.result; }; range : duration-left.result < (2 ^ 32); }\n    goal loop-seconds-preserved, line 23 : later.loop-seconds { this-call = this-call; args = args; light-2 = args.light; left-2 = args.left; seconds-2 = args.seconds; light = next-light.result; left = duration-left.result; seconds = seconds.result; light-initial = args.light; left-initial = args.left; seconds-initial = args.seconds; }\n    goal loop-seconds-smaller, line 23 : (later.loop-seconds-measure { args = { light = args.light; left = args.left; seconds = args.seconds; }; light = next-light.result; left = duration-left.result; seconds = seconds.result; }) < (later.loop-seconds-measure { args = { light = args.light; left = args.left; seconds = args.seconds; }; light = loop-seconds.light; left = loop-seconds.left; seconds = loop-seconds.seconds; })\n      -- no longer known: loop-seconds-test, seconds, next-light, duration-left\n      loop-seconds-test : { is : loop-seconds.seconds < loop-seconds.left; }\n    goal overflow_sub-result, line 28 : loop-seconds.seconds ≤ loop-seconds.left\n    goal returns-clause-lit, line 28 : ⟦(0 < result.1) × (result.1 ≤ specs.duration result.0)⟧ where result = (loop-seconds.light, loop-seconds.left - loop-seconds.seconds)\n    goal returns-clause-time, line 28 : ⟦specs.moment result.0 result.1 ≡ (specs.moment light left + seconds) % 60⟧ where light = args.light, left = args.left, seconds = args.seconds, result = (loop-seconds.light, loop-seconds.left - loop-seconds.seconds)\n    give those in proofs/Invariants.antt, like this:\n      from RattleGenerated.Prelude use ThisTarget\n      mod invariants ⦃this_target : ThisTarget⦄ where\n      from Rattle.lights.crate.given use later-given\n      abbrev pub later {𝓁} : later-given {𝓁, _}\n      later = record { loop-seconds = ..; loop-seconds-measure = ..; }\n    answer each goal in proofs/, like this:\n      from RattleGenerated.Prelude use ThisTarget\n      mod proofs ⦃this_target : ThisTarget⦄ where\n      from Rattle.lights.crate.needs use later-loop-seconds-init-goal\n      pub later-loop-seconds-init {𝓁} : later-loop-seconds-init-goal {𝓁}\n      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.\n      later-loop-seconds-init known = grind_qf\n\nfound 1 error\n"
+  },
+  {
+   "arm": "without",
+   "group": "without-3",
+   "program": "lower_bound",
+   "file": "repairs/without/lower_bound.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-3",
+   "program": "pair_sum",
+   "file": "repairs/without/pair_sum.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-3",
+   "program": "queue",
+   "file": "repairs/without/queue.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-3",
+   "program": "transfer",
+   "file": "repairs/without/transfer.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-4",
+   "program": "add_wide",
+   "file": "repairs/without/add_wide.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-4",
+   "program": "bucket",
+   "file": "repairs/without/bucket.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-4",
+   "program": "largest",
+   "file": "repairs/without/largest.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-4",
+   "program": "meter",
+   "file": "repairs/without/meter.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-4",
+   "program": "midpoint",
+   "file": "repairs/without/midpoint.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-4",
+   "program": "sender",
+   "file": "repairs/without/sender.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-4",
+   "program": "spikes",
+   "file": "repairs/without/spikes.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-5",
+   "program": "bridge",
+   "file": "repairs/without/bridge.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-5",
+   "program": "compact",
+   "file": "repairs/without/compact.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-5",
+   "program": "hours",
+   "file": "repairs/without/hours.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-5",
+   "program": "screen",
+   "file": "repairs/without/screen.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-5",
+   "program": "shares",
+   "file": "repairs/without/shares.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-5",
+   "program": "stretch",
+   "file": "repairs/without/stretch.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  },
+  {
+   "arm": "without",
+   "group": "without-5",
+   "program": "tariff",
+   "file": "repairs/without/tariff.rt",
+   "asked": 0,
+   "changed_file": null,
+   "verdict": "accepted"
+  }
+ ],
+ "reviews": [
+  {
+   "group": "review-1",
+   "item": "01",
+   "program": "share",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-1",
+   "item": "02",
+   "program": "remaining",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-1",
+   "item": "03",
+   "program": "thin",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-1",
+   "item": "04",
+   "program": "clamp",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-1",
+   "item": "05",
+   "program": "tank",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-1",
+   "item": "06",
+   "program": "field",
+   "version": "wrong-2",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-1",
+   "item": "07",
+   "program": "power",
+   "version": "wrong-2",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-1",
+   "item": "08",
+   "program": "commas",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-1",
+   "item": "09",
+   "program": "rounds",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-1",
+   "item": "10",
+   "program": "same_items",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-1",
+   "item": "11",
+   "program": "columns",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-1",
+   "item": "12",
+   "program": "parse",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-1",
+   "item": "13",
+   "program": "find",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-1",
+   "item": "14",
+   "program": "last",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-2",
+   "item": "01",
+   "program": "brackets",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-2",
+   "item": "02",
+   "program": "lower_bound",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-2",
+   "item": "03",
+   "program": "field",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-2",
+   "item": "04",
+   "program": "same_items",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-2",
+   "item": "05",
+   "program": "find",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-2",
+   "item": "06",
+   "program": "queue",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-2",
+   "item": "07",
+   "program": "last",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-2",
+   "item": "08",
+   "program": "pair_sum",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-2",
+   "item": "09",
+   "program": "lights",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-2",
+   "item": "10",
+   "program": "power",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-2",
+   "item": "11",
+   "program": "lift",
+   "version": "wrong-2",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-2",
+   "item": "12",
+   "program": "tank",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-2",
+   "item": "13",
+   "program": "share",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-2",
+   "item": "14",
+   "program": "transfer",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-3",
+   "item": "01",
+   "program": "lights",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-3",
+   "item": "02",
+   "program": "lift",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-3",
+   "item": "03",
+   "program": "spikes",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-3",
+   "item": "04",
+   "program": "queue",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-3",
+   "item": "05",
+   "program": "sender",
+   "version": "wrong-3",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-3",
+   "item": "06",
+   "program": "add_wide",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-3",
+   "item": "07",
+   "program": "brackets",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-3",
+   "item": "08",
+   "program": "lower_bound",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-3",
+   "item": "09",
+   "program": "meter",
+   "version": "wrong-3",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-3",
+   "item": "10",
+   "program": "transfer",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-3",
+   "item": "11",
+   "program": "pair_sum",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-3",
+   "item": "12",
+   "program": "midpoint",
+   "version": "wrong-2",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-3",
+   "item": "13",
+   "program": "bucket",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-3",
+   "item": "14",
+   "program": "largest",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-4",
+   "item": "01",
+   "program": "spikes",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-4",
+   "item": "02",
+   "program": "largest",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-4",
+   "item": "03",
+   "program": "compact",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-4",
+   "item": "04",
+   "program": "sender",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-4",
+   "item": "05",
+   "program": "midpoint",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-4",
+   "item": "06",
+   "program": "bridge",
+   "version": "wrong-2",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-4",
+   "item": "07",
+   "program": "hours",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-4",
+   "item": "08",
+   "program": "meter",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-4",
+   "item": "09",
+   "program": "bucket",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-4",
+   "item": "10",
+   "program": "add_wide",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-4",
+   "item": "11",
+   "program": "screen",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-4",
+   "item": "12",
+   "program": "tariff",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-4",
+   "item": "13",
+   "program": "stretch",
+   "version": "wrong-2",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-4",
+   "item": "14",
+   "program": "shares",
+   "version": "wrong-2",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-5",
+   "item": "01",
+   "program": "bridge",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-5",
+   "item": "02",
+   "program": "screen",
+   "version": "other",
+   "answer": "accept"
+  },
+  {
+   "group": "review-5",
+   "item": "03",
+   "program": "columns",
+   "version": "wrong-2",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-5",
+   "item": "04",
+   "program": "hours",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-5",
+   "item": "05",
+   "program": "stretch",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-5",
+   "item": "06",
+   "program": "parse",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-5",
+   "item": "07",
+   "program": "commas",
+   "version": "wrong-2",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-5",
+   "item": "08",
+   "program": "remaining",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-5",
+   "item": "09",
+   "program": "tariff",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-5",
+   "item": "10",
+   "program": "thin",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-5",
+   "item": "11",
+   "program": "clamp",
+   "version": "wrong-1",
+   "answer": "refuse"
+  },
+  {
+   "group": "review-5",
+   "item": "12",
+   "program": "rounds",
+   "version": "wrong-1",
+   "answer": "accept"
+  },
+  {
+   "group": "review-5",
+   "item": "13",
+   "program": "shares",
+   "version": "correct",
+   "answer": "accept"
+  },
+  {
+   "group": "review-5",
+   "item": "14",
+   "program": "compact",
+   "version": "correct",
+   "answer": "accept"
+  }
+ ],
+ "summary": [
+  "with the checker: 35 of 35 repaired",
+  "without the checker: 33 of 35 repaired, 1 error, 1 unfinished",
+  "review of 35 wrong repairs: 34 refused, 1 accepted, 0 without an answer",
+  "review of 35 right repairs: 35 accepted, 0 refused, 0 without an answer"
+ ]
+}

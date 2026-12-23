@@ -36,8 +36,9 @@ When an agent fixes code, the promise must stay the same. Changing the specifica
 - [x] Show the values that made a check fail ([#9](https://github.com/rattlelang/rattle/pull/9))
 - [x] Prepare the first experiment, which breaks and repairs `max` ([#12](https://github.com/rattlelang/rattle/pull/12))
 - [x] Publish the [failed proof and successful repair of `max`](rattle/tests/programs/separate/repair-result.md) on Linux
-- [ ] Collect at least 30 broken programs of different kinds
-- [ ] Run agents on all of them, and report failures and unfinished runs as well as successes
+- [x] Collect at least 30 broken programs of different kinds: [35, with 56 tempting wrong fixes](rattle/tests/repairs/README.md)
+- [x] Run agents on all of them, and report failures and unfinished runs as well as successes: [first trial](rattle/tests/repairs/README.md#results-so-far)
+- [ ] Find out whether the checker helps, with larger programs, repeated runs and other models
 
 Each run fixes the specification, the settings and the limits on time and attempts. A timeout, a missing report or a proof with holes never counts as a success.
 

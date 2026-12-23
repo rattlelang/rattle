@@ -1,0 +1,178 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.stretch.specs use run_of, run_within, Scanned, ScannedFacts
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_bound, at_set, at_set_other, at_set_same, at_take, drop_next, has_some, same_or_not, take_next, written_next
+from native.List use
+    drop, drop-append_of_le, drop-set_of_lt, drop_of_length-le, elements, ext_get_or, get_elem?, get_elem?-eq-get_or, get_or, length-drop,
+    lengths, set, take-set_of_le, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+pub run-snoc : (key : ℕ) (xs : List ℕ) (x : ℕ) → run_of key (xs ++ [ x ])
+    ≡ cond (eqb (run_of key xs) (length xs) && eqb x key) (suc (run_of key xs)) (run_of key xs)
+run-snoc key [] x = grind
+run-snoc key (y ∷ ys) x = grind (run-snoc key ys x)
+
+-- One more item, seen from each place `k`.
+pub within-next : (key : ℕ) (items : List ℕ) (i k : ℕ) {x : ℕ} → get_elem? items i ≡ Some x → k ≤ i
+    → run_within key items (i + 1) k ≡ cond (eqb (run_within key items i k + k) i && eqb x key)
+        (suc (run_within key items i k)) (run_within key items i k)
+within-next key items i k {x} at early =
+    let inside = at_bound items i at in
+    let size : length (take i items) ≡ i = grind (lengths) in
+    let split : drop k (take (i + 1) items) ≡ drop k (take i items) ++ [ x ] =
+        ap (drop k) (take_next items i at) ∙ drop-append_of_le k (take i items) [ x ] omega in
+    let rest : length (drop k (take i items)) ≡ i - k = length-drop k (take i items) ∙ ap (λ n. n - k) size in
+    grind (ap (run_of key) split, run-snoc key (drop k (take i items)) x, rest)
+
+pub within-end : (key : ℕ) (items : List ℕ) (i k : ℕ) → i ≤ k → run_within key items i k ≡ 0
+within-end key items i k late =
+    let short : length (take i items) ≤ k = grind (lengths) in
+    ap (run_of key) (drop_of_length-le (take i items) short)
+
+pub facts-start : (key : ℕ) (items : List ℕ) → ScannedFacts key items 0 0 0 0
+facts-start key items = record {
+  inside = omega; run_fits = omega; run_counted = omega;
+  length_is = within-end key items 0 0 omega;
+  longest = λ k. omega (within-end key items 0 k omega);
+  first = λ k early. absurd omega;
+  in_run = λ k early late. omega (within-end key items 0 k omega);
+  before_run = λ k early. absurd omega;
+}
+
+-- An item other than `key` ends the run.
+pub facts-miss : {key : ℕ} {items : List ℕ} {i next run at best x : ℕ} → ScannedFacts key items i run at best
+    → get_elem? items i ≡ Some x → x ≢ key → next ≡ i + 1 → ScannedFacts key items next 0 at best
+facts-miss {key} {items} {i} {next} {run} {at} {best} {x} so_far found differs is_next = rw is_next (record {
+  inside = omega so_far.inside; run_fits = omega; run_counted = omega;
+  length_is = same at so_far.inside ∙ so_far.length_is;
+  longest = λ k. all k (so_far.longest k);
+  first = λ k early. grind (same k (omega (so_far.inside, early)), so_far.first k early);
+  in_run = λ k early late. omega (within-end key items (i + 1) k omega, early, late);
+  before_run = λ k early. before k early;
+})
+  where
+    same : (k : ℕ) → k ≤ i → run_within key items (i + 1) k ≡ run_within key items i k
+    same k early = grind (within-next key items i k found early, differs)
+    all : (k : ℕ) → run_within key items i k ≤ best → run_within key items (i + 1) k ≤ best
+    all k old = let cases : (k ≤ i) ⊎ (i + 1 ≤ k) = omega in elim cases [
+      | inl early ↦ grind (same k early, old)
+      | inr late ↦ grind (within-end key items (i + 1) k late)
+    ]
+    before : (k : ℕ) → k + 0 < i + 1 → run_within key items (i + 1) k + k < i + 1
+    before k early = let cases : (i ≤ k + run) ⊎ (k + run < i) = omega in elim cases [
+      | inl late ↦ grind (same k omega, so_far.in_run k omega late)
+      | inr sooner ↦ grind (same k omega, so_far.before_run k sooner)
+    ]
+
+-- One more `key`. It either makes a new longest run, or leaves the old one.
+pub facts-hit : {key : ℕ} {items : List ℕ} {i next run longer at new_at best new_best x : ℕ}
+    → ScannedFacts key items i run at best → get_elem? items i ≡ Some x → x ≡ key → next ≡ i + 1 → longer ≡ run + 1
+    → ((longer ≤ best) × (new_at ≡ at) × (new_best ≡ best))
+        ⊎ ((best < longer) × (new_at + longer ≡ next) × (new_best ≡ longer))
+    → ScannedFacts key items next longer new_at new_best
+facts-hit {key} {items} {i} {next} {run} {longer} {at} {new_at} {best} {new_best} {x} so_far found is_key is_next is_longer how =
+    rw (is_next, is_longer) (go how)
+  where
+    in_it : (k : ℕ) → k ≤ i → i ≤ k + run → run_within key items (i + 1) k + k ≡ i + 1
+    in_it k early late = grind (within-next key items i k found early, so_far.in_run k early late, is_key)
+    out_of_it : (k : ℕ) → k + run < i → run_within key items (i + 1) k ≡ run_within key items i k
+    out_of_it k early = grind (within-next key items i k found omega, so_far.before_run k early)
+    done : (k : ℕ) → k ≤ i + 1 → i + 1 ≤ k + (run + 1) → run_within key items (i + 1) k + k ≡ i + 1
+    done k early late = let cases : (k ≤ i) ⊎ (k ≡ i + 1) = omega in elim cases [
+      | inl sooner ↦ in_it k sooner omega
+      | inr end ↦ omega (within-end key items (i + 1) k omega, end)
+    ]
+    before : (k : ℕ) → k + (run + 1) < i + 1 → run_within key items (i + 1) k + k < i + 1
+    before k early = grind (out_of_it k omega, so_far.before_run k omega)
+    bound : (k : ℕ) → (run_within key items (i + 1) k ≤ run + 1) ⊎ (run_within key items (i + 1) k ≤ best)
+    bound k = let cases : (i + 1 ≤ k) ⊎ ((k ≤ i) × (i ≤ k + run)) ⊎ (k + run < i) = omega in elim cases [
+      | inl late ↦ inl (omega (within-end key items (i + 1) k late))
+      | inr (inl (early, late)) ↦ inl (omega (in_it k early late))
+      | inr (inr early) ↦ inr (grind (out_of_it k early, so_far.longest k))
+    ]
+    older : longer ≤ best → at + run < i
+    older short = let cases : (at + run < i) ⊎ (i ≤ at + run) = omega in elim cases [
+      | inl early ↦ early
+      | inr late ↦ absurd (omega (so_far.in_run at so_far.inside late, so_far.length_is, short, is_longer))
+    ]
+    go : ((longer ≤ best) × (new_at ≡ at) × (new_best ≡ best))
+        ⊎ ((best < longer) × (new_at + longer ≡ next) × (new_best ≡ longer))
+        → ScannedFacts key items (i + 1) (run + 1) new_at new_best
+    go (inl (short, same_at, same_best)) = rw (same_at, same_best) (record {
+      inside = omega so_far.inside; run_fits = omega so_far.run_fits; run_counted = omega;
+      length_is = out_of_it at (older short) ∙ so_far.length_is;
+      longest = λ k. grind (bound k);
+      first = λ k early. grind (out_of_it k (omega (older short, early)), so_far.first k early);
+      in_run = done;
+      before_run = before;
+    })
+    go (inr (long, new, same_best)) = rw same_best (record {
+      inside = omega; run_fits = omega so_far.run_fits; run_counted = omega;
+      length_is = omega (in_it new_at omega omega);
+      longest = λ k. grind (bound k, so_far.run_counted);
+      first = λ k early. grind (out_of_it k omega, so_far.longest k);
+      in_run = done;
+      before_run = before;
+    })
+
+pub within-whole : (key : ℕ) (items : List ℕ) (i k : ℕ) → length items ≤ i
+    → run_within key items i k ≡ run_of key (drop k items)
+within-whole key items i k whole = ap (λ xs. run_of key (drop k xs)) (take_of_length-le items whole)
+
+-- The same for the default tactic, which would otherwise look for places `k` in each of these facts.
+pub scanned-start : (key : ℕ) (items : List ℕ) → Scanned key items 0 0 0 0
+unfolding Scanned
+scanned-start = facts-start
+
+pub scanned-miss : {key : ℕ} {items : List ℕ} {i next run none at best x : ℕ} → Scanned key items i run at best
+    → get_elem? items i ≡ Some x → x ≢ key → next ≡ i + 1 → none ≡ 0 → Scanned key items next none at best
+unfolding Scanned
+scanned-miss so_far found differs is_next is_none = rw is_none (facts-miss so_far found differs is_next)
+
+pub scanned-old : {key : ℕ} {items : List ℕ} {i next run longer at best x : ℕ}
+    → Scanned key items i run at best → get_elem? items i ≡ Some x → x ≡ key → next ≡ i + 1 → longer ≡ run + 1
+    → longer ≤ best → Scanned key items next longer at best
+unfolding Scanned
+scanned-old so_far found is_key is_next is_longer short =
+    facts-hit so_far found is_key is_next is_longer (inl (short, refl, refl))
+
+pub scanned-new : {key : ℕ} {items : List ℕ} {i next run longer at new_at best new_best x : ℕ}
+    → Scanned key items i run at best → get_elem? items i ≡ Some x → x ≡ key → next ≡ i + 1 → longer ≡ run + 1
+    → best < longer → new_at + longer ≡ next → new_best ≡ longer → Scanned key items next longer new_at new_best
+unfolding Scanned
+scanned-new so_far found is_key is_next is_longer long new same_best =
+    facts-hit so_far found is_key is_next is_longer (inr (long, new, same_best))
+
+pub scanned-bounds : {key : ℕ} {items : List ℕ} {i run at best : ℕ} → Scanned key items i run at best
+    → (at ≤ i) × (run ≤ i) × (run ≤ best)
+unfolding Scanned
+scanned-bounds so_far = (so_far.inside, so_far.run_fits, so_far.run_counted)
+
+pub scanned-length : {key : ℕ} {items : List ℕ} {i run at best : ℕ} → Scanned key items i run at best
+    → length items ≤ i → run_of key (drop at items) ≡ best
+unfolding Scanned
+scanned-length {key} {items} {i} {run} {at} so_far whole = sym (within-whole key items i at whole) ∙ so_far.length_is
+
+pub scanned-longest : {key : ℕ} {items : List ℕ} {i run at best : ℕ} → Scanned key items i run at best
+    → length items ≤ i → (k : ℕ) → run_of key (drop k items) ≤ best
+unfolding Scanned
+scanned-longest {key} {items} {i} so_far whole k = omega (within-whole key items i k whole, so_far.longest k)
+
+pub scanned-first : {key : ℕ} {items : List ℕ} {i run at best : ℕ} → Scanned key items i run at best
+    → length items ≤ i → (k : ℕ) → k < at → run_of key (drop k items) < best
+unfolding Scanned
+scanned-first {key} {items} {i} so_far whole k early = omega (within-whole key items i k whole, so_far.first k early)
+
+pub ruleset default_tactic = (auto, scanned-start, scanned-miss, scanned-old, scanned-new, scanned-bounds,
+    scanned-length, scanned-longest, scanned-first)

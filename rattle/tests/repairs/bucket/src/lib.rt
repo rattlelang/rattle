@@ -1,0 +1,57 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+// Allows `capacity` requests at once, and earns another one every 10 seconds.
+#[derive(Drop)]
+pub struct Bucket {
+    tokens: u32,
+    capacity: u32,
+    since: u32,
+    ghost fits: { tokens ≤ capacity },
+    ghost small: { capacity ≤ 1000000 },
+}
+
+impl Bucket {
+    // Adds the tokens earned since the last refill.
+    #[total]
+    fn refill(&mut self, now: u32)
+        requires { self.old.since ≤ now }
+        ensures capacity { self.new.capacity ≡ self.old.capacity }
+        ensures tokens { self.new.tokens ≡ min self.old.capacity (self.old.tokens + (now - self.old.since) / 10) }
+        ensures kept {
+            self.new.tokens < self.old.capacity
+                → self.new.tokens * 10 + (now - self.new.since) ≡ self.old.tokens * 10 + (now - self.old.since)
+        }
+        ensures past { self.new.since ≤ now }
+        ensures full { self.new.tokens ≡ self.old.capacity → self.new.since ≡ now }
+    {
+        let elapsed = now - self.since;
+        let tokens = self.tokens + elapsed / 10;
+        if tokens < self.capacity {
+            self.tokens = tokens;
+            self.since = now - elapsed % 10;
+        } else {
+            self.tokens = self.capacity;
+            self.since = now;
+        }
+    }
+
+    #[total]
+    pub fn take(&mut self, now: u32) -> bool
+        requires { self.old.since ≤ now }
+        ensures yes {
+            result ≡ true
+                → self.new.tokens + 1 ≡ min self.old.capacity (self.old.tokens + (now - self.old.since) / 10)
+        }
+        ensures no { result ≡ false → min self.old.capacity (self.old.tokens + (now - self.old.since) / 10) ≡ 0 }
+    {
+        self.refill(now);
+        if self.tokens == 0 {
+            return false;
+        }
+        self.tokens -= 1;
+        true
+    }
+}

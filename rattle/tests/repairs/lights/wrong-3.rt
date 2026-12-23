@@ -1,0 +1,48 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+#[derive(Clone, Copy)]
+pub enum Light {
+    Green,
+    Yellow,
+    Red,
+}
+
+// What the lights show after `seconds`, and for how much longer, given the same for now.
+#[total]
+pub fn later(light: Light, left: u32, seconds: u32) -> (Light, u32)
+    requires { (0 < left) × (left ≤ specs.duration light) }
+    ensures lit { (0 < result.1) × (result.1 ≤ specs.duration result.0) }
+    ensures time { specs.moment result.0 result.1 ≡ (specs.moment light left + seconds) % 60 }
+{
+    let seconds = seconds % 60;
+    if seconds < left {
+        return (light, left - seconds);
+    }
+    let after = next(light);
+    (after, duration(after) - (seconds - left))
+}
+
+#[total]
+fn next(light: Light) -> Light
+    ensures { result ≡ specs.next light }
+{
+    match light {
+        Light::Green => Light::Yellow,
+        Light::Yellow => Light::Red,
+        Light::Red => Light::Green,
+    }
+}
+
+#[total]
+fn duration(light: Light) -> u32
+    ensures { result ≡ specs.duration light }
+{
+    match light {
+        Light::Green => 30,
+        Light::Yellow => 5,
+        Light::Red => 25,
+    }
+}

@@ -1,0 +1,16 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use drop, get_elem?, get_or
+
+unfoldable pub Sorted : List ℕ → Type 0
+Sorted items = (i j : ℕ) → i ≤ j → j < length items → get_or items i 0 ≤ get_or items j 0
+
+-- Each pair with the sum `target` lies in the places from `low` up to `high`, without `high`.
+unfoldable pub Within : ℕ → List ℕ → ℕ → ℕ → Type 0
+Within target items low high = (i j : ℕ) → i < j → j < length items
+    → get_or items i 0 + get_or items j 0 ≡ target → (low ≤ i) × (j < high)

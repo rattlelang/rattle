@@ -1,0 +1,19 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.commas.crate.given use commas-given
+from Rattle.commas.specs use commas as commas_in
+from Rattle.commas.types use Plain
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+
+abbrev pub commas {𝓁} : commas-given {𝓁, _}
+commas = record {
+  loop-c = λ now. (now.count + commas_in now.state now.c-iterator ≡ commas_in Plain now.line.now)
+      × (now.count + length now.c-iterator ≤ length now.line.now);
+}

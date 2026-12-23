@@ -1,0 +1,35 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+ghost { from native.List use get_or };
+
+/// Two places in a sorted slice whose items add up to exactly `target`.
+#[total]
+pub fn pair_sum(items: &[u32], target: u32) -> Option<(usize, usize)>
+    requires { specs.Sorted items.now }
+    ensures hit {
+        (i j : ℕ) → result ≡ Some (i, j)
+            → (i < j) × (j < length items.now) × (get_or items.now i 0 + get_or items.now j 0 ≡ target)
+    }
+    ensures miss {
+        result ≡ None → (i j : ℕ) → i < j → j < length items.now
+            → get_or items.now i 0 + get_or items.now j 0 ≢ target
+    }
+{
+    let mut low = 0;
+    let mut high = items.len();
+    while low + 1 < high {
+        let sum = items[low].wrapping_add(items[high - 1]);
+        if sum == target {
+            return Some((low, high - 1));
+        }
+        if sum < target {
+            low += 1;
+        } else {
+            high -= 1;
+        }
+    }
+    None
+}

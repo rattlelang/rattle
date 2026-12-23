@@ -1,0 +1,11 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.lights.types use Light
+from RattleGenerated.Prelude use ℕ
+
+abbrev pub later-size : Light → ℕ → ℕ → ℕ
+later-size _ _ seconds = seconds

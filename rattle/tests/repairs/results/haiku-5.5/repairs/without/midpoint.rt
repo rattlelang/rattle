@@ -1,0 +1,12 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn midpoint(low: u32, high: u32) -> u32
+    requires { low ≤ high }
+    ensures { result ≡ (low + high) / 2 }
+{
+    low + (high - low) / 2
+}

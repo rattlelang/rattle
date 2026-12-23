@@ -1,0 +1,37 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+// A bill shared by three people, who pay the same up to one penny. Earlier ones pay the extra pennies.
+#[derive(Drop)]
+pub struct Shares {
+    first: u32,
+    second: u32,
+    third: u32,
+    ghost ordered: { (third ≤ second) × (second ≤ first) },
+    ghost close: { first ≤ third + 1 },
+}
+
+impl Shares {
+    #[total]
+    pub fn new(total: u32) -> Shares
+        ensures { result.first + result.second + result.third ≡ total }
+    {
+        let base = total / 3;
+        let remainder = total % 3;
+        let first = if remainder > 0 { base + 1 } else { base };
+        let second = if remainder > 1 { base + 1 } else { base };
+        let third = base;
+        Shares { first, second, third }
+    }
+
+    // What the first person pays after the third one leaves without paying.
+    #[total]
+    pub fn cover(&self) -> u64
+        ensures { result ≡ self.now.first + self.now.third - self.now.third / 2 }
+    {
+        let half = self.third / 2;
+        self.first as u64 + (self.third - half) as u64
+    }
+}

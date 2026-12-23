@@ -1,0 +1,20 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.bridge.crate.given use bridge-given
+from Rattle.bridge.specs use reach, longest
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use drop, get_elem?, get_or
+
+abbrev pub bridge {𝓁} : bridge-given {𝓁, _}
+bridge = record {
+  loop-x = λ now. (now.run ≤ now.joined) × (now.joined ≤ now.best) × (now.joined + length now.x-iterator ≤ length now.items.now)
+      × (max now.best (max (now.joined + reach 0 now.x-iterator) (max (now.run + reach 1 now.x-iterator) (longest 1 now.x-iterator)))
+          ≡ longest 1 now.items.now);
+}

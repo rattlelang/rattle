@@ -1,0 +1,18 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.power.crate.given use power-given
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+
+abbrev pub power {𝓁} : power-given {𝓁, _}
+power = record {
+  loop-left = λ now. ((now.answer < now.modulus) ⊎ (now.answer ≡ now.answer-initial)) × (now.square < now.modulus)
+      × (now.answer * now.square ^ now.left % now.modulus ≡ now.args.base ^ now.args.exponent % now.args.modulus);
+  loop-left-measure = λ now. now.left;
+}

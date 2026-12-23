@@ -1,0 +1,22 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn transfer(from: &mut u32, to: &mut u32, amount: u32) -> bool
+    ensures moved { result ≡ true → (from.new + amount ≡ from.old) × (to.new ≡ to.old + amount) }
+    ensures refused { result ≡ false → (from.new ≡ from.old) × (to.new ≡ to.old) }
+    ensures possible { amount ≤ from.old → to.old + amount < 2 ^ 32 → result ≡ true }
+{
+    if *from < amount {
+        return false;
+    }
+    *from -= amount;
+    if *to > u32::MAX - amount {
+        *from += amount;
+        return false;
+    }
+    *to += amount;
+    true
+}

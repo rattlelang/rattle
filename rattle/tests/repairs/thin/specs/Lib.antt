@@ -1,0 +1,38 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use drop, get_elem?, get_or
+
+-- The list without the items that equal the two before them. Of three equal items in a row it drops the
+-- first, which gives the same list.
+abbrev pub thinned : List ℕ → List ℕ
+thinned [] = []
+thinned (x ∷ []) = [ x ]
+thinned (x ∷ y ∷ []) = [ x, y ]
+thinned (x ∷ y ∷ z ∷ rest) = cond (eqb x y && eqb y z) [] [ x ] ++ thinned (y ∷ z ∷ rest)
+
+-- Whether no three items in a row are equal.
+abbrev pub fine : List ℕ → Bool
+fine [] = true
+fine (x ∷ []) = true
+fine (x ∷ y ∷ []) = true
+fine (x ∷ y ∷ z ∷ rest) = not (eqb x y && eqb y z) && fine (y ∷ z ∷ rest)
+
+-- `now` starts with the `kept` items that stay of the first `i` of `old`, and still has the others from `i` on.
+pub record KeptFacts (old now : List ℕ) (kept i : ℕ) : Type 0 where
+  pub few : kept ≤ i
+  pub both : (kept < 2) → kept ≡ i
+  pub last : 0 < i → get_elem? now (i - 1) ≡ get_elem? now (kept - 1)
+  pub start_fine : fine (take kept now) ≡ true
+  pub same : thinned (take kept now ++ drop i now) ≡ thinned old
+
+unfoldable pub Kept : List ℕ → List ℕ → ℕ → ℕ → Type 0
+Kept old now kept i = KeptFacts old now kept i
+
+-- The places from `start` up to `end`, without `end`, hold 0.
+unfoldable pub Cleared : List ℕ → ℕ → ℕ → Type 0
+Cleared now start end = (k : ℕ) → start ≤ k → k < end → get_elem? now k ≡ Some 0

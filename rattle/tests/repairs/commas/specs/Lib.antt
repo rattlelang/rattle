@@ -1,0 +1,15 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Rattle.commas.types use Escaped, Plain, Quoted, State
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+
+-- 44 is a comma, 34 a quote and 92 a backslash.
+abbrev pub commas : State → List ℕ → ℕ
+commas _ [] = 0
+commas Plain (c ∷ rest) = cond (eqb c 44) 1 0 + commas (cond (eqb c 34) Quoted Plain) rest
+commas Quoted (c ∷ rest) = commas (cond (eqb c 92) Escaped (cond (eqb c 34) Plain Quoted)) rest
+commas Escaped (_ ∷ rest) = commas Quoted rest

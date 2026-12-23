@@ -1,0 +1,17 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+
+-- Whether each byte is one of the digits 0 to 9.
+abbrev pub digits : List ℕ → Bool
+digits [] = true
+digits (c ∷ rest) = leb 48 c && leb c 57 && digits rest
+
+-- The number that these digits make when they follow the digits of `before`.
+abbrev pub value : ℕ → List ℕ → ℕ
+value before [] = before
+value before (c ∷ rest) = value (before * 10 + (c - 48)) rest

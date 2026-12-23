@@ -1,0 +1,15 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn rounds(players: u32) -> u32
+    ensures enough { players ≤ 2 ^ result }
+    ensures needed { (fewer : ℕ) → fewer < result → 2 ^ fewer < players }
+{
+    if players == 0 {
+        return 0;
+    }
+    1 + rounds(players - players / 2)
+}

@@ -1,0 +1,17 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn count_above(readings: &[u32], limit: u32) -> usize
+    ensures { result ≡ specs.above limit readings.now }
+{
+    let mut count = 0;
+    for &x in readings {
+        if x >= limit + 1 {
+            count += 1;
+        }
+    }
+    count
+}

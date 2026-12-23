@@ -1,0 +1,19 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.lift.crate.given use lift-given
+from Rattle.lift.specs use Heap, Lifting
+from std.List use Perm
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+
+abbrev pub lift {𝓁} : lift-given {𝓁, _}
+lift = record {
+  loop-at = λ now. (now.at < length now.items.old) × Lifting now.at now.items.old × Perm now.items.old now.args.items.old;
+  loop-at-measure = λ now. now.at;
+}

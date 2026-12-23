@@ -1,0 +1,52 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.pair_sum.specs use Sorted, Within
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_bound, at_set, at_set_other, at_set_same, at_take, drop_next, has_some, same_or_not, take_next, written_next
+from native.List use
+    drop, drop-append_of_le, drop-set_of_lt, drop_of_length-le, elements, ext_get_or, get_elem?, get_elem?-eq-get_or, get_or, length-drop,
+    lengths, set, take-set_of_le, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+pub within-all : (target : ℕ) (items : List ℕ) {high : ℕ} → high ≡ length items → Within target items 0 high
+unfolding Within
+within-all target items whole = λ i j first inside hit. (omega, omega)
+
+-- The sum of the outer two is too small, so the lower one is in no pair.
+pub raise-low : {target low next high : ℕ} {items : List ℕ} → Within target items low high → Sorted items
+    → next ≡ low + 1 → high ≤ length items → get_or items low 0 + get_or items (high - 1) 0 < target
+    → Within target items next high
+unfolding Within Sorted
+raise-low {target} {low} {next} {high} {items} within sorted is_next inside small = λ i j first inside_j hit.
+    let old = within i j first inside_j hit in
+    let below = sorted j (high - 1) omega omega in
+    let apart : i ≢ low = λ same. grind (below, small, hit) in
+    (grind (old.0, apart), old.1)
+
+-- It is too large, so the upper one is in no pair.
+pub lower-high : {target low high next : ℕ} {items : List ℕ} → Within target items low high → Sorted items
+    → next + 1 ≡ high → high ≤ length items → target < get_or items low 0 + get_or items (high - 1) 0
+    → Within target items low next
+unfolding Within Sorted
+lower-high {target} {low} {high} {next} {items} within sorted is_next inside large = λ i j first inside_j hit.
+    let old = within i j first inside_j hit in
+    let above = sorted low i omega omega in
+    let apart : j ≢ next = λ same. grind (above, large, hit) in
+    (old.0, grind (old.1, apart))
+
+pub none-within : {target low high : ℕ} {items : List ℕ} → Within target items low high → high ≤ low + 1
+    → (i j : ℕ) → i < j → j < length items → get_or items i 0 + get_or items j 0 ≢ target
+unfolding Within
+none-within within narrow i j first inside hit = let old = within i j first inside hit in absurd omega
+
+pub ruleset default_tactic = (with_elements, within-all, raise-low, lower-high, none-within)

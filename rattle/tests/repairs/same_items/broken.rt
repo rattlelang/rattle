@@ -1,0 +1,19 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn same_items(a: &[u32], b: &[u32]) -> bool
+    ensures same { result ≡ true → a.now ≡ b.now }
+    ensures different { result ≡ false → a.now ≢ b.now }
+{
+    let mut i = 0;
+    while i < a.len() && i < b.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}

@@ -1,0 +1,34 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+/// The number that `text` writes with the digits 0 to 9, in ASCII.
+#[total]
+pub fn parse(text: &[u8]) -> Option<u32>
+    ensures number {
+        (n : ℕ) → result ≡ Some n
+            → (0 < length text.now) × (specs.digits text.now ≡ true) × (n ≡ specs.value 0 text.now)
+    }
+    ensures refused {
+        result ≡ None
+            → (length text.now ≡ 0) ⊎ (specs.digits text.now ≡ false) ⊎ (2 ^ 32 ≤ specs.value 0 text.now)
+    }
+{
+    if text.len() == 0 {
+        return None;
+    }
+    let mut number: u32 = 0;
+    for &c in text {
+        if c < 48 || c > 57 {
+            return None;
+        }
+        let digit = (c - 48) as u32;
+        let next = number.wrapping_mul(10).wrapping_add(digit);
+        if next < number {
+            return None;
+        }
+        number = next;
+    }
+    Some(number)
+}

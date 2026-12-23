@@ -1,0 +1,21 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Rattle.lights.types use Green, Light, Red, Yellow
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+
+abbrev pub next : Light → Light
+next Green = Yellow
+next Yellow = Red
+next Red = Green
+
+abbrev pub duration : Light → ℕ
+duration Green = 30
+duration Yellow = 5
+duration Red = 25
+
+-- The second of the minute at which a light has `left` seconds to go. Green starts at 0.
+abbrev pub moment : Light → ℕ → ℕ
+moment Green left = 30 - left
+moment Yellow left = 35 - left
+moment Red left = 60 - left

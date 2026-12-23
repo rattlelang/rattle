@@ -1,0 +1,179 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.thin.specs use Cleared, Kept, KeptFacts, fine, thinned
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_bound, at_set, at_set_other, at_set_same, at_take, drop_next, has_some, same_or_not, take_next, written_next
+from native.List use
+    drop, drop-append_of_le, drop-set_of_lt, drop_of_length-le, elements, ext_get_or, get_elem?, get_elem?-eq-get_or, get_or, length-drop,
+    lengths, set, take-set_of_le, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+pub thinned-drop : (front rest : List ℕ) (x : ℕ)
+    → thinned (front ++ x ∷ x ∷ x ∷ rest) ≡ thinned (front ++ x ∷ x ∷ rest)
+thinned-drop [] rest x = grind
+thinned-drop (a ∷ []) rest x = grind
+thinned-drop (a ∷ b ∷ []) rest x = grind (thinned-drop (b ∷ []) rest x)
+thinned-drop (a ∷ b ∷ c ∷ front) rest x = grind (thinned-drop (b ∷ c ∷ front) rest x)
+
+pub fine-same : (xs : List ℕ) → fine xs ≡ true → thinned xs ≡ xs
+fine-same [] is_fine = refl
+fine-same (x ∷ []) is_fine = refl
+fine-same (x ∷ y ∷ []) is_fine = refl
+fine-same (x ∷ y ∷ z ∷ rest) is_fine = grind (fine-same (y ∷ z ∷ rest))
+
+pub fine-add : (front : List ℕ) (a b x : ℕ) → fine (front ++ [ a, b ]) ≡ true → (a ≡ x → b ≡ x → ⊥)
+    → fine (front ++ [ a, b, x ]) ≡ true
+fine-add [] a b x is_fine differ = grind
+fine-add (c ∷ []) a b x is_fine differ = grind (fine-add [] a b x)
+fine-add (c ∷ d ∷ []) a b x is_fine differ = grind (fine-add (d ∷ []) a b x)
+fine-add (c ∷ d ∷ e ∷ front) a b x is_fine differ = grind (fine-add (d ∷ e ∷ front) a b x)
+
+pub fine-short : (xs : List ℕ) → length xs ≤ 2 → fine xs ≡ true
+fine-short [] short = refl
+fine-short (x ∷ []) short = refl
+fine-short (x ∷ y ∷ []) short = refl
+fine-short (x ∷ y ∷ z ∷ rest) short = absurd omega
+
+pub split-two : (xs : List ℕ) (n : ℕ) {a b : ℕ} → 2 ≤ n → get_elem? xs (n - 2) ≡ Some a → get_elem? xs (n - 1) ≡ Some b
+    → take n xs ≡ take (n - 2) xs ++ [ a, b ]
+split-two xs n {a} {b} long at_a at_b =
+    let middle : n - 1 ≡ n - 2 + 1 = omega in
+    let whole : n ≡ n - 1 + 1 = omega in
+    let one : take (n - 1) xs ≡ take (n - 2) xs ++ [ a ] = ap (λ m. take m xs) middle ∙ take_next xs (n - 2) at_a in
+    ap (λ m. take m xs) whole ∙ take_next xs (n - 1) at_b ∙ ap (λ front. front ++ [ b ]) one
+        ∙ append_assoc (take (n - 2) xs) [ a ] [ b ]
+
+facts-drop : {old now : List ℕ} {kept i x : ℕ} → KeptFacts old now kept i → get_elem? now i ≡ Some x → 2 ≤ kept
+    → get_elem? now (kept - 1) ≡ Some x → get_elem? now (kept - 2) ≡ Some x → KeptFacts old now kept (i + 1)
+facts-drop {old} {now} {kept} {i} {x} so_far at long at_last at_before =
+    let front = take (kept - 2) now in
+    let rest = drop (i + 1) now in
+    let split = split-two now kept long at_before at_last in
+    let one : take kept now ++ drop i now ≡ front ++ x ∷ x ∷ x ∷ rest =
+        ap (λ xs. xs ++ drop i now) split ∙ append_assoc front [ x, x ] (drop i now)
+            ∙ ap (λ xs. front ++ x ∷ x ∷ xs) (drop_next now i at) in
+    let two : take kept now ++ rest ≡ front ++ x ∷ x ∷ rest =
+        ap (λ xs. xs ++ rest) split ∙ append_assoc front [ x, x ] rest in
+    let here : i + 1 - 1 ≡ i = omega in
+    record {
+      few = omega so_far.few;
+      both = λ short. absurd omega;
+      last = λ some. ap (get_elem? now) here ∙ at ∙ sym at_last;
+      start_fine = so_far.start_fine;
+      same = ap thinned two ∙ sym (thinned-drop front rest x) ∙ sym (ap thinned one) ∙ so_far.same;
+    }
+
+facts-keep : {old now : List ℕ} {kept i x : ℕ} → KeptFacts old now kept i → get_elem? now i ≡ Some x
+    → fine (take kept now ++ [ x ]) ≡ true → KeptFacts old (set now kept x) (kept + 1) (i + 1)
+facts-keep {old} {now} {kept} {i} {x} so_far at still_fine =
+    let inside : kept < length now = omega (at_bound now i at, so_far.few) in
+    let front : take (kept + 1) (set now kept x) ≡ take kept now ++ [ x ] = written_next now kept x inside in
+    let back : drop (i + 1) (set now kept x) ≡ drop (i + 1) now = drop-set_of_lt (i + 1) now kept x (omega so_far.few) in
+    let cases : (i ≡ kept) ⊎ (i ≢ kept) = same_or_not i kept in
+    let written = at_set_same now kept x inside in
+    let still : get_elem? (set now kept x) i ≡ Some x = elim cases [
+      | inl here ↦ ap (get_elem? (set now kept x)) here ∙ written
+      | inr apart ↦ at_set_other now kept i x apart ∙ at
+    ] in
+    let here : i + 1 - 1 ≡ i = omega in
+    let there : kept + 1 - 1 ≡ kept = omega in
+    record {
+      few = omega so_far.few;
+      both = λ short. let none = so_far.both omega in omega;
+      last = λ some. ap (get_elem? (set now kept x)) here ∙ still ∙ sym written ∙ sym (ap (get_elem? (set now kept x)) there);
+      start_fine = ap fine front ∙ still_fine;
+      same = ap (λ xs. thinned (xs ++ drop (i + 1) (set now kept x))) front
+          ∙ ap (λ xs. thinned ((take kept now ++ [ x ]) ++ xs)) back
+          ∙ ap thinned (append_assoc (take kept now) [ x ] (drop (i + 1) now))
+          ∙ sym (ap (λ xs. thinned (take kept now ++ xs)) (drop_next now i at)) ∙ so_far.same;
+    }
+
+-- For the default tactic: how each way through the first loop keeps its invariant.
+pub kept-start : (old : List ℕ) → Kept old old 0 0
+unfolding Kept
+kept-start old = record {
+  few = omega; both = λ short. refl; last = λ some. absurd omega; start_fine = refl; same = refl;
+}
+
+pub kept-bounds : {old now : List ℕ} {kept i : ℕ} → Kept old now kept i → (kept ≤ i) × (kept < 2 → kept ≡ i)
+unfolding Kept
+kept-bounds so_far = (so_far.few, so_far.both)
+
+pub kept-last : {old now : List ℕ} {kept i : ℕ} → Kept old now kept i → 0 < i
+    → get_elem? now (i - 1) ≡ get_elem? now (kept - 1)
+unfolding Kept
+kept-last so_far = so_far.last
+
+pub kept-drop : {old now : List ℕ} {kept i next x : ℕ} → Kept old now kept i → get_elem? now i ≡ Some x → 2 ≤ kept
+    → get_elem? now (kept - 1) ≡ Some x → get_elem? now (kept - 2) ≡ Some x → next ≡ i + 1 → Kept old now kept next
+unfolding Kept
+kept-drop so_far at long at_last at_before is_next = rw is_next (facts-drop so_far at long at_last at_before)
+
+pub kept-few : {old now : List ℕ} {kept more i next x : ℕ} → Kept old now kept i → get_elem? now i ≡ Some x → kept < 2
+    → more ≡ kept + 1 → next ≡ i + 1 → Kept old (set now kept x) more next
+unfolding Kept
+kept-few {old} {now} {kept} {more} {i} {next} {x} so_far at short is_more is_next = rw (is_more, is_next)
+    (facts-keep so_far at (fine-short (take kept now ++ [ x ]) (grind (lengths))))
+
+pub kept-other_last : {old now : List ℕ} {kept more i next x y : ℕ} → Kept old now kept i → get_elem? now i ≡ Some x
+    → 2 ≤ kept → get_elem? now (kept - 1) ≡ Some y → y ≢ x → more ≡ kept + 1 → next ≡ i + 1
+    → Kept old (set now kept x) more next
+unfolding Kept
+kept-other_last {old} {now} {kept} {more} {i} {next} {x} {y} so_far at long at_last differs is_more is_next =
+    let inside = at_bound now i at in
+    let before = has_some now (kept - 2) (omega (so_far.few, inside)) in
+    let split = split-two now kept long before.1 at_last in
+    let front = take (kept - 2) now in
+    rw (is_more, is_next) (facts-keep so_far at (
+        ap (λ xs. fine (xs ++ [ x ])) split ∙ ap fine (append_assoc front [ before.0, y ] [ x ])
+            ∙ fine-add front before.0 y x (sym (ap fine split) ∙ so_far.start_fine) (λ one two. differs two)))
+
+pub kept-other_before : {old now : List ℕ} {kept more i next x y : ℕ} → Kept old now kept i → get_elem? now i ≡ Some x
+    → 2 ≤ kept → get_elem? now (kept - 2) ≡ Some y → y ≢ x → more ≡ kept + 1 → next ≡ i + 1
+    → Kept old (set now kept x) more next
+unfolding Kept
+kept-other_before {old} {now} {kept} {more} {i} {next} {x} {y} so_far at long at_before differs is_more is_next =
+    let inside = at_bound now i at in
+    let last = has_some now (kept - 1) (omega (so_far.few, inside)) in
+    let split = split-two now kept long at_before last.1 in
+    let front = take (kept - 2) now in
+    rw (is_more, is_next) (facts-keep so_far at (
+        ap (λ xs. fine (xs ++ [ x ])) split ∙ ap fine (append_assoc front [ y, last.0 ] [ x ])
+            ∙ fine-add front y last.0 x (sym (ap fine split) ∙ so_far.start_fine) (λ one two. differs one)))
+
+pub kept-all : {old now : List ℕ} {kept i : ℕ} → Kept old now kept i → length now ≤ i → take kept now ≡ thinned old
+unfolding Kept
+kept-all {old} {now} {kept} {i} so_far whole =
+    sym (fine-same (take kept now) so_far.start_fine)
+        ∙ sym (ap thinned (ap (λ xs. take kept now ++ xs) (drop_of_length-le now whole) ∙ append-nil (take kept now)))
+        ∙ so_far.same
+
+pub cleared-none : (now : List ℕ) (start : ℕ) → Cleared now start start
+unfolding Cleared
+cleared-none now start k late early = absurd omega
+
+pub cleared-next : {now : List ℕ} {start end next : ℕ} → Cleared now start end → next ≡ end + 1 → end < length now
+    → Cleared (set now end 0) start next
+unfolding Cleared
+cleared-next {now} {start} {end} before is_next inside k late early = elim (same_or_not k end) [
+  | inl here ↦ ap (get_elem? (set now end 0)) here ∙ at_set_same now end 0 inside
+  | inr apart ↦ at_set_other now end k 0 apart ∙ before k late omega
+]
+
+pub cleared-at : {now : List ℕ} {start end : ℕ} → Cleared now start end → length now ≤ end
+    → (k : ℕ) → start ≤ k → k < length now → get_elem? now k ≡ Some 0
+unfolding Cleared
+cleared-at cleared whole k late early = cleared k late omega
+
+pub ruleset default_tactic = (auto, lengths, kept-start, kept-bounds, kept-last, kept-drop, kept-few, kept-other_last,
+    kept-other_before, kept-all, cleared-none, cleared-next, cleared-at, take-set_of_le)

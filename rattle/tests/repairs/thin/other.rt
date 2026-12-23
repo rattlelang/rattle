@@ -1,0 +1,33 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+ghost { from native.List use get_elem? };
+
+/// Drops each item that equals the two items just before it, and fills the places left over with 0.
+/// Returns how many items stay.
+#[total]
+pub fn thin(items: &mut [u32]) -> usize
+    ensures size { length items.new ≡ length items.old }
+    ensures bound { result ≤ length items.new }
+    ensures kept { take result items.new ≡ specs.thinned items.old }
+    ensures rest { (k : ℕ) → result ≤ k → k < length items.new → get_elem? items.new k ≡ Some 0 }
+{
+    let mut kept = 0;
+    let mut i = 0;
+    while i < items.len() {
+        let x = items[i];
+        if kept < 2 || items[kept - 2] != x || items[i - 1] != x {
+            items[kept] = x;
+            kept += 1;
+        }
+        i += 1;
+    }
+    let mut end = kept;
+    while end < items.len() {
+        items[end] = 0;
+        end += 1;
+    }
+    kept
+}

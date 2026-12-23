@@ -1,0 +1,21 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.lower_bound.crate.given use lower_bound-given
+from native.List use get_or
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, inl, inr, length, ltb, refl, true, ℕ,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?
+
+abbrev pub lower_bound {𝓁} : lower_bound-given {𝓁, _}
+lower_bound = record {
+  loop-low = λ now. (now.low ≤ now.high) × (now.high ≤ length now.items.now)
+      × ((i : ℕ) → i < now.low → get_or now.items.now i 0 < now.key)
+      × ((i : ℕ) → now.high ≤ i → i < length now.items.now → now.key ≤ get_or now.items.now i 0);
+  loop-low-measure = λ now. now.high - now.low;
+}

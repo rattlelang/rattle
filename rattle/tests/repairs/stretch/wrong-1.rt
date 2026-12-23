@@ -1,0 +1,30 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+ghost { from native.List use drop };
+
+/// Where the longest run of `key` starts, and its length. The first one counts if several are as long.
+#[total]
+pub fn stretch(items: &[u32], key: u32) -> (usize, usize)
+    ensures bound { result.0 ≤ length items.now }
+    ensures length { specs.run_of key (drop result.0 items.now) ≡ result.1 }
+    ensures longest { (k : ℕ) → specs.run_of key (drop k items.now) ≤ result.1 }
+    ensures first { (k : ℕ) → k < result.0 → specs.run_of key (drop k items.now) < result.1 }
+{
+    let mut at = 0;
+    let mut best = 0;
+    let mut start = 0;
+    let mut i = 0;
+    while i < items.len() {
+        if items[i] != key {
+            start = i;
+        } else if i - start + 1 > best {
+            best = i - start + 1;
+            at = start;
+        }
+        i += 1;
+    }
+    (at, best)
+}

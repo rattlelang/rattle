@@ -1,0 +1,15 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn share(total: u32, people: u32) -> Option<u32>
+    ensures nobody { people ≡ 0 → result ≡ None }
+    ensures shared { 0 < people → result ≡ Some (total / people) }
+{
+    if total == 0 {
+        return None;
+    }
+    Some(total / people)
+}

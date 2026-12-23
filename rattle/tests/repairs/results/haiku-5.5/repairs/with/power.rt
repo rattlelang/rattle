@@ -1,0 +1,24 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+/// `base` to the power of `exponent`, modulo `modulus`.
+#[total]
+pub fn power(base: u32, exponent: u32, modulus: u32) -> u32
+    requires { 0 < modulus }
+    ensures { result ≡ base ^ exponent % modulus }
+{
+    let modulus = modulus as u64;
+    let mut answer = 1 % modulus;
+    let mut square = base as u64 % modulus;
+    let mut left = exponent;
+    while left > 0 {
+        if left % 2 == 1 {
+            answer = answer * square % modulus;
+        }
+        square = square * square % modulus;
+        left /= 2;
+    }
+    answer as u32
+}

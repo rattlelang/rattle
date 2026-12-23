@@ -1,0 +1,20 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.stretch.crate.given use stretch-given
+from Rattle.stretch.specs use run_of, run_within, Scanned, ScannedFacts
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use drop, get_elem?, get_or
+
+abbrev pub stretch {𝓁} : stretch-given {𝓁, _}
+stretch = record {
+  loop-i = λ now. (now.i ≤ length now.items.now) × (now.start ≤ now.i)
+      × Scanned now.key now.items.now now.i (now.i - now.start) now.at now.best;
+  loop-i-measure = λ now. length now.items - now.i;
+}

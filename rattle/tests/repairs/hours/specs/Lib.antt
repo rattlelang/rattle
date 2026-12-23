@@ -1,0 +1,8 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ℕ, ◌%◌, ◌+◌, ◌-◌
+
+-- The number of minutes from one time of day to the next time that the clock shows the other.
+abbrev pub between : ℕ → ℕ → ℕ
+between from to = (to + 1440 - from) % 1440

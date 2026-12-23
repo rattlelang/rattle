@@ -1,0 +1,35 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+const BACKSLASH: u8 = 92;
+const COMMA: u8 = 44;
+const QUOTE: u8 = 34;
+
+#[derive(Clone, Copy)]
+pub enum State {
+    Plain,
+    Quoted,
+    Escaped,
+}
+
+/// How many commas are outside quotes. Inside quotes, a backslash takes the meaning from the byte after it.
+#[total]
+pub fn commas(line: &[u8]) -> usize
+    ensures { result ≡ specs.commas types.Plain line.now }
+{
+    let mut count = 0;
+    let mut state = State::Plain;
+    for &c in line {
+        match state {
+            State::Escaped => state = State::Quoted,
+            State::Quoted if c == BACKSLASH => state = State::Escaped,
+            State::Quoted if c == QUOTE => state = State::Plain,
+            State::Plain if c == QUOTE => state = State::Quoted,
+            State::Plain if c == COMMA => count += 1,
+            _ => {}
+        }
+    }
+    count
+}

@@ -1,0 +1,23 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn compact(items: &mut [u32]) -> usize
+    ensures size { length items.new ≡ length items.old }
+    ensures bound { result ≤ length items.new }
+    ensures kept { take result items.new ≡ specs.nonzero items.old }
+{
+    let mut kept = 0;
+    let mut i = 0;
+    while i < items.len() {
+        let x = items[i];
+        if x != 0 {
+            items[i] = x;
+            kept += 1;
+        }
+        i += 1;
+    }
+    kept
+}

@@ -1,0 +1,14 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+ghost { from native.List use get_elem? as item_at };
+
+#[total]
+pub fn last(items: &[u32]) -> u32
+    requires { 0 < length items.now }
+    ensures { item_at items.now (length items.now - 1) ≡ Some result }
+{
+    items[items.len()]
+}

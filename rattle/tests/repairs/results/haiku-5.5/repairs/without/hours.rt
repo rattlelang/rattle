@@ -1,0 +1,51 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+// Times are minutes since midnight. A shop may close after midnight, so `closes` can be before `opens`.
+#[derive(Drop)]
+pub struct Shop {
+    opens: u32,
+    closes: u32,
+    ghost opens_today: { opens < 1440 },
+    ghost closes_in_time: { closes < 1440 },
+    ghost sometimes_shut: { opens ≢ closes },
+}
+
+impl Shop {
+    // The number of minutes until the shop closes, if it is open.
+    #[total]
+    pub fn minutes_left(&self, now: u32) -> Option<u32>
+        requires { now < 1440 }
+        ensures shut {
+            specs.between self.now.opens self.now.closes ≤ specs.between self.now.opens now → result ≡ None
+        }
+        ensures open {
+            specs.between self.now.opens now < specs.between self.now.opens self.now.closes
+                → result ≡ Some (specs.between now self.now.closes)
+        }
+    {
+        let overnight = self.closes < self.opens;
+        let end = if overnight { self.closes + 1440 } else { self.closes };
+        let shut = if overnight {
+            now >= self.closes && now < self.opens
+        } else {
+            now < self.opens || now >= self.closes
+        };
+        if shut {
+            return None;
+        }
+        Some(if now < self.closes { self.closes - now } else { end - now })
+    }
+}
+
+// The number of minutes from one time to the next time that a clock shows another.
+#[total]
+fn elapsed(from: u32, to: u32) -> u32
+    requires from { from < 1440 }
+    requires to { to < 1440 }
+    ensures { result ≡ specs.between from to }
+{
+    if from <= to { to - from } else { to + 1440 - from }
+}

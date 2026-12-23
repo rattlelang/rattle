@@ -1,0 +1,26 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+ghost { from std.List use Perm };
+
+/// Each item of a heap is at most the one above it: item `k` is below item `(k - 1) / 2`.
+/// Given a heap with one more item at the end, moves that up to its place.
+#[total]
+pub fn lift(items: &mut [u32])
+    requires some { 0 < length items.old }
+    requires heap { specs.Heap (length items.old - 1) items.old }
+    ensures heap { specs.Heap (length items.new) items.new }
+    ensures same { Perm items.new items.old }
+{
+    let mut at = items.len() - 1;
+    while at > 0 {
+        let up = at / 2;
+        if items[up] >= items[at] {
+            break;
+        }
+        items.swap(up, at);
+        at = up;
+    }
+}

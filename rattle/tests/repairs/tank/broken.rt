@@ -1,0 +1,25 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+#[derive(Drop)]
+pub struct Tank {
+    level: u32,
+    capacity: u32,
+    ghost fits: { level ≤ capacity },
+}
+
+impl Tank {
+    #[total]
+    pub fn resize(&mut self, capacity: u32)
+        ensures size { self.new.capacity ≡ capacity }
+        ensures kept { self.old.level ≤ capacity → self.new.level ≡ self.old.level }
+        ensures spilled { capacity < self.old.level → self.new.level ≡ capacity }
+    {
+        if self.level > self.capacity {
+            self.level = capacity;
+        }
+        self.capacity = capacity;
+    }
+}

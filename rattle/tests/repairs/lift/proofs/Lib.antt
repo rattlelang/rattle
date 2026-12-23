@@ -1,0 +1,98 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, swap_permutes
+from Rattle.lift.specs use Heap, Lifting
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_or, lengths, set
+from std.List use Perm
+from std.List.Perm use rfl, trans
+from std.Path use sym, ◌∙◌
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+
+pub lifting-start : (items : List ℕ) (at : ℕ) → at + 1 ≡ length items → Heap (length items - 1) items → Lifting at items
+unfolding Heap Lifting
+lifting-start items at last heap = (
+    (λ k some inside other. heap k some omega),
+    (λ k some inside above below. absurd omega))
+
+-- The item at `at` has gone to the top, or is at most the one above it.
+pub lifting-top : (items : List ℕ) (at : ℕ) → at ≡ 0 → Lifting at items → Heap (length items) items
+unfolding Heap Lifting
+lifting-top items at top lifting k some inside = lifting.0 k some inside omega
+
+pub lifting-done : (items : List ℕ) (at up : ℕ) {x y : ℕ} → up ≡ (at - 1) / 2 → get_elem? items up ≡ Some x
+    → get_elem? items at ≡ Some y → y ≤ x → Lifting at items → Heap (length items) items
+unfolding Heap Lifting
+lifting-done items at up is_up at_up at_at fits lifting k some inside =
+    let cases : (k ≡ at) ⊎ (k ≢ at) = omega in elim cases [
+      | inl same ↦ rw same (rw (sym is_up) (grind (with_elements)))
+      | inr other ↦ lifting.0 k some inside other
+    ]
+
+-- One step: the items at `at` and at the place above it change places.
+lifting-moved : (items new : List ℕ) (at up : ℕ) → 0 < at → at < length items → up ≡ (at - 1) / 2 → length new ≡ length items
+    → get_or items up 0 < get_or items at 0 → get_or new up 0 ≡ get_or items at 0 → get_or new at 0 ≡ get_or items up 0
+    → ((k : ℕ) → k ≢ up → k ≢ at → get_or new k 0 ≡ get_or items k 0) → Lifting at items → Lifting up new
+unfolding Lifting
+lifting-moved items new at up low inside is_up size smaller new_up new_at rest lifting = (first, second)
+  where
+    first : (k : ℕ) → 0 < k → k < length new → k ≢ up → get_or new k 0 ≤ get_or new ((k - 1) / 2) 0
+    first k some within apart =
+        let cases : (k ≡ at) ⊎ ((k ≢ at) × ((k - 1) / 2 ≡ up)) ⊎ ((k ≢ at) × ((k - 1) / 2 ≡ at))
+            ⊎ ((k ≢ at) × ((k - 1) / 2 ≢ up) × ((k - 1) / 2 ≢ at)) = omega in elim cases [
+          | inl same ↦ rw same (rw (sym is_up) (omega only (new_at, new_up, smaller)))
+          | inr (inl (other, above)) ↦
+              let old : get_or items k 0 ≤ get_or items ((k - 1) / 2) 0 = lifting.0 k some omega other in
+              rw above (omega only (rest k apart other, new_up, smaller, rw above at old))
+          | inr (inr (inl (other, above))) ↦
+              let old : get_or items k 0 ≤ get_or items ((at - 1) / 2) 0 = lifting.1 k some omega low above in
+              rw above (omega only (rest k apart other, new_at, rw (sym is_up) at old))
+          | inr (inr (inr (other, not_up, not_at))) ↦
+              omega only (rest k apart other, rest ((k - 1) / 2) not_up not_at, lifting.0 k some omega other)
+        ]
+    second : (k : ℕ) → 0 < k → k < length new → 0 < up → (k - 1) / 2 ≡ up → get_or new k 0 ≤ get_or new ((up - 1) / 2) 0
+    second k some within above below =
+        let top = lifting.0 up above omega omega in
+        let same = rest ((up - 1) / 2) omega omega in
+        let cases : (k ≡ at) ⊎ (k ≢ at) = omega in elim cases [
+          | inl is_at ↦ rw is_at (omega only (new_at, top, same))
+          | inr other ↦
+              let old : get_or items k 0 ≤ get_or items ((k - 1) / 2) 0 = lifting.0 k some omega other in
+              omega only (rest k omega other, rw below at old, top, same)
+        ]
+
+pub lifting-up : {items new : List ℕ} {at up x y : ℕ} → get_elem? items up ≡ Some x → get_elem? items at ≡ Some y
+    → new ≡ set (set items up y) at x → up ≡ (at - 1) / 2 → 0 < at → x < y → Lifting at items → Lifting up new
+lifting-up {items} {new} {at} {up} at_up at_at is_new is_up low smaller lifting =
+    let inside = at_bound items at at_at in
+    let above = at_bound items up at_up in
+    rw is_new (lifting-moved items _ at up low inside is_up (grind (lengths)) (grind (with_elements))
+        (grind (with_elements, elements)) (grind (with_elements, elements))
+        (λ k not_up not_at. grind (elements)) lifting)
+
+pub lifting-up-turned : {items new : List ℕ} {at up x y : ℕ} → get_elem? items at ≡ Some y → get_elem? items up ≡ Some x
+    → new ≡ set (set items at x) up y → up ≡ (at - 1) / 2 → 0 < at → x < y → Lifting at items → Lifting up new
+lifting-up-turned {items} {new} {at} {up} at_at at_up is_new is_up low smaller lifting =
+    let inside = at_bound items at at_at in
+    let above = at_bound items up at_up in
+    rw is_new (lifting-moved items _ at up low inside is_up (grind (lengths)) (grind (with_elements))
+        (grind (with_elements, elements)) (grind (with_elements, elements))
+        (λ k not_up not_at. grind (elements)) lifting)
+
+pub same-items : {items new start : List ℕ} {one other x y : ℕ} → get_elem? items one ≡ Some x → get_elem? items other ≡ Some y
+    → new ≡ set (set items one y) other x → Perm items start → Perm new start
+same-items {items} {one = one} {other} at_one at_other is_new before =
+    rw is_new (trans (swap_permutes items one other at_one at_other) before)
+
+pub same-start : (items : List ℕ) → Perm items items
+same-start items = rfl
+
+pub ruleset default_tactic =
+    (with_elements, same-start, lifting-start, lifting-top, lifting-done, lifting-up, lifting-up-turned, same-items)

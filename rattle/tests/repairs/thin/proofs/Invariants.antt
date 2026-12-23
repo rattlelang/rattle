@@ -1,0 +1,25 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.thin.crate.given use thin-given
+from Rattle.thin.specs use Cleared, Kept, KeptFacts, fine, thinned
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use drop, get_elem?, get_or
+
+abbrev pub thin {𝓁} : thin-given {𝓁, _}
+thin = record {
+  loop-i = λ now. (now.i ≤ length now.items.old) × (length now.items.old ≡ length now.args.items.old)
+      × Kept now.args.items.old now.items.old now.kept now.i;
+  loop-i-measure = λ now. length now.items - now.i;
+  loop-end = λ now. (now.kept ≤ now.end) × (now.end ≤ length now.items.old)
+      × (length now.items.old ≡ length now.args.items.old)
+      × (take now.kept now.items.old ≡ thinned now.args.items.old)
+      × Cleared now.items.old now.kept now.end;
+  loop-end-measure = λ now. length now.items - now.end;
+}

@@ -1,0 +1,27 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+// Prices are in hundredths of a penny: 1325 for each of the first 30 units, 1750 for the next 45, then 2410.
+// A bill is in whole pennies, rounded down.
+#[total]
+pub fn bill(units: u32) -> u32
+    requires { units ≤ 100000 }
+    ensures { result ≡ specs.price units / 100 }
+{
+    let (first, rest) = split(units, 30);
+    let (second, third) = split(rest, 45);
+    let mut hundredths = first * 1325;
+    hundredths += second * 1750;
+    hundredths += third * 2410;
+    hundredths / 100
+}
+
+// The part of `units` up to `limit`, and what is left.
+#[total]
+fn split(units: u32, limit: u32) -> (u32, u32)
+    ensures { (result.0 ≡ min units limit) × (result.1 ≡ units - limit) }
+{
+    if units < limit { (units, 0) } else { (limit, units - limit) }
+}

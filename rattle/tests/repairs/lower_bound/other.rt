@@ -1,0 +1,26 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+ghost { from native.List use get_or };
+
+#[total]
+pub fn lower_bound(items: &[u32], key: u32) -> usize
+    requires { (i j : ℕ) → i ≤ j → j < length items.now → get_or items.now i 0 ≤ get_or items.now j 0 }
+    ensures bound { result ≤ length items.now }
+    ensures below { (i : ℕ) → i < result → get_or items.now i 0 < key }
+    ensures above { (i : ℕ) → result ≤ i → i < length items.now → key ≤ get_or items.now i 0 }
+{
+    let mut low = 0;
+    let mut high = items.len();
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if items[middle] >= key {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    low
+}

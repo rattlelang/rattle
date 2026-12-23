@@ -1,0 +1,19 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use drop, get_elem?, get_or
+
+-- How many items at the front of the list have at most `zeros` 0s among them.
+abbrev pub reach : ℕ → List ℕ → ℕ
+reach _ [] = 0
+reach zeros (x ∷ rest) =
+    cond (eqb x 0) (cond (eqb zeros 0) 0 (suc (reach (zeros - 1) rest))) (suc (reach zeros rest))
+
+-- The most that `reach` gives from any place in the list.
+abbrev pub longest : ℕ → List ℕ → ℕ
+longest _ [] = 0
+longest zeros (x ∷ rest) = max (reach zeros (x ∷ rest)) (longest zeros rest)

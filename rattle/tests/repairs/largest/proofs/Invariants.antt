@@ -1,0 +1,20 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.largest.crate.given use largest-given
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, ltb, max, min, not, refl, take, true,
+    ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use drop, get_elem?, get_or
+
+abbrev pub largest {𝓁} : largest-given {𝓁, _}
+largest = record {
+  loop-i = λ now. (now.i ≤ length now.items.now) × (now.at < now.i) × (now.top ≡ get_or now.items.now now.at 0)
+      × ((k : ℕ) → k < now.i → get_or now.items.now k 0 ≤ now.top)
+      × ((k : ℕ) → k < now.at → get_or now.items.now k 0 < now.top);
+  loop-i-measure = λ now. length now.items - now.i;
+}

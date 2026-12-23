@@ -1,0 +1,24 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn index_at(x: u32, y: u32) -> Option<u32>
+    ensures inside { x < 80 → y < 25 → result ≡ Some (y * 80 + x) }
+    ensures outside { (80 ≤ x) ⊎ (25 ≤ y) → result ≡ None }
+{
+    if x >= 80 || y >= 25 {
+        return None;
+    }
+    Some(y * 80 + x)
+}
+
+#[total]
+fn cell(row: u32, column: u32) -> u32
+    requires row { row < 25 }
+    requires column { column < 80 }
+    ensures { result ≡ row * 80 + column }
+{
+    row * 80 + column
+}

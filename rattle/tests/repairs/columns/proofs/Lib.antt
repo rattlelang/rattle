@@ -1,0 +1,25 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.columns.specs use columns
+from Rattle.core.specs.Lemmas.Auto use auto
+from RattleGenerated.Prelude use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from std.Path use ap
+
+pub columns-next : (letters : ℕ) → columns (1 + letters) ≡ 26 * columns letters + 26
+columns-next letters = let next : 1 + letters ≡ suc letters = omega in ap columns next
+
+pub columns-last : (letters : ℕ) → 0 < letters → columns letters ≡ 26 * columns (letters - 1) + 26
+columns-last zero some = omega some
+columns-last (suc letters) _ =
+    let last : letters ≡ suc letters - 1 = omega in ap (λ n. 26 * columns n + 26) last
+
+pub columns-many : (letters : ℕ) → letters ≤ columns letters
+columns-many zero = omega
+columns-many (suc letters) = let before = columns-many letters in omega
+
+pub ruleset default_tactic = (auto, columns-next, columns-last, columns-many)
