@@ -1,0 +1,397 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Words that put a number in one register, as part of a longer path: constants, loads and operands.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64.types use Access, Extend, Inst, MoveOp, Near, Reg
+from Rattle.assembler.specs.Encoding use IsI32, number, xmm_number
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Instructions use Address, Bits16, Bits32, Bits64, Bits8, Register
+from Rattle.assembler.specs.Lemmas.Bytes use load-lt
+from Rattle.assembler.specs.Loaded use Linked, Text
+from Rattle.assembler.specs.Lowering use access_at, constant, in_parts, is_near, load_of, second, w64, x
+from Rattle.assembler.specs.Machine use Core, byte_count, immediate_word, load, set_register
+from Rattle.assembler.types use instruction-Width as Small-Width
+from RattleArm64.Execute use access_of, indexed_address, is_aligned, near_address, run
+from RattleArm64.Follows use HasInsts, Steps, answers
+from RattleArm64.Processor use Permits
+from RattleArm64.Proofs.Frame use Matches, further, number-lt, takes
+from RattleArm64.State use State, load as mine, updated
+from RattleFunction.Processor use Image, Rights, reads
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Bytes use range
+from native.Bool use eqb, ltb
+from native.Nat use zero-add
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, subst⁻¹, ◌∙◌, ◌≡◌
+
+-- Register `n` has `value`. Of the rest, only x16 and up can have changed, and pc.
+pub record Sets (n value : ℕ) (before after : State) : Type 0 where
+  pub there : after.registers.x n ≡ value
+  pub others : (m : ℕ) → m < 16 → ¬ (m ≡ n) → after.registers.x m ≡ before.registers.x m
+  pub flags : after.registers.flags ≡ before.registers.flags
+  pub v : after.registers.v ≡ before.registers.v
+  pub bytes : after.bytes ≡ before.bytes
+
+pub sets_again :
+    {n first second : ℕ} {a b c : State} → Sets n first a b → Sets n second b c → Sets n second a c
+sets_again one two = record {
+  there = two.there;
+  others = λ m small other. two.others m small other ∙ one.others m small other;
+  flags = two.flags ∙ one.flags;
+  v = two.v ∙ one.v;
+  bytes = two.bytes ∙ one.bytes;
+}
+
+-- The same after a write to x16 or x17.
+pub sets_after : {n k first second : ℕ} {a b c : State}
+    → 16 ≤ k
+    → Sets k first a b
+    → Sets n second b c
+    → Sets n second a c
+sets_after high one two = record {
+  there = two.there;
+  others = λ m small other. two.others m small other ∙ one.others m small omega;
+  flags = two.flags ∙ one.flags;
+  v = two.v ∙ one.v;
+  bytes = two.bytes ∙ one.bytes;
+}
+
+pub sets_one : (before : State) (n word pc value : ℕ)
+    → word ≡ value
+    → Sets n value before (record {
+      registers = record before.registers { x = updated before.registers.x n word; pc = pc };
+      bytes = before.bytes;
+    })
+sets_one before n word pc value is = record {
+  there = grind_qf only is;
+  others = λ m small other. grind_qf only other;
+  flags = refl;
+  v = refl;
+  bytes = refl;
+}
+
+-- A register of ours has the value, and the rest still matches.
+pub sets_register : {before after : State} {pc value : ℕ} {s : Core} (r : Register)
+    → Matches before pc s
+    → value < 2 ^ 64
+    → Sets (number r) value before after
+    → Matches after after.registers.pc (set_register r value s)
+sets_register {before} {after} {value = value} {s} r m is_word sets = record {
+  is_at = refl;
+  register = λ other. by_test other (eqb (number other) (number r)) refl;
+  xmm = λ x. (λ i. sets.v i (xmm_number x) % 2 ^ 64) ∙ m.xmm x;
+  wide = (λ i. sets.v i 16 % 2 ^ 128 + 2 ^ 128 * (sets.v i 17 % 2 ^ 128)) ∙ m.wide;
+  flags = λ c known. (λ i. answers c (sets.flags i)) ∙ m.flags c known;
+  bytes = sets.bytes ∙ m.bytes;
+}
+  where
+    by_test : (other : Register) (test : Bool)
+        → eqb (number other) (number r) ≡ test
+        → after.registers.x (number other) % 2 ^ 64 ≡ (set_register r value s).register other
+    by_test other true is =
+        let same : number other ≡ number r = grind_qf only is in rw (is, same, sets.there) omega
+    by_test other false is =
+        rw (is, sets.others (number other) (number-lt other) (grind_qf only is)) (m.register other)
+
+pub sets_scratch : {before after : State} {pc n value : ℕ} {s : Core}
+    → Matches before pc s
+    → 16 ≤ n
+    → Sets n value before after
+    → Matches after after.registers.pc s
+sets_scratch {before} {after} {n = n} {s = s} m high sets = record {
+  is_at = refl;
+  register = λ r. rw (sets.others (number r) (number-lt r) (is_other r)) (m.register r);
+  xmm = λ x. (λ i. sets.v i (xmm_number x) % 2 ^ 64) ∙ m.xmm x;
+  wide = (λ i. sets.v i 16 % 2 ^ 128 + 2 ^ 128 * (sets.v i 17 % 2 ^ 128)) ∙ m.wide;
+  flags = λ c known. (λ i. answers c (sets.flags i)) ∙ m.flags c known;
+  bytes = sets.bytes ∙ m.bytes;
+}
+  where
+    is_other : (r : Register) → ¬ (number r ≡ n)
+    is_other r = grind_qf only (number-lt r, high)
+
+pub from-le-to :
+    (text : Text) (from : ℕ) (insts : List Inst) (to : ℕ) → HasInsts text from insts to → from ≤ to
+from-le-to text from [] to has = omega
+from-le-to text from (_ ∷ rest) to has = omega (from-le-to text (from + 4) rest to has.1)
+
+-- ## Memory
+
+pub mine-eq :
+    (count address : ℕ) (bytes : ℕ → ℕ) → mine count address bytes ≡ load count address bytes
+unfolding mine load
+mine-eq zero address bytes = refl
+mine-eq (suc count) address bytes =
+    ap (λ high. bytes address % 256 + 256 * high) (mine-eq count (address + 1) bytes)
+
+pub immediate-lt : (n : ℤ) → IsI32 n → immediate_word n < 2 ^ 64
+immediate-lt (pos n) fits = omega fits.fits
+immediate-lt (negsuc n) fits = omega
+
+pub near-eq : (base : ℕ) (offset : ℤ)
+    → near_address Near.Offset base offset ≡ (base + immediate_word offset) % 2 ^ 64
+near-eq base (pos n) = grind_qf
+near-eq base (negsuc n) = grind_qf
+
+pub always_aligned : (base : ℕ) → cond (eqb (base % 1) 0) true false ≡ true
+always_aligned base = grind_qf
+
+-- ## Paths
+
+-- A path that puts `value` in register `n`, and then has `rest` before it.
+pub record Path (image : Image) (rights : Rights) (text : Text) (n value : ℕ) (before : State)
+    (rest : List Inst) (to : ℕ) : Type 0 where
+  pub it : State
+  pub count : ℕ
+  pub takes_one : 1 ≤ count
+  pub steps : Steps count image rights before it
+  pub code : HasInsts text it.registers.pc rest to
+  pub is_multiple : it.registers.pc % 4 ≡ 0
+  pub sets : Sets n value before it
+
+pub join : {image : Image} {rights : Rights} (first second : ℕ) {a b c : State}
+    → Steps first image rights a b
+    → Steps second image rights b c
+    → Steps (second + first) image rights a c
+join {image} {rights} first zero {a} one same =
+    rw (zero-add first) (subst (λ it. Steps first image rights a it) same one)
+join {image} {rights} first (suc second) {a} {c = c} one (middle, step, rest) =
+    let whole = join (suc first) second (further first one step) rest in
+    subst (λ count. Steps count image rights a c) omega whole
+
+mod _ (image : Image) (rights : Rights) (linked : Linked) (has_code : HasCode image linked) (to : ℕ)
+    (is_low : to < 2 ^ 47) where
+  -- One word that writes the register.
+  pub writes_one : (i : Inst) (before : State) (rest : List Inst) (n word value : ℕ)
+      → HasInsts linked.text before.registers.pc (i ∷ rest) to
+      → before.registers.pc % 4 ≡ 0
+      → Permits rights (access_of i before.registers)
+      → is_aligned i before.registers ≡ true
+      → run i before
+        ≡ some (record {
+          registers = record before.registers {
+            x = updated before.registers.x n word;
+            pc = (before.registers.pc + 4) % 2 ^ 64;
+          };
+          bytes = before.bytes;
+        })
+      → word ≡ value
+      → Path image rights linked.text n value before rest to
+  writes_one i before rest n word value has multiple permitted aligned runs is =
+      let next : before.registers.pc + 4 ≡ (before.registers.pc + 4) % 2 ^ 64 =
+        omega (from-le-to linked.text _ rest to has.1) in
+      record {
+        it = _;
+        count = 1;
+        takes_one = omega;
+        steps = (_, takes linked has_code i has.0 refl multiple permitted aligned runs, refl);
+        code = subst (λ pc. HasInsts linked.text pc rest to) next has.1;
+        is_multiple = omega;
+        sets = sets_one before n word _ value is;
+      }
+
+  pub then_again :
+      {n one two : ℕ} {before : State} {middle rest : List Inst}
+      (path : Path image rights linked.text n one before middle to)
+      → Path image rights linked.text n two path.it rest to
+      → Path image rights linked.text n two before rest to
+  then_again path more = record {
+    it = more.it;
+    count = more.count + path.count;
+    takes_one = omega path.takes_one;
+    steps = join path.count more.count path.steps more.steps;
+    code = more.code;
+    is_multiple = more.is_multiple;
+    sets = sets_again path.sets more.sets;
+  }
+
+  pub then_other : {n k one two : ℕ} {before : State} {middle rest : List Inst}
+      → 16 ≤ k
+      → (path : Path image rights linked.text k one before middle to)
+      → Path image rights linked.text n two path.it rest to
+      → Path image rights linked.text n two before rest to
+  then_other high path more = record {
+    it = more.it;
+    count = more.count + path.count;
+    takes_one = omega path.takes_one;
+    steps = join path.count more.count path.steps more.steps;
+    code = more.code;
+    is_multiple = more.is_multiple;
+    sets = sets_after high path.sets more.sets;
+  }
+
+  -- A `movk` after some of the lower parts.
+  keeps_on :
+      (n shift one two value : ℕ) {before : State} {rest : List Inst}
+      (path : Path image rights linked.text n one before
+        (Inst.Move MoveOp.Movk w64 (Reg.X n) value shift ∷ rest)
+        to)
+      → (one % 2 ^ 64 / 2 ^ (shift + 16) * 2 ^ (shift + 16)
+            + value * 2 ^ shift
+            + one % 2 ^ 64 % 2 ^ shift)
+          % 2 ^ 64
+        ≡ two
+      → Path image rights linked.text n two before rest to
+  keeps_on n shift one two value {rest = rest} path is = then_again path (
+      writes_one _ path.it rest n _ two path.code path.is_multiple tt refl refl
+        (rw path.sets.there is))
+
+  pub makes_constant : (n value : ℕ) (before : State) (rest : List Inst)
+      → value < 2 ^ 64
+      → HasInsts linked.text before.registers.pc (constant (Reg.X n) value ++ rest) to
+      → before.registers.pc % 4 ≡ 0
+      → Path image rights linked.text n value before rest to
+  makes_constant n value before rest is_word has multiple =
+      by_test (ltb value 65536) (ltb (2 ^ 64 - 1 - value) 65536) refl refl has
+    where
+      by_test : (is_small is_high : Bool)
+          → ltb value 65536 ≡ is_small
+          → ltb (2 ^ 64 - 1 - value) 65536 ≡ is_high
+          → HasInsts linked.text before.registers.pc
+              (cond is_small [ Inst.Move MoveOp.Movz w64 (Reg.X n) value 0 ] (
+                  cond is_high
+                    [ Inst.Move MoveOp.Movn w64 (Reg.X n) (2 ^ 64 - 1 - value) 0 ]
+                    (in_parts (Reg.X n) value))
+                ++ rest)
+              to
+          → Path image rights linked.text n value before rest to
+      by_test true _ small _ has =
+          writes_one _ before rest n _ value has multiple tt refl refl omega
+      by_test false true _ high has =
+          writes_one _ before rest n _ value has multiple tt refl refl omega
+      by_test false false _ _ has =
+          let one = writes_one _ before _ n _ (value % 2 ^ 16) has multiple tt refl refl omega in
+          let two = keeps_on n 16 _ (value % 2 ^ 32) _ one omega in
+          let three = keeps_on n 32 _ (value % 2 ^ 48) _ two omega in
+          keeps_on n 48 _ value _ three omega
+
+  -- ## Loads
+
+  abbrev pub address : Address → State → ℕ
+  address a it = (it.registers.x (number a.base) % 2 ^ 64 + immediate_word a.offset) % 2 ^ 64
+
+  mod _ (n : ℕ) (a : Address) (before : State) where
+    abbrev loads : Small-Width → ℕ
+    loads w = load (byte_count w) (address a before) before.bytes
+
+    abbrev near : Small-Width → Inst
+    near w = Inst.MemoryNear Near.Offset (load_of w) (Reg.X n) (x a.base) a.offset
+
+    abbrev indexed : Small-Width → Inst
+    indexed w = Inst.MemoryIndexed (load_of w) (Reg.X n) (x a.base) second Extend.Uxtx false
+
+    abbrev with_word : (word : ℕ) → State
+    with_word word = record {
+      registers = record before.registers {
+        x = updated before.registers.x n word;
+        pc = (before.registers.pc + 4) % 2 ^ 64;
+      };
+      bytes = before.bytes;
+    }
+
+    near_is :
+        let place =
+          near_address Near.Offset (before.registers.x (number a.base) % 2 ^ 64) a.offset in
+        (w : Small-Width)
+        → (access_of (near w) before.registers ≡ some (reads (range place (byte_count w))))
+          × (run (near w) before
+              ≡ some (with_word (mine (byte_count w) place before.bytes % 2 ^ 64)))
+    near_is Bits8 = (refl, refl)
+    near_is Bits16 = (refl, refl)
+    near_is Bits32 = (refl, refl)
+    near_is Bits64 = (refl, refl)
+
+    indexed_is :
+        let place =
+          indexed_address Access.Load8 (x a.base) second Extend.Uxtx false before.registers in
+        (w : Small-Width)
+        → (access_of (indexed w) before.registers ≡ some (reads (range place (byte_count w))))
+          × (run (indexed w) before
+              ≡ some (with_word (mine (byte_count w) place before.bytes % 2 ^ 64)))
+    indexed_is Bits8 = (refl, refl)
+    indexed_is Bits16 = (refl, refl)
+    indexed_is Bits32 = (refl, refl)
+    indexed_is Bits64 = (refl, refl)
+
+    loads_from : (w : Small-Width) (place : ℕ)
+        → place ≡ address a before
+        → mine (byte_count w) place before.bytes % 2 ^ 64 ≡ loads w
+    loads_from w place is =
+        rw (is, mine-eq (byte_count w) (address a before) before.bytes)
+          (is_word w (load-lt (byte_count w) (address a before) before.bytes))
+      where
+        is_word : (w : Small-Width) {n : ℕ} → n < 256 ^ byte_count w → n % 2 ^ 64 ≡ n
+        is_word Bits8 fits = omega
+        is_word Bits16 fits = omega
+        is_word Bits32 fits = omega
+        is_word Bits64 fits = omega
+
+    -- With the offset in x17.
+    makes_indexed : (w : Small-Width) (rest : List Inst)
+        → before.registers.x 17 ≡ immediate_word a.offset
+        → HasInsts linked.text before.registers.pc (indexed w ∷ rest) to
+        → before.registers.pc % 4 ≡ 0
+        → Permits rights (some (reads (range (address a before) (byte_count w))))
+        → Path image rights linked.text n (loads w) before rest to
+    makes_indexed w rest offset has multiple permitted =
+        let place : indexed_address Access.Load8 (x a.base) second Extend.Uxtx false
+              before.registers
+            ≡ address a before =
+          rw offset omega in
+        writes_one (indexed w) before rest n _ _ has multiple
+          (subst⁻¹ (Permits rights)
+            ((indexed_is w).0 ∙ λ i. some (reads (range (place i) (byte_count w)))) permitted)
+          (always_aligned _) (indexed_is w).1 (loads_from w _ place)
+
+  pub makes_load : (n : ℕ) (a : Address) (before : State) (w : Small-Width) (rest : List Inst)
+      → IsI32 a.offset
+      → HasInsts linked.text before.registers.pc (access_at (load_of w) (Reg.X n) a ++ rest) to
+      → before.registers.pc % 4 ≡ 0
+      → Permits rights (some (reads (range (address a before) (byte_count w))))
+      → Path image rights linked.text n (loads n a before w) before rest to
+  makes_load n a before w rest fits has multiple permitted = by_test (is_near a.offset) refl has
+    where
+      by_test : (is_here : Bool)
+          → is_near a.offset ≡ is_here
+          → HasInsts linked.text before.registers.pc
+              (cond is_here
+                  [ near n a before w ]
+                  (constant second (immediate_word a.offset) ++ [ indexed n a before w ])
+                ++ rest)
+              to
+          → Path image rights linked.text n (loads n a before w) before rest to
+      by_test true _ has =
+          let place : near_address Near.Offset (before.registers.x (number a.base) % 2 ^ 64)
+                a.offset
+              ≡ address a before =
+            near-eq (before.registers.x (number a.base) % 2 ^ 64) a.offset in
+          writes_one (near n a before w) before rest n _ _ has multiple
+            (subst⁻¹ (Permits rights)
+              ((near_is n a before w).0 ∙ λ i. some (reads (range (place i) (byte_count w))))
+              permitted)
+            (always_aligned _) (near_is n a before w).1 (loads_from n a before w _ place)
+      by_test false _ has =
+          let first =
+            makes_constant 17 (immediate_word a.offset) before (indexed n a before w ∷ rest)
+              (immediate-lt a.offset fits)
+              (subst (λ insts. HasInsts linked.text before.registers.pc insts to)
+                (append_assoc (constant second (immediate_word a.offset)) [ indexed n a before w ]
+                  rest)
+                has)
+              multiple in
+          let same : address a first.it ≡ address a before = λ i.
+            (first.sets.others (number a.base) (number-lt a.base) (grind_qf only (number-lt a.base))
+                  i
+                % 2 ^ 64
+              + immediate_word a.offset)
+            % 2 ^ 64 in
+          subst (λ value. Path image rights linked.text n value before rest to)
+            (λ i. load (byte_count w) (same i) (first.sets.bytes i))
+            (then_other omega first (
+              makes_indexed n a first.it w rest first.sets.there first.code first.is_multiple (
+                subst⁻¹ (λ place. Permits rights (some (reads (range place (byte_count w))))) same
+                  permitted)))

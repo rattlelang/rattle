@@ -1,0 +1,187 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What it means for ARM64 to do as upstream's small machine says, one instruction at a time.
+--
+-- `Follows.antt` of the assembler says it of a processor that takes one step for each instruction, from
+-- x86's bytes. Here an instruction is a few steps, from the words of `lower`. The rest is upstream's own:
+-- the small machine, what a processor shows of it, its rights, and when an instruction can execute.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64.specs.Codec use encode
+from Rattle.arm64.types use Cond, Inst, Reg, Width
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Encoding use InRange, number, xmm_number
+from Rattle.assembler.specs.Follows use Allows, Chip, HasCode, Shows, Suits
+from Rattle.assembler.specs.Instructions use
+    Above, AboveOrEqual, Below, BelowOrEqual, Condition, Equal, Greater, GreaterOrEqual,
+    Instruction, Less, LessOrEqual, NoParity, NotEqual, Parity
+from Rattle.assembler.specs.Loaded use IsUserAddress, Text
+from Rattle.assembler.specs.Lowering use lower, lower_atomic
+from Rattle.assembler.specs.Machine use
+    CanExecute, Core, Flags as Small-Flags, MayGive, access_of, destination, execute, is_known, test
+from Rattle.assembler.specs.Translated use on_arm64
+from RattleArm64.Arithmetic use holds
+from RattleArm64.Processor use MayRun, Step
+from RattleArm64.State use Flags, Registers, State, read, read_vector
+from RattleFunction.Processor use Access, Image, Rights, atomic, plain
+from std.Bool use Bool, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- ## What the registers show
+
+-- After a comparison of floats that has a NaN, Z is set and C clear, which no other instruction of ours
+-- leaves.
+abbrev pub answers : Condition → Flags → Bool
+answers Equal f = holds Cond.Eq f
+answers NotEqual f = holds Cond.Ne f
+answers Below f = holds Cond.Cc f
+answers AboveOrEqual f = holds Cond.Cs f
+answers Above f = holds Cond.Hi f
+answers BelowOrEqual f = holds Cond.Ls f
+answers Less f = holds Cond.Lt f
+answers GreaterOrEqual f = holds Cond.Ge f
+answers Greater f = holds Cond.Gt f
+answers LessOrEqual f = holds Cond.Le f
+answers Parity f = f.z && not f.c
+answers NoParity f = not (f.z && not f.c)
+
+-- Each condition that is known has the same answer.
+abbrev pub HasFlags : Registers → Small-Flags → Type 0
+HasFlags r flags = (c : Condition) → is_known c flags ≡ true → answers c r.flags ≡ test c flags
+
+abbrev pub arm : Chip
+arm = record {
+  translation = on_arm64;
+  Registers = Registers;
+  program_counter = λ r. r.pc;
+  MayRun = MayRun;
+  Step = Step;
+  register = λ r small. read Width.W64 (Reg.X (number small)) r;
+  xmm = λ r small. r.v (xmm_number small) % 2 ^ 64;
+  wide = λ r. read_vector 16 r + 2 ^ 128 * read_vector 17 r;
+  HasFlags = HasFlags;
+}
+
+-- ## The code
+
+-- The word of an instruction is at an address.
+pub record HasWord (text : Text) (address : ℕ) (i : Inst) : Type 0 where
+  pub word : ℕ
+  pub is : encode i ≡ some word
+  pub is_word : word < 2 ^ 32
+  pub byte : (k : ℕ) → k < 4 → text (address + k) ≡ some (word / 256 ^ k % 256)
+
+abbrev pub HasInsts : Text → (from : ℕ) → List Inst → (to : ℕ) → Type 0
+HasInsts _ from [] to = to ≡ from
+HasInsts text from (i ∷ rest) to = HasWord text from i × HasInsts text (from + 4) rest to
+
+-- As `Is` of the assembler.
+pub record Carries (i : Instruction) (at : Placement) (from to : ℕ) : Type 0 where
+  pub insts : List Inst
+  pub are : lower i ≡ some insts
+  pub has_insts : HasInsts at.image.text from insts to
+  pub in_user_space : IsUserAddress to
+  pub is_multiple : from % 4 ≡ 0
+  pub in_range : InRange i
+
+-- ## Steps
+
+-- One step that can be taken, and what it leaves.
+abbrev pub Takes : Image → Rights → (before after : State) → Type 0
+Takes image rights before after = (may : MayRun image rights before) × (may.after ≡ after)
+
+-- Any path of this many steps.
+abbrev pub Steps : (count : ℕ) → Image → Rights → (before after : State) → Type 0
+Steps zero _ _ before after = before ≡ after
+Steps (suc more) image rights before after =
+    (middle : State) × Takes image rights before middle × Steps more image rights middle after
+
+-- `lower` is for these. `lower_atomic` has the words that make an atomic access.
+abbrev pub IsPlain : Rights → Type 0
+IsPlain (plain _ _) = Unit
+IsPlain (atomic _) = ⊥
+
+-- ## The statement
+
+pub record Outcome (image : Image) (rights : Rights) (i : Instruction) (to : ℕ) (before : State)
+    (s : Core) : Type 0 where
+  pub result : ℕ
+  pub may_give : MayGive i s result
+  pub more : ℕ
+  pub after : State
+  pub steps : Steps (suc more) image rights before after  -- at least one
+  pub shows : Shows arm after.registers (destination i to s) (execute i to result s)
+  pub bytes : after.bytes ≡ (execute i to result s).bytes
+
+-- What is proved of one instruction.
+abbrev pub Executes : Instruction → Type 0
+Executes i =
+    (image : Image) (at : Placement) (rights : Rights) (from to : ℕ) (registers : Registers)
+    (s : Core)
+    → HasCode image at.image
+    → Carries i at from to
+    → Shows arm registers from s
+    → ((address : ℕ) → s.bytes address < 256)
+    → CanExecute i to s
+    → Allows rights (access_of i s)
+    → IsPlain rights
+    → Outcome image rights i to (record { registers = registers; bytes = s.bytes }) s
+
+-- ## Atomic accesses
+--
+-- One step makes the access. The steps before and after it leave the memory alone, whatever it holds, so
+-- that other threads may change it in between.
+
+pub record CarriesAtomic (i : Instruction) (at : Placement) (from to : ℕ) : Type 0 where
+  pub insts : List Inst
+  pub are : lower_atomic i ≡ some insts
+  pub has_insts : HasInsts at.image.text from insts to
+  pub in_user_space : IsUserAddress to
+  pub is_multiple : from % 4 ≡ 0
+  pub in_range : InRange i
+
+abbrev pub with_bytes : Registers → (bytes : ℕ → ℕ) → State
+with_bytes registers bytes = record { registers = registers; bytes = bytes }
+
+abbrev pub QuietSteps : (count : ℕ) → Image → (before after : Registers) → Type 0
+QuietSteps count image before after =
+    (rights : Rights) (bytes : ℕ → ℕ)
+    → Steps count image rights (with_bytes before bytes) (with_bytes after bytes)
+
+-- The access with its step, and what the registers show in the end. `s` has the memory of that moment.
+pub record Accessed (image : Image) (access : Access) (i : Instruction) (to : ℕ) (ready : Registers)
+    (s : Core) : Type 0 where
+  pub result : ℕ
+  pub may_give : MayGive i s result
+  pub after : State
+  pub takes : Takes image (atomic access) (with_bytes ready s.bytes) after
+  pub bytes : after.bytes ≡ (execute i to result s).bytes
+  pub more : ℕ
+  pub last : Registers
+  pub steps : QuietSteps more image after.registers last
+  pub shows : Shows arm last (destination i to s) (execute i to result s)
+
+pub record AtomicOutcome (image : Image) (access : Access) (i : Instruction) (to : ℕ)
+    (registers : Registers) (s : Core) : Type 0 where
+  pub count : ℕ
+  pub ready : Registers
+  pub steps : QuietSteps count image registers ready
+  pub accesses : (bytes : ℕ → ℕ)
+      → ((address : ℕ) → bytes address < 256)
+      → let own = record s { bytes = bytes } in
+        CanExecute i to own
+        → Allows (atomic access) (access_of i own)
+        → Accessed image access i to ready own
+
+abbrev pub ExecutesAtomic : Instruction → Type 0
+ExecutesAtomic i =
+    (image : Image) (at : Placement) (access : Access) (from to : ℕ) (registers : Registers)
+    (s : Core)
+    → HasCode image at.image
+    → CarriesAtomic i at from to
+    → Shows arm registers from s
+    → Suits (atomic access) i
+    → AtomicOutcome image access i to registers s

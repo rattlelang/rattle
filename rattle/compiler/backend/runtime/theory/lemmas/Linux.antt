@@ -4,6 +4,7 @@
 -- The model's Linux is as the runtime needs.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
+from Rattle.assembler.specs.Lemmas.Lengths use on_x86_has
 from Rattle.assembler.specs.Encoding use encode, head, opcode_bytes, rex_prefix
 use Rattle.assembler.specs.Lemmas.Running
 from Rattle.assembler.specs.Lemmas.Running use processor_of
@@ -68,9 +69,10 @@ has_two_bytes : {image : Image} {i : Instruction} {pc : ℕ} (it : IsAt image i 
       × ((image.bytes (pc + 1) ≡ some second) × (in_range image.code (pc + 1) ≡ true))
       × (it.next ≡ pc + 2)
 has_two_bytes {pc} it _ is_encoding =
-    let text = rw is_encoding at it.is.has_text in
-    let first = rw (add-zero pc) at (it.has_code _ _ (text.byte 0 omega)) in
-    (rw (first.1, first.0), it.has_code _ _ (text.byte 1 omega), rw is_encoding at it.is.ends)
+    let code = on_x86_has it.has_code.is_x86 it.is in
+    let text = rw is_encoding at code.has_text in
+    let first = rw (add-zero pc) at (it.has_code.has_code _ _ (text.byte 0 omega)) in
+    (rw (first.1, first.0), it.has_code.has_code _ _ (text.byte 1 omega), rw is_encoding at code.ends)
 
 encode-Syscall : encode Syscall ≡ [ 0x0F, 0x05 ]
 unfolding encode head rex_prefix opcode_bytes

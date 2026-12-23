@@ -7,6 +7,9 @@ pub mod Labels
 pub mod Loaded
 pub mod Encoding
 pub mod Instructions
+pub mod Words
+-- What depends on the processor.
+pub mod Here
 -- What the instructions do.
 pub mod Machine
 pub mod Follows

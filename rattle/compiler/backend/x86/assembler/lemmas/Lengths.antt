@@ -3,17 +3,20 @@
 
 -- Every instruction has at least one byte, and at most 15.
 
-from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
-from Rattle.assembler.specs.Assembler use Is, Placement
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Advances, Is, IsCode, Placement
 from Rattle.assembler.specs.Encoding use
-    based, bits, constant, direct, encode, equal_wide, float, head, immediate, indirect, lea_wide,
-    load, locked, memory, move_wide, opcode_bytes, relative_opcode, rex_prefix, shift_by,
+    InRange, Translation, based, bits, constant, direct, encode, equal_wide, float, head, immediate,
+    indirect, lea_wide, load, locked, memory, move_wide, on_x86, opcode_bytes, relative_opcode, rex_prefix, shift_by,
     sign_extension, sized, ucomis, zero_extension
 from Rattle.assembler.specs.Instructions use
     Address, Alu, Bits, Bits8, Float, FloatOp, Imul, Instruction, Jump, Load, Locked, LockedOp, Mov,
     Popcnt, Reg, Relative, RelativeOp, SignExtend, Single, Store, Ucomis, ZeroExtend
+from Rattle.assembler.specs.Loaded use HasText
 from Rattle.object.specs.Lemmas.Relocate use length-little_endian
 from native.List use length, length-append
+from std.Bool use Bool, true
+from std.Path use refl, subst, subst⁻¹, ◌≡◌
 
 head_has_bytes : (rex opcode reg rm : ℕ) → 0 < length (head rex opcode reg rm)
 unfolding head opcode_bytes
@@ -101,5 +104,44 @@ unfolding relative_opcode
 opcode_is_brief Jump = grind brief_parts
 opcode_is_brief _ = grind brief_parts
 
-pub takes_room : {i : Instruction} {at : Placement} {from to : ℕ} → Is i at from to → from < to
-takes_room {i} code = omega only (code.ends, has_bytes i)
+pub advancing : {from to : ℕ} → from < to → Advances from to
+unfolding Advances
+advancing is_before = is_before
+
+pub takes_room : {is_atomic : Bool} {i : Instruction} {at : Placement} {from to : ℕ}
+    → IsCode is_atomic i at from to
+    → from < to
+unfolding Advances
+takes_room code = code.advances
+
+-- x86's bytes stand for an instruction where the image is x86's.
+pub on_x86_is : {is_atomic : Bool} {at : Placement} {i : Instruction} {from to : ℕ}
+    → at.image.translation ≡ on_x86
+    → InRange i
+    → HasText at.image.text from (encode i)
+    → to ≡ from + length (encode i)
+    → IsCode is_atomic i at from to
+on_x86_is {is_atomic} {at} {i} {from} {to} is_x86 in_range has_text ends = record {
+  has_text =
+      subst⁻¹ (λ (t : Translation). HasText at.image.text from (t.bytes_of is_atomic i)) is_x86 has_text;
+  ends = subst⁻¹ (λ (t : Translation). to ≡ from + length (t.bytes_of is_atomic i)) is_x86 ends;
+  in_range = in_range;
+  can_be_here = subst⁻¹ (λ (t : Translation). t.can_be_at is_atomic from i ≡ true) is_x86 refl;
+  advances = advancing (omega only (ends, has_bytes i));
+}
+
+pub record IsX86Code (i : Instruction) (at : Placement) (from to : ℕ) : Type 0 where
+  pub has_text : HasText at.image.text from (encode i)
+  pub ends : to ≡ from + length (encode i)
+
+pub on_x86_has : {is_atomic : Bool} {at : Placement} {i : Instruction} {from to : ℕ}
+    → at.image.translation ≡ on_x86
+    → IsCode is_atomic i at from to
+    → IsX86Code i at from to
+on_x86_has {is_atomic} {at} {i} {from} {to} is_x86 code = record {
+  has_text =
+      subst (λ (t : Translation). HasText at.image.text from (t.bytes_of is_atomic i)) is_x86
+        code.has_text;
+  ends =
+      subst (λ (t : Translation). to ≡ from + length (t.bytes_of is_atomic i)) is_x86 code.ends;
+}

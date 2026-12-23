@@ -126,7 +126,7 @@ mod _ (it : Entry) where
     reaches = λ registers steps count shows counts. assumes λ valid.
         let runs = λ (seen : Tables).
           it.host.follows.executes it.host.setting.image (placement_of site) (atomic access) i from
-            to registers (refreshed seen s) it.host.has_code code
+            to registers (refreshed seen s) it.host.is_for it.host.has_code code
             (record {
               is_at = shows.is_at;
               register = shows.register;

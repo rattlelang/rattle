@@ -100,12 +100,12 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
   abbrev Fills : (code : ℕ → Code) (Then : Core → Type 0) → Type 0
   Fills code Then =
       (depth from : ℕ) (s : Core)
-      → At linked.text (code depth) from
+      → At linked (code depth) from
       → IsAt station.frame station.stack bytes s
       → Runs goal {w = w} (code depth) from s λ t. Then t × Kept station.stack depth s t
 
   moves_from_rax : (r : Register) (from : ℕ) (s : Core)
-      → At linked.text (from_rax r) from
+      → At linked (from_rax r) from
       → Runs goal {w = w} (from_rax r) from s λ t. t ≡ set_register r (s.register Rax) s
   unfolding from_rax
   moves_from_rax Rax from s _ rest =
@@ -128,7 +128,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
         (omega only (fits, at.stack_pointer, station.has_room, station.fits.pointer)))
 
   spills : (depth from : ℕ) (s : Core)
-      → At linked.text (spill depth) from
+      → At linked (spill depth) from
       → IsAt station.frame station.stack bytes s
       → Runs goal {w = w} (spill depth) from s λ t.
         (8 * depth + 8 ≤ temporary_bytes)
@@ -155,7 +155,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
 
   reloads : (r : Register) (depth from : ℕ) (s : Core)
       → 8 * depth + 8 ≤ temporary_bytes
-      → At linked.text (reload r depth) from
+      → At linked (reload r depth) from
       → IsAt station.frame station.stack bytes s
       → Runs goal {w = w}
           (reload r depth)
@@ -176,7 +176,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
 
     in_chain :
         is_chain word ≡ true
-        → (depth from : ℕ) (s : Core) → At linked.text (own r depth) from
+        → (depth from : ℕ) (s : Core) → At linked (own r depth) from
         → IsAt station.frame station.stack bytes s
         → Runs goal {w = w}
             (own r depth)
@@ -244,7 +244,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
       → AreFree wanted
       → CanComputeAll wanted
       → (depth from : ℕ) (s : Core)
-      → At linked.text (in_registers station.frame.places wanted depth) from
+      → At linked (in_registers station.frame.places wanted depth) from
       → IsAt station.frame station.stack bytes s
       → Runs goal {w = w}
           (in_registers station.frame.places wanted depth)

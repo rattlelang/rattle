@@ -1,0 +1,232 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- ARM64 follows the small machine, in the assembler's own words: `Follows arm`.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64.specs.Codec use encode
+from Rattle.arm64.types use Inst
+from Rattle.assembler.specs.Assembler use Is, IsSynced, Placement
+from Rattle.assembler.specs.Encoding use Translation
+from Rattle.assembler.specs.Follows use Finishes, Follows, Runs, Synchronizes, ends, goes_on
+from Rattle.assembler.specs.Instructions use Instruction
+from Rattle.assembler.specs.Lemmas.Appends use split_text
+from Rattle.assembler.specs.Loaded use HasText, Text
+from Rattle.assembler.specs.Lowering use lower, lower_atomic
+from Rattle.assembler.specs.Translated use
+    are_words, before, bytes_if, bytes_in, four_bytes, on_arm64, on_arm64_at, on_arm64_bytes,
+    words_in, words_of
+from RattleArm64.Follows use Carries, CarriesAtomic, HasInsts, HasWord, Steps, arm
+from RattleArm64.Processor use Step
+from RattleArm64.Proofs.Atomics use executes_atomic
+from RattleArm64.Proofs.Covered use are_halves, are_words as are_words_of, executes, has_unknown_flags
+from RattleArm64.Proofs.Unique use step-unique
+from RattleArm64.State use State
+from RattleFunction.Processor use Image, Rights, atomic, plain
+from native.Bool use eqb, ltb
+from native.List use get_or, length, length-append
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## The code
+
+has_word : {text : Text} {from word : ℕ} {i : Inst}
+    → encode i ≡ some word
+    → word < 2 ^ 32
+    → HasText text from (four_bytes word)
+    → HasWord text from i
+has_word {text} {from} {word} is is_word has_text = record {
+  word = word;
+  is = is;
+  is_word = is_word;
+  byte = λ k less. has_text.byte k less ∙ ap some (nth k less);
+}
+  where
+    nth : (k : ℕ) → k < 4 → get_or (four_bytes word) k 0 ≡ word / 256 ^ k % 256
+    nth zero _ = omega
+    nth (suc zero) _ = omega
+    nth (suc (suc zero)) _ = omega
+    nth (suc (suc (suc zero))) _ = omega
+    nth (suc (suc (suc (suc _)))) never = absurd (omega only never)
+
+-- `are_words` asks for one word at least, which the rest of the words needn't have.
+abbrev is_there : Option (List ℕ) → Bool
+is_there none = false
+is_there (some _) = true
+
+are_there : (words : Option (List ℕ)) → are_words words ≡ true → is_there words ≡ true
+are_there none never = absurd (grind_qf only never)
+are_there (some _) _ = refl
+
+has_insts : {text : Text} (insts : List Inst) (from : ℕ)
+    → is_there (words_of insts) ≡ true
+    → HasText text from (bytes_if (words_of insts))
+    → HasInsts text from insts (from + length (bytes_if (words_of insts)))
+has_insts [] from _ _ = omega
+has_insts {text} (i ∷ rest) from there has_text =
+    by_word (λ there later. has_insts rest (from + 4) there later) (encode i) (words_of rest) refl
+      refl there has_text
+  where
+    by_word :
+        (is_there (words_of rest) ≡ true
+          → HasText text (from + 4) (bytes_if (words_of rest))
+          → HasInsts text (from + 4) rest (from + 4 + length (bytes_if (words_of rest))))
+        → (first : Option ℕ) (later : Option (List ℕ)) → encode i ≡ first
+        → words_of rest ≡ later
+        → is_there (before first later) ≡ true
+        → HasText text from (bytes_if (before first later))
+        → HasInsts text from (i ∷ rest) (from + length (bytes_if (before first later)))
+    by_word _ none _ _ _ never _ = absurd (grind_qf only never)
+    by_word _ (some _) none _ _ never _ = absurd (grind_qf only never)
+    by_word onward (some word) (some words) is_first is_later there has_text =
+        by_size (ltb word (2 ^ 32)) refl there has_text
+      where
+        by_size : (is_small : Bool)
+            → ltb word (2 ^ 32) ≡ is_small
+            → is_there (cond is_small (some (word ∷ words)) none) ≡ true
+            → HasText text from (bytes_if (cond is_small (some (word ∷ words)) none))
+            → HasInsts text from
+                (i ∷ rest)
+                (from + length (bytes_if (cond is_small (some (word ∷ words)) none)))
+        by_size false _ never _ = absurd (grind_qf only never)
+        by_size true is_small _ has_text =
+            let (own, others) = split_text (four_bytes word) (bytes_in words) has_text in
+            let again =
+              onward (rw is_later refl)
+                (subst⁻¹ (λ all. HasText text (from + 4) (bytes_if all)) is_later others) in
+            let end : from + 4 + length (bytes_if (words_of rest))
+                ≡ from + suc (suc (suc (suc (length (bytes_in words))))) =
+              omega (ap (λ all. length (bytes_if all)) is_later) in
+            (has_word is_first (grind_qf only is_small) own,
+              subst (HasInsts text (from + 4) rest) end again)
+
+is_carried : {i : Instruction} {at : Placement} {from to : ℕ} (insts : Option (List Inst))
+    → lower i ≡ insts
+    → are_words (words_in insts) ≡ true
+    → HasText at.image.text from (bytes_if (words_in insts))
+    → to ≡ from + length (bytes_if (words_in insts))
+    → from % 4 ≡ 0
+    → Is i at from to
+    → Carries i at from to
+is_carried none _ never _ _ _ _ = absurd (grind_qf only never)
+is_carried {i} {at} {from} {to} (some insts) are there has_text is_end is_multiple code = record {
+  insts = insts;
+  are = are;
+  has_insts =
+      subst⁻¹ (HasInsts at.image.text from insts) is_end (has_insts insts from (are_there (words_of insts) there) has_text);
+  in_user_space = subst⁻¹ (λ end. end < 2 ^ 47) is_end has_text.in_user_space;
+  is_multiple = is_multiple;
+  in_range = code.in_range;
+}
+
+pub carries : {i : Instruction} {at : Placement} {from to : ℕ}
+    → at.image.translation ≡ on_arm64
+    → Is i at from to
+    → Carries i at from to
+carries {i} {at} {from} {to} is_arm64 code =
+    let fits =
+      subst (λ (t : Translation). t.can_be_at false from i ≡ true) is_arm64 code.can_be_here in
+    is_carried (lower i) refl (grind_qf only fits)
+      (subst (λ (t : Translation). HasText at.image.text from (t.bytes_of false i)) is_arm64
+        code.has_text)
+      (subst (λ (t : Translation). to ≡ from + length (t.bytes_of false i)) is_arm64 code.ends)
+      (grind_qf only fits) code
+
+-- ## Its steps
+
+pub runs : {image : Image} {rights : Rights} {Then : State → Type 0} (count : ℕ) {now last : State}
+    → Steps count image rights now last
+    → Then last
+    → Runs arm image rights Then now
+runs {Then} zero same holds = ends (subst⁻¹ Then same holds)
+runs {image} {rights} {Then} (suc more) (middle, (may, is), rest) holds = goes_on may λ after went.
+    let step : Step image rights _ may.after = record {
+      inst = may.inst;
+      fetched = may.fetched;
+      runs = may.runs;
+    } in
+    subst (Runs arm image rights Then) (sym is ∙ step-unique step went) (runs more rest holds)
+
+pub arm_follows : Follows arm
+arm_follows = record {
+  are_words = are_words_of;
+  are_halves = are_halves;
+  has_unknown_flags = has_unknown_flags;
+  executes =
+      λ image at readable writable i from to registers s is_arm64 has_code code shows bytes _ can
+          allows.
+        let rights = plain readable writable in
+        let it =
+          executes i image at rights from to registers s has_code (carries is_arm64 code) shows
+            bytes can allows tt in
+        let (middle, (may, is), rest) = it.steps in
+        (may,
+          λ after went.
+            let step : Step image rights _ may.after = record {
+              inst = may.inst;
+              fetched = may.fetched;
+              runs = may.runs;
+            } in
+            subst (Runs arm image rights _) (sym is ∙ step-unique step went)
+              (runs it.more rest (it.result, it.may_give, it.shows, it.bytes)));
+}
+
+pub carries_atomic : {i : Instruction} {at : Placement} {from to : ℕ}
+    → at.image.translation ≡ on_arm64
+    → IsSynced i at from to
+    → CarriesAtomic i at from to
+carries_atomic {i} {at} {from} {to} is_arm64 code =
+    let fits =
+      subst (λ (t : Translation). t.can_be_at true from i ≡ true) is_arm64 code.can_be_here in
+    are_atomic (lower_atomic i) refl (grind_qf only fits)
+      (subst (λ (t : Translation). HasText at.image.text from (t.bytes_of true i)) is_arm64
+        code.has_text)
+      (subst (λ (t : Translation). to ≡ from + length (t.bytes_of true i)) is_arm64 code.ends)
+      (grind_qf only fits)
+  where
+    are_atomic : (insts : Option (List Inst))
+        → lower_atomic i ≡ insts
+        → are_words (words_in insts) ≡ true
+        → HasText at.image.text from (bytes_if (words_in insts))
+        → to ≡ from + length (bytes_if (words_in insts))
+        → from % 4 ≡ 0
+        → CarriesAtomic i at from to
+    are_atomic none _ never _ _ _ = absurd (grind_qf only never)
+    are_atomic (some insts) are there has_text is_end is_multiple = record {
+      insts = insts;
+      are = are;
+      has_insts =
+          subst⁻¹ (HasInsts at.image.text from insts) is_end (has_insts insts from (are_there (words_of insts) there) has_text);
+      in_user_space = subst⁻¹ (λ end. end < 2 ^ 47) is_end has_text.in_user_space;
+      is_multiple = is_multiple;
+      in_range = code.in_range;
+    }
+
+pub arm_synchronizes : Synchronizes arm
+arm_synchronizes = record {
+  accesses =
+      λ image at access i from to registers s is_arm64 has_code code shows in_image suits readable
+          writable.
+        let it =
+          executes_atomic i image at access from to registers s has_code
+            (carries_atomic is_arm64 code) shows suits in
+        runs it.count (it.steps (plain readable writable) s.bytes) (refl,
+          λ bytes are_bytes can allows.
+            let own = record s { bytes = bytes } in
+            let done = it.accesses bytes are_bytes can allows in
+            let (may, is) = done.takes in
+            (may,
+              λ after went.
+                let step : Step image (atomic access) _ may.after = record {
+                  inst = may.inst;
+                  fetched = may.fetched;
+                  runs = may.runs;
+                } in
+                subst (Finishes arm image i to own) (sym is ∙ step-unique step went) (done.result,
+                  done.may_give, done.bytes,
+                  λ readable writable bytes'.
+                    runs done.more (done.steps (plain readable writable) bytes')
+                      (done.shows, refl))));
+}

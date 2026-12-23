@@ -4,6 +4,7 @@
 -- The image of a loaded executable, and what is true of each item in it.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.assembler.specs.Encoding use on_x86
 from Rattle.assembler.specs.Lemmas.Detours use all_direct, one_is_near
 use Rattle.assembler.specs.Loaded as Assembled
 from Rattle.assembler.specs.Loaded use Linked
@@ -232,6 +233,7 @@ mod _ (mapped : Mapped) where
   linked_of =
       let bounds = mapped.program.has_bounds in
       record {
+        translation = on_x86;
         text = λ address.
             only_if (in_range text_range address && in_an_item is_fixed address)
               (final_ram address);
@@ -636,6 +638,7 @@ mod _ (mapped : Mapped) where
                 is_index);
         }) in
       record {
+        is_here = refl;
         detours = λ _. none;
         is_inside = omega only (is_low, strings_are_placed);
         has_text = subst⁻¹ HasText (all_direct base code.relocations) has_text;

@@ -5,6 +5,7 @@
 //! `rdx`, `rsi`, `rdi` and vector registers.
 
 ghost { from Rattle.assembler.specs.Assembler use Appends, Meets };
+ghost { from Rattle.assembler.specs.Here use MAX_BYTES };
 ghost { from Rattle.assembler.specs.Labels use IsMade, SettlesWithin };
 ghost { from Rattle.assembler.specs.Machine use byte_count };
 ghost { from Rattle.x64_backend.specs.Routines use piece_of, way_of };
@@ -114,7 +115,7 @@ pub fn compare_routine() -> Code
 /// Goes past four blocks a turn, until they differ. It leaves one.
 fn pass_many(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.PassMany }
-    ensures settles { SettlesWithin asm.old asm.new 420 }
+    ensures settles { SettlesWithin asm.old asm.new (28 * MAX_BYTES) }
 {
     let few = asm.new_label();
     let to_few = few.label();
@@ -137,7 +138,7 @@ fn pass_many(asm: &mut Assembler)
 fn pass_four(asm: &mut Assembler, to: Label)
     requires { IsMade asm.old to }
     ensures appends { Appends asm.old asm.new (spec.PassFour to) }
-    ensures settles { SettlesWithin asm.old asm.new 345 }
+    ensures settles { SettlesWithin asm.old asm.new (23 * MAX_BYTES) }
 {
     unless_same(asm, 0, to);
     unless_same(asm, 32, to);
@@ -150,7 +151,7 @@ fn pass_four(asm: &mut Assembler, to: Label)
 fn unless_same(asm: &mut Assembler, ahead: u8, to: Label)
     requires { IsMade asm.old to }
     ensures appends { Appends asm.old asm.new (spec.UnlessSame ahead to) }
-    ensures settles { SettlesWithin asm.old asm.new 75 }
+    ensures settles { SettlesWithin asm.old asm.new (5 * MAX_BYTES) }
 {
     asm.emit(LoadWide(at(Rdi, ahead as i32)));
     asm.emit(EqualWide(at(Rsi, ahead as i32)));
@@ -163,7 +164,7 @@ fn unless_same(asm: &mut Assembler, ahead: u8, to: Label)
 fn if_block_fits(asm: &mut Assembler, to: Label)
     requires { IsMade asm.old to }
     ensures appends { Appends asm.old asm.new (spec.IfBlockFits to) }
-    ensures settles { SettlesWithin asm.old asm.new 30 }
+    ensures settles { SettlesWithin asm.old asm.new (2 * MAX_BYTES) }
 {
     asm.emit(Alu(AluOp::Cmp, Rdx, Imm(32)));
     asm.jump(RelativeOp::JumpIf(Condition::AboveOrEqual), to);
@@ -173,7 +174,7 @@ fn if_block_fits(asm: &mut Assembler, to: Label)
 fn pass_block(asm: &mut Assembler, to: Label)
     requires { IsMade asm.old to }
     ensures appends { Appends asm.old asm.new (spec.PassBlock to) }
-    ensures settles { SettlesWithin asm.old asm.new 225 }
+    ensures settles { SettlesWithin asm.old asm.new (15 * MAX_BYTES) }
 {
     unless_equal(asm, 0, to);
     unless_equal(asm, 8, to);
@@ -186,7 +187,7 @@ fn pass_block(asm: &mut Assembler, to: Label)
 fn unless_equal(asm: &mut Assembler, ahead: u8, to: Label)
     requires { IsMade asm.old to }
     ensures appends { Appends asm.old asm.new (spec.UnlessEqual ahead to) }
-    ensures settles { SettlesWithin asm.old asm.new 45 }
+    ensures settles { SettlesWithin asm.old asm.new (3 * MAX_BYTES) }
 {
     asm.emit(Load(Rax, Width::Bits64, at(Rdi, ahead as i32)));
     asm.emit(Alu(AluOp::Cmp, Rax, Mem(at(Rsi, ahead as i32))));
@@ -197,7 +198,7 @@ fn unless_equal(asm: &mut Assembler, ahead: u8, to: Label)
 fn while_equal(asm: &mut Assembler, differ: Label)
     requires { IsMade asm.old differ }
     ensures appends { Appends asm.old asm.new (spec.WhileEqual differ) }
-    ensures settles { SettlesWithin asm.old asm.new 285 }
+    ensures settles { SettlesWithin asm.old asm.new (19 * MAX_BYTES) }
 {
     let start = asm.new_label();
     let to_start = start.label();
@@ -217,7 +218,7 @@ fn while_equal(asm: &mut Assembler, differ: Label)
 fn last_word(asm: &mut Assembler, differ: Label)
     requires { IsMade asm.old differ }
     ensures appends { Appends asm.old asm.new (spec.LastWord differ) }
-    ensures settles { SettlesWithin asm.old asm.new 90 }
+    ensures settles { SettlesWithin asm.old asm.new (6 * MAX_BYTES) }
 {
     asm.emit(Alu(AluOp::Add, Rdi, Reg(Rdx)));
     asm.emit(Alu(AluOp::Add, Rsi, Reg(Rdx)));
@@ -231,7 +232,7 @@ fn once_equal(asm: &mut Assembler, width: Width, bytes: u8, differ: Label)
     requires fits { bytes ≡ byte_count width }
     requires made { IsMade asm.old differ }
     ensures appends { Appends asm.old asm.new (spec.OnceEqual width differ) }
-    ensures settles { SettlesWithin asm.old asm.new 135 }
+    ensures settles { SettlesWithin asm.old asm.new (9 * MAX_BYTES) }
 {
     let short = asm.new_label();
     let to_short = short.label();
@@ -245,7 +246,7 @@ fn pass_equal(asm: &mut Assembler, width: Width, bytes: u8, short: Label, differ
     requires fits { bytes ≡ byte_count width }
     requires made { IsMade asm.old short × IsMade asm.old differ }
     ensures appends { Appends asm.old asm.new (spec.PassEqual width short differ) }
-    ensures settles { SettlesWithin asm.old asm.new 135 }
+    ensures settles { SettlesWithin asm.old asm.new (9 * MAX_BYTES) }
 {
     asm.emit(Alu(AluOp::Cmp, Rdx, Imm(bytes as i32)));
     asm.jump(RelativeOp::JumpIf(Condition::Below), short);
@@ -259,7 +260,7 @@ fn pass_equal(asm: &mut Assembler, width: Width, bytes: u8, short: Label, differ
 /// Keeps the lowest bytes in which `rax` and `rcx` differ. Their difference has its lowest bit there.
 fn differing_bytes(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.DifferingBytes }
-    ensures settles { SettlesWithin asm.old asm.new 150 }
+    ensures settles { SettlesWithin asm.old asm.new (10 * MAX_BYTES) }
 {
     asm.emit(Mov(Rdx, Reg(Rcx)));
     asm.emit(Alu(AluOp::Sub, Rcx, Reg(Rax)));
@@ -275,7 +276,7 @@ fn differing_bytes(asm: &mut Assembler)
 
 fn order_words(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.OrderWords }
-    ensures settles { SettlesWithin asm.old asm.new 75 }
+    ensures settles { SettlesWithin asm.old asm.new (5 * MAX_BYTES) }
 {
     asm.emit(Alu(AluOp::Cmp, Rax, Reg(Rcx)));
     asm.emit(Set(Condition::NotEqual, Rax));
@@ -287,7 +288,7 @@ fn order_words(asm: &mut Assembler)
 /// Copies and returns, if there are at most 16 bytes.
 fn few_bytes(asm: &mut Assembler)
     ensures appends { Appends asm.old asm.new spec.FewBytes }
-    ensures settles { SettlesWithin asm.old asm.new 660 }
+    ensures settles { SettlesWithin asm.old asm.new (39 * MAX_BYTES) }
 {
     let many = asm.new_label();
     let to_many = many.label();
@@ -306,7 +307,7 @@ fn few_bytes(asm: &mut Assembler)
 fn both_ends(asm: &mut Assembler, width: Width, bytes: u8)
     requires { bytes ≡ byte_count width }
     ensures appends { Appends asm.old asm.new (spec.BothEnds width) }
-    ensures settles { SettlesWithin asm.old asm.new 150 }
+    ensures settles { SettlesWithin asm.old asm.new (9 * MAX_BYTES) }
 {
     let fewer = asm.new_label();
     let to_fewer = fewer.label();
@@ -326,7 +327,7 @@ fn both_ends(asm: &mut Assembler, width: Width, bytes: u8)
 
 fn all_bytes(asm: &mut Assembler, way: Way)
     ensures appends { Appends asm.old asm.new (spec.AllBytes (way_of way)) }
-    ensures settles { SettlesWithin asm.old asm.new 2011 }
+    ensures settles { SettlesWithin asm.old asm.new (103 * MAX_BYTES) }
 {
     wide_pieces(asm, way);
     while_fits(asm, way, Piece::Narrow(Width::Bits64), 8, 1);
@@ -338,7 +339,7 @@ fn all_bytes(asm: &mut Assembler, way: Way)
 /// Leaves fewer than 32 bytes.
 fn wide_pieces(asm: &mut Assembler, way: Way)
     ensures appends { Appends asm.old asm.new (spec.WidePieces (way_of way)) }
-    ensures settles { SettlesWithin asm.old asm.new 1075 }
+    ensures settles { SettlesWithin asm.old asm.new (60 * MAX_BYTES) }
 {
     let few = asm.new_label();
     let to_few = few.label();
@@ -357,7 +358,7 @@ fn wide_pieces(asm: &mut Assembler, way: Way)
 /// downward, some processors lose more than that if it costs the loads their alignment.
 fn align(asm: &mut Assembler, way: Way)
     ensures appends { Appends asm.old asm.new (spec.Align (way_of way)) }
-    ensures settles { SettlesWithin asm.old asm.new 475 }
+    ensures settles { SettlesWithin asm.old asm.new (27 * MAX_BYTES) }
 {
     let Way::Down = way else {
         return align_long(asm, way);
@@ -374,7 +375,7 @@ fn align(asm: &mut Assembler, way: Way)
 
 fn align_long(asm: &mut Assembler, way: Way)
     ensures appends { Appends asm.old asm.new (spec.AlignLong (way_of way)) }
-    ensures settles { SettlesWithin asm.old asm.new 430 }
+    ensures settles { SettlesWithin asm.old asm.new (24 * MAX_BYTES) }
 {
     let short = asm.new_label();
     let to_short = short.label();
@@ -389,7 +390,7 @@ fn align_long(asm: &mut Assembler, way: Way)
 fn until_aligned(asm: &mut Assembler, way: Way, width: Width, bytes: u8, mask: u8)
     requires { bytes ≡ byte_count width }
     ensures appends { Appends asm.old asm.new (spec.UntilAligned (way_of way) width mask) }
-    ensures settles { SettlesWithin asm.old asm.new 200 }
+    ensures settles { SettlesWithin asm.old asm.new (11 * MAX_BYTES) }
 {
     let start = asm.new_label();
     let to_start = start.label();
@@ -410,7 +411,7 @@ fn until_aligned(asm: &mut Assembler, way: Way, width: Width, bytes: u8, mask: u
 
 fn spread(asm: &mut Assembler, way: Way)
     ensures appends { Appends asm.old asm.new (spec.Spread (way_of way)) }
-    ensures settles { SettlesWithin asm.old asm.new 30 }
+    ensures settles { SettlesWithin asm.old asm.new (2 * MAX_BYTES) }
 {
     if let Way::Fill = way {
         asm.emit(ToXmm(Xmm::Xmm0, Rax));
@@ -423,7 +424,7 @@ fn while_fits(asm: &mut Assembler, way: Way, piece: Piece, bytes: u8, count: u8)
     requires fits { bytes ≡ spec.piece_bytes (piece_of piece) }
     requires count { (count ≡ 1) ⊎ (count ≡ 4) }
     ensures appends { Appends asm.old asm.new (spec.WhileFits (way_of way) (piece_of piece) count) }
-    ensures settles { SettlesWithin asm.old asm.new 240 }
+    ensures settles { SettlesWithin asm.old asm.new (14 * MAX_BYTES) }
 {
     let start = asm.new_label();
     let to_start = start.label();
@@ -444,7 +445,7 @@ fn steps(asm: &mut Assembler, way: Way, piece: Piece, bytes: u8, count: u8)
     requires fits { bytes ≡ spec.piece_bytes (piece_of piece) }
     requires count { (count ≡ 1) ⊎ (count ≡ 4) }
     ensures appends { Appends asm.old asm.new (spec.Steps (way_of way) (piece_of piece) count 0) }
-    ensures settles { SettlesWithin asm.old asm.new 120 }
+    ensures settles { SettlesWithin asm.old asm.new (8 * MAX_BYTES) }
 {
     step(asm, way, piece, bytes, 0);
     if count == 4 {
@@ -458,7 +459,7 @@ fn steps(asm: &mut Assembler, way: Way, piece: Piece, bytes: u8, count: u8)
 fn step(asm: &mut Assembler, way: Way, piece: Piece, bytes: u8, done: u8)
     requires { bytes ≡ spec.piece_bytes (piece_of piece) }
     ensures appends { Appends asm.old asm.new (spec.Step (way_of way) (piece_of piece) done) }
-    ensures settles { SettlesWithin asm.old asm.new 30 }
+    ensures settles { SettlesWithin asm.old asm.new (2 * MAX_BYTES) }
 {
     let (ahead, back) = (done as i32, -(done as i32 + bytes as i32));
     match way {
@@ -494,7 +495,7 @@ fn write(piece: Piece, to: Address) -> Instruction
 
 fn advance(asm: &mut Assembler, way: Way, bytes: u8)
     ensures appends { Appends asm.old asm.new (spec.Advance (way_of way) bytes) }
-    ensures settles { SettlesWithin asm.old asm.new 45 }
+    ensures settles { SettlesWithin asm.old asm.new (3 * MAX_BYTES) }
 {
     let (ahead, back) = (bytes as i32, -(bytes as i32));
     match way {

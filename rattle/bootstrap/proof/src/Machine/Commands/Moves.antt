@@ -53,7 +53,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) (w : World
       (reads_first : (target ≤ source) ⊎ (source + size ≤ target)) where
     run_rest : (fuel done left at : ℕ) (s : Core)
         → (done + left ≡ size) × (left ≤ fuel)
-        → At linked.text (moves to from fuel done left) at
+        → At linked (moves to from fuel done left) at
         → Copied done s
         → ((t : Core) → Copied size t → From goal w (past (moves to from fuel done left) at) t)
         → From goal w at s
@@ -87,7 +87,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) (w : World
               λ t copied. same_address (rw (past-join, past-join) refl) (rest t copied)))
 
     pub run_moves : (at : ℕ)
-        → At linked.text (moves to from size 0 size) at
+        → At linked (moves to from size 0 size) at
         → ((t : Core) → Copied size t → From goal w (past (moves to from size 0 size) at) t)
         → From goal w at first
     run_moves at code =

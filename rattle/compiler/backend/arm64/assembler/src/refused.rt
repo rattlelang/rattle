@@ -1,0 +1,55 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What an instruction without words leaves in the code: `udf` with a number that says what was missing.
+//! The number is for people. What keeps such code from running is the reference that goes with it.
+
+use crate::instruction::{Condition, Instruction, RelativeOp};
+
+/// `Assembler::emit_atomic` of what is no load, store or update that ARM64 makes in one step.
+pub const ATOMIC: u32 = 0xF1A0;
+pub const OPERAND: u32 = 0xF1A1;
+pub const PARITY: u32 = 0xF1A2;
+pub const FLOAT: u32 = 0xF1A3;
+pub const WIDE: u32 = 0xF1A4;
+/// A jump or an address that is too far.
+pub const TOO_FAR: u32 = 0xF1A5;
+
+/// Why this instruction has no words, if it has none.
+pub fn reason(instruction: Instruction) -> u32 {
+    match instruction {
+        Instruction::Relative(op, _) => reason_for(op),
+        Instruction::Set(condition, _) => for_condition(condition),
+        Instruction::Cmov(condition, _, _) => for_condition(condition),
+        Instruction::ToXmm(_, _)
+        | Instruction::FromXmm(_, _, _)
+        | Instruction::Float(_, _, _, _)
+        | Instruction::MulAdd(_, _, _, _)
+        | Instruction::Ucomis(_, _, _)
+        | Instruction::IntToFloat(_, _, _)
+        | Instruction::FloatToInt(_, _, _)
+        | Instruction::FloatToFloat(_, _, _) => FLOAT,
+        Instruction::LoadWide(_)
+        | Instruction::StoreWide(_)
+        | Instruction::EqualWide(_)
+        | Instruction::SignsWide(_)
+        | Instruction::SpreadWide(_)
+        | Instruction::ClearHighHalves => WIDE,
+        _ => OPERAND,
+    }
+}
+
+/// The same for one that refers to a symbol or a label.
+pub fn reason_for(op: RelativeOp) -> u32 {
+    match op {
+        RelativeOp::JumpIf(condition) => for_condition(condition),
+        _ => TOO_FAR,
+    }
+}
+
+fn for_condition(condition: Condition) -> u32 {
+    match condition {
+        Condition::Parity | Condition::NoParity => PARITY,
+        _ => TOO_FAR,
+    }
+}

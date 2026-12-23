@@ -1,0 +1,300 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What every instruction's proof uses: a step from the word at the program counter, and a state that
+-- still matches the small machine's after a register is written.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64.crate.proofs.Roundtrip use decode-encode
+from Rattle.arm64.types use Inst
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Encoding use number, xmm_number
+from Rattle.assembler.specs.Follows use HasCode, Shows
+from Rattle.assembler.specs.Instructions use Instruction, Register, Xmm
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Lowering use lower
+from Rattle.assembler.specs.Machine use
+    Core, Flags as Small-Flags, MayGive, destination, execute, set_flags, set_register
+from RattleArm64.Execute use access_of, is_aligned, run
+from RattleArm64.Follows use Carries, HasFlags, HasInsts, HasWord, Outcome, Steps, Takes, arm
+from RattleArm64.Processor use Fetches, Permits
+from RattleArm64.State use Flags, Registers, State, read_vector, updated
+from RattleFunction.Processor use Image, Rights
+from native.Bool use eqb
+from std.Bool use Bool, false, true
+from std.List use List
+from std.Option use some, some-injective
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub number-lt : (r : Register) → number r < 16
+number-lt r = grind
+
+-- ## A state that matches
+
+-- What `Shows` says of a processor, one register at a time, and the same memory.
+pub record Matches (it : State) (pc : ℕ) (s : Core) : Type 0 where
+  pub is_at : it.registers.pc ≡ pc
+  pub register : (r : Register) → it.registers.x (number r) % 2 ^ 64 ≡ s.register r
+  pub xmm : (x : Xmm) → it.registers.v (xmm_number x) % 2 ^ 64 ≡ s.xmm x
+  pub wide : read_vector 16 it.registers + 2 ^ 128 * read_vector 17 it.registers ≡ s.wide
+  pub flags : HasFlags it.registers s.flags
+  pub bytes : it.bytes ≡ s.bytes
+
+pub shows : {it : State} {pc : ℕ} {s : Core} → Matches it pc s → Shows arm it.registers pc s
+shows m = record {
+  is_at = m.is_at;
+  register = fun_ext m.register;
+  xmm = fun_ext m.xmm;
+  wide = m.wide;
+  flags = m.flags;
+}
+
+abbrev pub matches : {registers : Registers} {pc : ℕ} {s : Core}
+    → Shows arm registers pc s
+    → Matches (record { registers = registers; bytes = s.bytes }) pc s
+matches shown = record {
+  is_at = shown.is_at;
+  register = λ r. ap (λ f. f r) shown.register;
+  xmm = λ x. ap (λ f. f x) shown.xmm;
+  wide = shown.wide;
+  flags = shown.flags;
+  bytes = refl;
+}
+
+-- A write to one of ours, which goes on at `next`.
+pub writes : (it : State) {pc : ℕ} {s : Core} (r : Register) (word result next : ℕ)
+    → Matches it pc s
+    → word % 2 ^ 64 ≡ result
+    → Matches
+        (record {
+          registers = record it.registers {
+            x = updated it.registers.x (number r) (word % 2 ^ 64);
+            pc = next;
+          };
+          bytes = it.bytes;
+        })
+        next
+        (set_register r result s)
+writes it {s = s} r word result next m same = record {
+  is_at = refl;
+  register = λ other. by_test other (eqb (number other) (number r)) refl;
+  xmm = m.xmm;
+  wide = m.wide;
+  flags = m.flags;
+  bytes = m.bytes;
+}
+  where
+    by_test : (other : Register) (test : Bool)
+        → eqb (number other) (number r) ≡ test
+        → updated it.registers.x (number r) (word % 2 ^ 64) (number other) % 2 ^ 64
+          ≡ (set_register r result s).register other
+    by_test other true is = rw is omega
+    by_test other false is = rw is (m.register other)
+
+-- A write to x16 or x17, or to nothing.
+pub writes_scratch : (it : State) {pc : ℕ} {s : Core} (n word next : ℕ)
+    → Matches it pc s
+    → 16 ≤ n
+    → Matches
+        (record {
+          registers = record it.registers { x = updated it.registers.x n word; pc = next };
+          bytes = it.bytes;
+        })
+        next s
+writes_scratch it {s = s} n word next m high = record {
+  is_at = refl;
+  register = λ r. rw (is_other r) (m.register r);
+  xmm = m.xmm;
+  wide = m.wide;
+  flags = m.flags;
+  bytes = m.bytes;
+}
+  where
+    is_other : (r : Register) → eqb (number r) n ≡ false
+    is_other r = grind_qf only (number-lt r, high)
+
+-- A write to v18.
+pub writes_counter : (it : State) {pc : ℕ} {s : Core} (word next : ℕ)
+    → Matches it pc s
+    → Matches
+        (record {
+          registers = record it.registers { v = updated it.registers.v 18 word; pc = next };
+          bytes = it.bytes;
+        })
+        next s
+writes_counter it {s = s} word next m = record {
+  is_at = refl;
+  register = m.register;
+  xmm = λ r. rw (is_other r) (m.xmm r);
+  wide = m.wide;
+  flags = m.flags;
+  bytes = m.bytes;
+}
+  where
+    is_other : (r : Xmm) → eqb (xmm_number r) 18 ≡ false
+    is_other r = grind
+
+pub goes_on : (it : State) {pc : ℕ} {s : Core} (next : ℕ)
+    → Matches it pc s
+    → Matches (record it { registers = record it.registers { pc = next } }) next s
+goes_on it next m = record {
+  is_at = refl;
+  register = m.register;
+  xmm = m.xmm;
+  wide = m.wide;
+  flags = m.flags;
+  bytes = m.bytes;
+}
+
+pub sets_flags : (it : State) {pc : ℕ} {s : Core} (flags : Flags) (small : Small-Flags)
+    → Matches it pc s
+    → HasFlags (record it.registers { flags = flags }) small
+    → Matches
+        (record it { registers = record it.registers { flags = flags } })
+        pc
+        (set_flags small s)
+sets_flags it flags small m has = record {
+  is_at = m.is_at;
+  register = m.register;
+  xmm = m.xmm;
+  wide = m.wide;
+  flags = has;
+  bytes = m.bytes;
+}
+
+pub changes_bytes : (it : State) {pc : ℕ} {s : Core} (new small : ℕ → ℕ)
+    → Matches it pc s
+    → new ≡ small
+    → Matches (record it { bytes = new }) pc (record s { bytes = small })
+changes_bytes it new small m same = record {
+  is_at = m.is_at;
+  register = m.register;
+  xmm = m.xmm;
+  wide = m.wide;
+  flags = m.flags;
+  bytes = same;
+}
+
+pub arrives :
+    {it : State} {pc next : ℕ} {s : Core} → Matches it pc s → pc ≡ next → Matches it next s
+arrives m is = record {
+  is_at = m.is_at ∙ is;
+  register = m.register;
+  xmm = m.xmm;
+  wide = m.wide;
+  flags = m.flags;
+  bytes = m.bytes;
+}
+
+-- ## The words of `lower`
+
+pub carried : {i : Instruction} {at : Placement} {from to : ℕ} (insts : List Inst)
+    → lower i ≡ some insts
+    → Carries i at from to
+    → HasInsts at.image.text from insts to
+carried {at = at} {from} {to} insts is code =
+    subst (λ l. HasInsts at.image.text from l to) (some-injective _ _ (sym code.are ∙ is))
+      code.has_insts
+
+-- ## Steps
+
+-- A path from `before` to where the code at `pc` starts, with the small machine still at `s`.
+pub record Way (image : Image) (rights : Rights) (before : State) (pc : ℕ) (s : Core) : Type 0 where
+  pub it : State
+  pub count : ℕ
+  pub steps : Steps count image rights before it
+  pub matches : Matches it pc s
+  pub is_multiple : pc % 4 ≡ 0
+
+pub further : {image : Image} {rights : Rights} (count : ℕ) {a b c : State}
+    → Steps count image rights a b
+    → Takes image rights b c
+    → Steps (suc count) image rights a c
+further {image} {rights} zero {c = c} same step =
+    subst (λ it. Steps 1 image rights it c) (sym same) (_, step, refl)
+further (suc count) (middle, step, rest) last = (middle, step, further count rest last)
+
+mod _ {image : Image} {rights : Rights} (linked : Linked) (has_code : HasCode image linked) where
+  pub takes : (i : Inst) {before after : State} {pc : ℕ}
+      → HasWord linked.text pc i
+      → before.registers.pc ≡ pc
+      → pc % 4 ≡ 0
+      → Permits rights (access_of i before.registers)
+      → is_aligned i before.registers ≡ true
+      → run i before ≡ some after
+      → Takes image rights before after
+  takes i {before} {after} {pc} has is_at multiple permitted aligned runs =
+      (record {
+        inst = i;
+        fetched =
+            subst (λ (pc : ℕ). Fetches image pc i) (sym is_at)
+              (record {
+                word = has.word;
+                is_there = λ k less. (has_code _ _ (has.byte k less)).0;
+                is_code = λ k less. (has_code _ _ (has.byte k less)).1;
+                is_multiple = multiple;
+                is_word = has.is_word;
+                means = decode-encode has.word i has.is;
+              });
+        permitted = permitted;
+        aligned = aligned;
+        after = after;
+        runs = runs;
+      },
+        refl)
+
+  -- One word more on the way.
+  abbrev pub onto :
+      (i : Inst) {before after : State} {pc next : ℕ} {s t : Core}
+      (way : Way image rights before pc s)
+      → HasWord linked.text pc i
+      → Permits rights (access_of i way.it.registers)
+      → is_aligned i way.it.registers ≡ true
+      → run i way.it ≡ some after
+      → Matches after next t
+      → next % 4 ≡ 0
+      → Way image rights before next t
+  onto i {after = after} way has permitted aligned runs m multiple = record {
+    it = after;
+    count = suc way.count;
+    steps =
+        further way.count way.steps
+          (takes i has way.matches.is_at way.is_multiple permitted aligned runs);
+    matches = m;
+    is_multiple = multiple;
+  }
+
+  -- The last word.
+  pub ends :
+      (i : Inst) {small : Instruction} {to : ℕ} {before after : State} {pc : ℕ} {s t : Core}
+      (result : ℕ) (way : Way image rights before pc t)
+      → HasWord linked.text pc i
+      → Permits rights (access_of i way.it.registers)
+      → is_aligned i way.it.registers ≡ true
+      → run i way.it ≡ some after
+      → MayGive small s result
+      → Matches after (destination small to s) (execute small to result s)
+      → Outcome image rights small to before s
+  ends i {after = after} result way has permitted aligned runs gives m = record {
+    result = result;
+    may_give = gives;
+    more = way.count;
+    after = after;
+    steps =
+        further way.count way.steps
+          (takes i has way.matches.is_at way.is_multiple permitted aligned runs);
+    shows = shows m;
+    bytes = m.bytes;
+  }
+
+abbrev pub starts : (image : Image) (rights : Rights) {registers : Registers} {pc : ℕ} {s : Core}
+    → Shows arm registers pc s
+    → pc % 4 ≡ 0
+    → Way image rights (record { registers = registers; bytes = s.bytes }) pc s
+starts image rights shown multiple = record {
+  it = _;
+  count = 0;
+  steps = refl;
+  matches = matches shown;
+  is_multiple = multiple;
+}

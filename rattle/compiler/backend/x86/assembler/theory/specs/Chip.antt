@@ -4,7 +4,7 @@
 -- x86-64 as a `Chip`.
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌^◌
-from Rattle.assembler.specs.Encoding use number, xmm_number
+from Rattle.assembler.specs.Encoding use number, on_x86, xmm_number
 from Rattle.assembler.specs.Follows use Chip
 from Rattle.assembler.specs.Machine use Core, Flags, is_known, test, unknown_flags
 from Rattle.assembler.types use instruction-Condition as Condition
@@ -44,6 +44,7 @@ bare registers = seen (core_of (with_bytes registers λ _. 0)) unknown_flags
 
 abbrev pub x86_chip : Host → Chip
 x86_chip host = record {
+  translation = on_x86;
   Registers = Registers;
   program_counter = λ registers. toNat registers.rip;
   MayRun = MayRun host;

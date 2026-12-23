@@ -1,0 +1,60 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- An instruction that has no words here is written as a word that traps, with a reference that nothing
+-- can fill in. No program with that reference can be loaded, so whatever is said of the code holds, and
+-- it is the linker that has to say no.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use Appends, Draft, Fragment, IsPlaced, IsValid, Placement
+from Rattle.assembler.specs.Here use IsHere
+from Rattle.assembler.specs.Lemmas.Appends use resolved, valid_with_bytes, with_bytes
+from Rattle.assembler.specs.Lemmas.Here use here_apart
+from Rattle.object.specs.Lemmas.Relocate use inside_with
+from Rattle.object.types use Near, relocation-Relocation as Relocation, symbol-Symbol as Symbol
+from native.List use length, length-append
+from native.Nat use add-zero
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, subst⁻¹
+
+abbrev pub refusal : (offset : ℕ) → Symbol → Relocation Symbol
+refusal offset symbol = record { offset = offset; field = Near; target = symbol }
+
+abbrev pub with_refusal : Draft → (word : List ℕ) → Symbol → Draft
+with_refusal draft word symbol = record (with_bytes draft word) {
+  code.relocations = draft.code.relocations ++ [ refusal (length draft.code.bytes) symbol ];
+}
+
+mod _ {draft : Draft} (word : List ℕ) (symbol : Symbol) where
+  pub valid_with_refusal : 4 ≤ length word → IsValid draft → IsValid (with_refusal draft word symbol)
+  valid_with_refusal has_room valid =
+      let longer = valid_with_bytes word valid in
+      record {
+        relocations =
+            inside_with draft.code.relocations (refusal (length draft.code.bytes) symbol) _
+              longer.relocations
+              (omega only (length-append draft.code.bytes word, has_room));
+        jumps = longer.jumps;
+        labels = longer.labels;
+      }
+
+  never_placed : (at : Placement) → IsPlaced at (with_refusal draft word symbol) → ⊥
+  never_placed at placed =
+      let new = with_refusal draft word symbol in
+      let apart =
+        here_apart {translation = at.image.translation} {address = at.image.address} {base = at.base}
+          (length (resolved at new)) 0 draft.code.relocations
+          [ refusal (length draft.code.bytes) symbol ]
+          (subst⁻¹
+            (λ n.
+              IsHere at.image.translation at.image.address at.base n new.code.relocations)
+            (add-zero _) placed.is_loaded.is_here)
+          refl in
+      apart.1.reaches 0 (refusal (length draft.code.bytes) symbol) omega
+
+  pub appends_refused : {fragment : Fragment}
+      → Appends draft (with_refusal draft word symbol) fragment
+  appends_refused = record {
+    keeps = λ at placed. absurd (never_placed at placed);
+    adds = λ at placed. absurd (never_placed at placed);
+  }

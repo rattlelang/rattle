@@ -7,7 +7,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Is
 from Rattle.assembler.specs.Encoding use
     based, encode, head, indirect, memory, opcode_bytes, rex_prefix
-from Rattle.assembler.specs.Follows use Shows as ShowsCore
+from Rattle.assembler.specs.Follows use FollowsEach, Shows as ShowsCore
 from Rattle.assembler.specs.Machine use Core, effective, execute, load
 from Rattle.mir.specs.Items use function_of
 from Rattle.o3_interface.specs.Boundary use AtReturn, IsAtEntry
@@ -58,7 +58,7 @@ loaded m address _ is =
     by_test (allowed can_read (perm_of m) 8 address) (λ may. (may, cc only (rw may at is)))
       λ may_not. absurd (cc only (rw may_not at is))
 
-mod _ (own : Scene) (last end : ℕ) where
+mod _ (own : Scene) (each : FollowsEach own.host.chip) (last end : ℕ) where
   abbrev scene : Scene
   scene = record own { names = names; area = 0 }
 
@@ -107,7 +107,7 @@ mod _ (own : Scene) (last end : ℕ) where
                 let is_low = mapped from (grind_qf only (can from omega omega)) in
                 let address : effective (below Rdi 8) (core scene start) ≡ from =
                   omega only (rdi, is_low) in
-                (run scene readable writable Goal (Mov Rax (Mem (below Rdi 8))) loads
+                (run scene each readable writable Goal (Mov Rax (Mem (below Rdi 8))) loads
                     (λ _. (tt,
                       record {
                         each = λ it high low.
@@ -130,7 +130,7 @@ mod _ (own : Scene) (last end : ℕ) where
           let Goal = λ (_ : ℕ). AtReturn frame [ word ] bytes in
           subst⁻¹ (λ it. Runs scene readable writable Goal 0 (cpu_with scene cpu.registers it))
             has_bytes
-            ((run scene readable writable Goal {s = after} Ret returns
+            ((run scene each readable writable Goal {s = after} Ret returns
                 (λ sane. (entry.is_called.can_return,
                   may_read_return frame readable writable _ entry refl grants sane.0))
                 λ _ _. record {
@@ -179,11 +179,11 @@ pub measure_is_emitted : (floats : Floats) → IsEmitted names floats (λ _. 0) 
 unfolding encode indirect memory based head rex_prefix opcode_bytes
 measure_is_emitted floats linked x86 entry is_loaded start =
     let (loads, rest) =
-      first_instruction linked entry (Mov Rax (Mem (below Rdi 8))) [ 0xc3 ] grind_qf
+      first_instruction x86.is_for entry (Mov Rax (Mem (below Rdi 8))) [ 0xc3 ] grind_qf
         is_loaded.has_text in
     (_,
-      is_emitted (scene_of (host_of x86) names floats entry 0 measuring) _ _ loads
-        (first_instruction linked _ Ret [] tt rest).0 start)
+      is_emitted (scene_of (host_of x86) names floats entry 0 measuring) x86.follows _ _ loads
+        (first_instruction x86.is_for _ Ret [] tt rest).0 start)
 
 is_monotone : IsMonotone measuring
 unfolding Run.load

@@ -7,6 +7,7 @@ from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌
 from Rattle.assembler.specs.Assembler use Placement
 from Rattle.assembler.specs.Encoding use InRange, encode
 from Rattle.assembler.specs.Follows use Allows, Shows
+from Rattle.assembler.specs.Lemmas.Lengths use on_x86_is
 from Rattle.assembler.specs.Loaded use HasText
 from Rattle.assembler.specs.Machine use CanExecute, Core, access_of, destination, execute
 from Rattle.assembler_theory.specs.Lemmas.Chip use x86_chip
@@ -96,8 +97,8 @@ mod _ {names : Names} {f : Fun} {code : Code} (it : World names f code) where
         let sane = it.is_sane cpu live in
         let (result, _, now_shows, has_bytes) =
           (it.x86.follows.executes it.x86.setting.image placed (few_rights it.x86.setting) i at _
-              cpu.registers s it.x86.is_linked.has_code
-              (record { has_text = text; ends = refl; in_range = in_range }) shows
+              cpu.registers s it.x86.is_for it.x86.is_linked.has_code
+              {is_atomic = false} (on_x86_is it.x86.is_for in_range text refl) shows
               (λ address. subst⁻¹ (λ (b : Bytes). b address < 256) same (sane.has_bytes address))
               (λ address n found.
                 subst (λ x. x < 256) (sane.has_image address n found) (sane.has_bytes address))

@@ -1,0 +1,516 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What each instruction does, on one thread. This file is trusted.
+--
+-- C6.2 of the manual lists these instructions by name, and C7.2 those on vector registers. `run` gives
+-- `none` for an instruction that isn't modelled, so nothing can be proved of code that has one:
+-- traps, system calls, the thread's pointer, exclusive accesses and arithmetic on floats.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.arm64.specs.Data use bits_of
+from Rattle.arm64.specs.Masks use masked
+from Rattle.arm64.specs.Memory use wrapped
+from Rattle.arm64.types use
+    Access, AddOp, AtomicOp, Extend, FieldOp, Inst, JumpOp, LogicOp, LongOp, MaskOp, MoveOp, MulOp,
+    Near, OneOp, PairOp, Reg, SelectOp, Size, TwoOp, VectorAccess, Width
+from RattleArm64.Arithmetic use
+    each_part, extended, field_of, holds, inserted_field, inverted, leading_signs, leading_zeros,
+    logic_flags, negated, ones, reversed, shifted, sign_extended, signed_field, signed_quotient,
+    sum, sum_flags, sum_of_bytes, unsigned_field
+from RattleArm64.State use
+    Flags, Registers, State, load, read, read_vector, store, write, write_vector
+use RattleFunction.Processor
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use range
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, not, true
+from std.Option use Option, none, some
+
+-- An address some bytes away.
+abbrev pub moved : (address : ℕ) → ℤ → ℕ
+moved address offset = (address + wrapped offset (2 ^ 64)) % 2 ^ 64
+
+-- ## Loads and stores: C3.2 and C6.2, LDR, LDRB, LDRSB and the like
+
+abbrev pub count_of : Access → ℕ
+count_of Access.Store8 = 1
+count_of Access.Load8 = 1
+count_of Access.Signed8To64 = 1
+count_of Access.Signed8To32 = 1
+count_of Access.Store16 = 2
+count_of Access.Load16 = 2
+count_of Access.Signed16To64 = 2
+count_of Access.Signed16To32 = 2
+count_of Access.Store32 = 4
+count_of Access.Load32 = 4
+count_of Access.Signed32To64 = 4
+count_of Access.Store64 = 8
+count_of Access.Load64 = 8
+
+abbrev pub stores : Access → Bool
+stores Access.Store8 = true
+stores Access.Store16 = true
+stores Access.Store32 = true
+stores Access.Store64 = true
+stores _ = false
+
+-- What a register holds after loading `word`. One that loads into a W register clears the rest.
+abbrev pub loaded : Access → (word : ℕ) → ℕ
+loaded Access.Signed8To64 word = sign_extended 8 64 word
+loaded Access.Signed8To32 word = sign_extended 8 32 word
+loaded Access.Signed16To64 word = sign_extended 16 64 word
+loaded Access.Signed16To32 word = sign_extended 16 32 word
+loaded Access.Signed32To64 word = sign_extended 32 64 word
+loaded _ word = word
+
+-- Where an access is, and what its base becomes.
+abbrev pub near_address : Near → (base : ℕ) → ℤ → ℕ
+near_address Near.Post base _ = base
+near_address _ base offset = moved base offset
+
+abbrev pub near_base : Near → Reg → ℤ → Registers → Registers
+near_base Near.Offset _ _ r = r
+near_base _ rn offset r = write Width.W64 rn (moved (read Width.W64 rn r) offset) r
+
+-- `Memory`'s field counts accesses, and our instruction has bytes.
+abbrev pub indexed_address : Access → Reg → Reg → Extend → (is_scaled : Bool) → Registers → ℕ
+indexed_address access rn rm extend is_scaled r =
+    let index = extended extend 64 (read Width.W64 rm r) in
+    (read Width.W64 rn r + cond is_scaled (index * count_of access) index) % 2 ^ 64
+
+-- A pair moves twice this many bytes, the first register's at the lower address.
+abbrev pub pair_count : PairOp → ℕ
+pair_count PairOp.Store64 = 8
+pair_count PairOp.Load64 = 8
+pair_count _ = 4
+
+abbrev pub pair_stores : PairOp → Bool
+pair_stores PairOp.Store32 = true
+pair_stores PairOp.Store64 = true
+pair_stores _ = false
+
+abbrev pub pair_loaded : PairOp → (word : ℕ) → ℕ
+pair_loaded PairOp.Signed32To64 word = sign_extended 32 64 word
+pair_loaded _ word = word
+
+abbrev pub vector_count : VectorAccess → ℕ
+vector_count VectorAccess.Store8 = 1
+vector_count VectorAccess.Load8 = 1
+vector_count VectorAccess.Store16 = 2
+vector_count VectorAccess.Load16 = 2
+vector_count VectorAccess.Store32 = 4
+vector_count VectorAccess.Load32 = 4
+vector_count VectorAccess.Store64 = 8
+vector_count VectorAccess.Load64 = 8
+vector_count VectorAccess.Store128 = 16
+vector_count VectorAccess.Load128 = 16
+
+abbrev pub vector_stores : VectorAccess → Bool
+vector_stores VectorAccess.Store8 = true
+vector_stores VectorAccess.Store16 = true
+vector_stores VectorAccess.Store32 = true
+vector_stores VectorAccess.Store64 = true
+vector_stores VectorAccess.Store128 = true
+vector_stores _ = false
+
+abbrev pub size_count : Size → ℕ
+size_count Size.B1 = 1
+size_count Size.B2 = 2
+size_count Size.B4 = 4
+size_count Size.B8 = 8
+
+-- The access of an instruction, if it makes one.
+abbrev pub access_at : (is_store : Bool) (address count : ℕ) → Processor.Access
+access_at is_store address count =
+    cond is_store (Processor.writes (range address count)) (Processor.reads (range address count))
+
+abbrev pub access_of : Inst → Registers → Option Processor.Access
+access_of (Inst.Memory access _ rn offset) r =
+    some (access_at (stores access) ((read Width.W64 rn r + offset) % 2 ^ 64) (count_of access))
+access_of (Inst.MemoryNear near access _ rn offset) r =
+    some
+      (access_at (stores access) (near_address near (read Width.W64 rn r) offset) (count_of access))
+access_of (Inst.MemoryIndexed access _ rn rm extend is_scaled) r =
+    some (
+      access_at (stores access) (indexed_address access rn rm extend is_scaled r) (count_of access))
+access_of (Inst.Pair op near _ _ rn offset) r = some (
+    access_at (pair_stores op) (near_address near (read Width.W64 rn r) offset) (2 * pair_count op))
+access_of (Inst.LoadAcquire size _ _ rn) r =
+    some (Processor.reads (range (read Width.W64 rn r) (size_count size)))
+access_of (Inst.StoreRelease size _ rn) r =
+    some (Processor.writes (range (read Width.W64 rn r) (size_count size)))
+access_of (Inst.Atomic _ size _ _ rn) r =
+    some (Processor.updates (range (read Width.W64 rn r) (size_count size)))
+access_of (Inst.CompareSwap size _ _ rn) r =
+    some (Processor.updates (range (read Width.W64 rn r) (size_count size)))
+access_of (Inst.VectorMemory access _ rn offset) r = some (
+    access_at (vector_stores access) ((read Width.W64 rn r + offset) % 2 ^ 64)
+      (vector_count access))
+access_of (Inst.VectorMemoryNear near access _ rn offset) r = some (
+    access_at (vector_stores access) (near_address near (read Width.W64 rn r) offset)
+      (vector_count access))
+access_of _ _ = none
+
+-- An access that orders others has to be a multiple of its size: B2, and FEAT_LSE2 relaxes it. An
+-- access whose base is the stack pointer needs that to be a multiple of 16: C1.3.3, if the system
+-- checks it, as macOS and Linux do.
+abbrev pub base_of : Inst → Reg
+base_of (Inst.Memory _ _ rn _) = rn
+base_of (Inst.MemoryNear _ _ _ rn _) = rn
+base_of (Inst.MemoryIndexed _ _ rn _ _ _) = rn
+base_of (Inst.Pair _ _ _ _ rn _) = rn
+base_of (Inst.LoadAcquire _ _ _ rn) = rn
+base_of (Inst.StoreRelease _ _ rn) = rn
+base_of (Inst.Atomic _ _ _ _ rn) = rn
+base_of (Inst.CompareSwap _ _ _ rn) = rn
+base_of (Inst.VectorMemory _ _ rn _) = rn
+base_of (Inst.VectorMemoryNear _ _ _ rn _) = rn
+base_of _ = Reg.Zr
+
+abbrev pub unit_of : Inst → ℕ
+unit_of (Inst.LoadAcquire size _ _ _) = size_count size
+unit_of (Inst.StoreRelease size _ _) = size_count size
+unit_of (Inst.Atomic _ size _ _ _) = size_count size
+unit_of (Inst.CompareSwap size _ _ _) = size_count size
+unit_of _ = 1
+
+abbrev pub is_aligned : Inst → Registers → Bool
+is_aligned i r =
+    let base = read Width.W64 (base_of i) r in
+    cond (eqb (base % unit_of i) 0) (elim (base_of i) [ Reg.Sp ↦ eqb (base % 16) 0 | _ ↦ true ])
+      false
+
+-- ## Results
+
+abbrev pub add_result : AddOp → Width → (a b : ℕ) → ℕ
+add_result AddOp.Add width a b = sum (bits_of width) a b 0
+add_result AddOp.Adds width a b = sum (bits_of width) a b 0
+add_result AddOp.Sub width a b = sum (bits_of width) a (inverted (bits_of width) b) 1
+add_result AddOp.Subs width a b = sum (bits_of width) a (inverted (bits_of width) b) 1
+
+abbrev pub add_flags : AddOp → Width → (a b : ℕ) → Flags → Flags
+add_flags AddOp.Adds width a b _ = sum_flags (bits_of width) a b 0
+add_flags AddOp.Subs width a b _ = sum_flags (bits_of width) a (inverted (bits_of width) b) 1
+add_flags _ _ _ _ flags = flags
+
+-- An addition whose operands are read. The result may go to the stack pointer.
+abbrev pub add_to : AddOp → Width → Reg → (a b : ℕ) → Registers → Registers
+add_to op width rd a b r = record (write width rd (add_result op width a b) r) {
+  flags = add_flags op width a b r.flags;
+}
+
+-- `adc` and `sbc` take the carry in, and `sbc` turns its second operand over: C6.2, ADC and SBC.
+abbrev pub carried_result : AddOp → Width → (a b carry : ℕ) → ℕ
+carried_result AddOp.Add width a b carry = sum (bits_of width) a b carry
+carried_result AddOp.Adds width a b carry = sum (bits_of width) a b carry
+carried_result AddOp.Sub width a b carry = sum (bits_of width) a (inverted (bits_of width) b) carry
+carried_result AddOp.Subs width a b carry = sum (bits_of width) a (inverted (bits_of width) b) carry
+
+abbrev pub carried_flags : AddOp → Width → (a b carry : ℕ) → Flags → Flags
+carried_flags AddOp.Adds width a b carry _ = sum_flags (bits_of width) a b carry
+carried_flags AddOp.Subs width a b carry _ =
+    sum_flags (bits_of width) a (inverted (bits_of width) b) carry
+carried_flags _ _ _ _ _ flags = flags
+
+abbrev pub logic_result : LogicOp → (bits a b : ℕ) → ℕ
+logic_result LogicOp.And _ a b = bit_and a b
+logic_result LogicOp.Bic bits a b = bit_and a (inverted bits b)
+logic_result LogicOp.Orr _ a b = bit_or a b
+logic_result LogicOp.Orn bits a b = bit_or a (inverted bits b)
+logic_result LogicOp.Eor _ a b = bit_xor a b
+logic_result LogicOp.Eon bits a b = bit_xor a (inverted bits b)
+logic_result LogicOp.Ands _ a b = bit_and a b
+logic_result LogicOp.Bics bits a b = bit_and a (inverted bits b)
+
+abbrev pub logic_to : LogicOp → Width → Reg → (a b : ℕ) → Registers → Registers
+logic_to op width rd a b r =
+    let word = logic_result op (bits_of width) a b in
+    let after = write width rd word r in
+    elim op [
+      | LogicOp.Ands ↦ record after { flags = logic_flags (bits_of width) word }
+      | LogicOp.Bics ↦ record after { flags = logic_flags (bits_of width) word }
+      | _ ↦ after
+    ]
+
+abbrev pub logic_of : MaskOp → LogicOp
+logic_of MaskOp.And = LogicOp.And
+logic_of MaskOp.Orr = LogicOp.Orr
+logic_of MaskOp.Eor = LogicOp.Eor
+logic_of MaskOp.Ands = LogicOp.Ands
+
+-- C6.2, MOVN, MOVZ and MOVK.
+abbrev pub move_result : MoveOp → (bits old value shift : ℕ) → ℕ
+move_result MoveOp.Movz _ _ value shift = value * 2 ^ shift
+move_result MoveOp.Movn bits _ value shift = inverted bits (value * 2 ^ shift)
+move_result MoveOp.Movk _ old value shift =
+    old / 2 ^ (shift + 16) * 2 ^ (shift + 16) + value * 2 ^ shift + old % 2 ^ shift
+
+abbrev pub field_result : FieldOp → (bits old a turn last : ℕ) → ℕ
+field_result FieldOp.Ubfm bits _ a turn last = unsigned_field bits (field_of bits a turn last)
+field_result FieldOp.Sbfm bits _ a turn last = signed_field bits (field_of bits a turn last)
+field_result FieldOp.Bfm bits old a turn last = inserted_field old (field_of bits a turn last)
+
+-- A shift takes its count modulo the width: C6.2, LSLV and the like.
+abbrev pub two_result : TwoOp → (bits a b : ℕ) → ℕ
+two_result TwoOp.Udiv _ a b = a / b
+two_result TwoOp.Sdiv bits a b = signed_quotient bits a b
+two_result TwoOp.Lsl bits a b = shifted Rattle.arm64.types.Shift.Lsl bits a (b % bits)
+two_result TwoOp.Lsr bits a b = shifted Rattle.arm64.types.Shift.Lsr bits a (b % bits)
+two_result TwoOp.Asr bits a b = shifted Rattle.arm64.types.Shift.Asr bits a (b % bits)
+two_result TwoOp.Ror bits a b = shifted Rattle.arm64.types.Shift.Ror bits a (b % bits)
+
+-- `rev16`, `rev32` and `rev` turn the bytes about in each part of 2, 4 or 8.
+abbrev pub one_result : OneOp → (bits a : ℕ) → ℕ
+one_result OneOp.Rbit bits a = reversed 2 bits a
+one_result OneOp.Rev16 bits a = each_part (2 ^ 16) (bits / 16) (reversed 256 2) a
+one_result OneOp.Rev32 bits a = each_part (2 ^ 32) (bits / 32) (reversed 256 4) a
+one_result OneOp.Rev64 _ a = reversed 256 8 a
+one_result OneOp.Clz bits a = leading_zeros bits a
+one_result OneOp.Cls bits a = leading_signs bits a
+
+abbrev pub multiply_result : MulOp → (bits a b c : ℕ) → ℕ
+multiply_result MulOp.Madd bits a b c = (c + a * b) % 2 ^ bits
+multiply_result MulOp.Msub bits a b c = (c + negated bits (a * b % 2 ^ bits)) % 2 ^ bits
+
+-- `a` and `b` are W registers, `c` an X register.
+abbrev pub long_result : LongOp → (a b c : ℕ) → ℕ
+long_result LongOp.Umaddl a b c = multiply_result MulOp.Madd 64 a b c
+long_result LongOp.Umsubl a b c = multiply_result MulOp.Msub 64 a b c
+long_result LongOp.Smaddl a b c =
+    multiply_result MulOp.Madd 64 (sign_extended 32 64 a) (sign_extended 32 64 b) c
+long_result LongOp.Smsubl a b c =
+    multiply_result MulOp.Msub 64 (sign_extended 32 64 a) (sign_extended 32 64 b) c
+
+-- The high half of a product of 128 bits. A signed one goes by sign-extended operands, modulo 2 ^ 128.
+abbrev pub high_result : (is_signed : Bool) (a b : ℕ) → ℕ
+high_result false a b = a * b / 2 ^ 64
+high_result true a b = sign_extended 64 128 a * sign_extended 64 128 b % 2 ^ 128 / 2 ^ 64
+
+abbrev pub select_result : SelectOp → (bits : ℕ) (is_first : Bool) (a b : ℕ) → ℕ
+select_result SelectOp.Csel _ is_first a b = cond is_first a b
+select_result SelectOp.Csinc bits is_first a b = cond is_first a ((b + 1) % 2 ^ bits)
+select_result SelectOp.Csinv bits is_first a b = cond is_first a (inverted bits b)
+select_result SelectOp.Csneg bits is_first a b = cond is_first a (negated bits b)
+
+-- `word` below 2 ^ bits, as a number whose order is the signed one.
+abbrev pub raised : (bits word : ℕ) → ℕ
+raised bits word = (word + 2 ^ (bits - 1)) % 2 ^ bits
+
+-- What memory holds after an atomic operation: C6.2, LDADD, LDCLR, LDEOR, LDSET, LDSMAX and the like.
+abbrev pub atomic_result : AtomicOp → (bits old operand : ℕ) → ℕ
+atomic_result AtomicOp.Add bits old operand = (old + operand) % 2 ^ bits
+atomic_result AtomicOp.Clear bits old operand = bit_and old (inverted bits operand)
+atomic_result AtomicOp.Xor _ old operand = bit_xor old operand
+atomic_result AtomicOp.Set _ old operand = bit_or old operand
+atomic_result AtomicOp.SignedMax bits old operand =
+    cond (ltb (raised bits old) (raised bits operand)) operand old
+atomic_result AtomicOp.SignedMin bits old operand =
+    cond (ltb (raised bits operand) (raised bits old)) operand old
+atomic_result AtomicOp.UnsignedMax _ old operand = cond (ltb old operand) operand old
+atomic_result AtomicOp.UnsignedMin _ old operand = cond (ltb operand old) operand old
+atomic_result AtomicOp.Swap _ _ operand = operand
+
+-- ## Steps
+
+-- The next instruction, with these registers and bytes.
+abbrev pub onward : Registers → (bytes : ℕ → ℕ) → Option State
+onward r bytes = some (record { registers = record r { pc = (r.pc + 4) % 2 ^ 64 }; bytes = bytes })
+
+abbrev pub jump_to : (address : ℕ) → State → Option State
+jump_to address s = some (record s { registers = record s.registers { pc = address } })
+
+-- A load or a store of one register, whose base is dealt with apart.
+abbrev pub transfer : Access → Reg → (address : ℕ) → State → State
+transfer access rt address s =
+    let r = s.registers in
+    let count = count_of access in
+    cond (stores access) (record s { bytes = store count address (read Width.W64 rt r) s.bytes })
+      (record s { registers = write Width.W64 rt (loaded access (load count address s.bytes)) r })
+
+abbrev pub transfer_pair : PairOp → Reg → Reg → (address : ℕ) → State → State
+transfer_pair op rt other address s =
+    let r = s.registers in
+    let count = pair_count op in
+    cond (pair_stores op)
+      (record s {
+        bytes =
+            store count ((address + count) % 2 ^ 64) (read Width.W64 other r)
+              (store count address (read Width.W64 rt r) s.bytes);
+      })
+      (record s {
+        registers =
+            write Width.W64 other (pair_loaded op (load count ((address + count) % 2 ^ 64) s.bytes))
+              (write Width.W64 rt (pair_loaded op (load count address s.bytes)) r);
+      })
+
+abbrev pub transfer_vector : VectorAccess → (rt address : ℕ) → State → State
+transfer_vector access rt address s =
+    let r = s.registers in
+    let count = vector_count access in
+    cond (vector_stores access)
+      (record s { bytes = store count address (read_vector rt r) s.bytes })
+      (record s { registers = write_vector rt (load count address s.bytes) r })
+
+-- The link register is x30.
+abbrev pub jump_by : JumpOp → (target : ℕ) → State → Option State
+jump_by JumpOp.Blr target s =
+    jump_to target
+      (record s { registers = write Width.W64 (Reg.X 30) (s.registers.pc + 4) s.registers })
+jump_by _ target s = jump_to target s
+
+abbrev pub branch_if : (is_taken : Bool) → ℤ → State → Option State
+branch_if is_taken offset s =
+    cond is_taken (jump_to (moved s.registers.pc offset) s) (onward s.registers s.bytes)
+
+abbrev pub run : Inst → State → Option State
+run (Inst.Move op width rd value shift) s =
+    let r = s.registers in
+    onward (write width rd (move_result op (bits_of width) (read width rd r) value shift) r) s.bytes
+run (Inst.AddImm op width rd rn value high) s =
+    let r = s.registers in
+    onward (add_to op width rd (read width rn r) (cond high (value * 2 ^ 12) value) r) s.bytes
+run (Inst.AddReg op width rd rn rm shift amount) s =
+    let r = s.registers in
+    onward
+      (add_to op width rd (read width rn r) (shifted shift (bits_of width) (read width rm r) amount)
+        r)
+      s.bytes
+run (Inst.AddExtended op width rd rn rm extend amount) s =
+    let r = s.registers in
+    let bits = bits_of width in
+    let operand = extended extend bits (read Width.W64 rm r) * 2 ^ amount % 2 ^ bits in
+    onward (add_to op width rd (read width rn r) operand r) s.bytes
+run (Inst.AddCarry op width rd rn rm) s =
+    let r = s.registers in
+    let a = read width rn r in
+    let b = read width rm r in
+    let carry = cond r.flags.c 1 0 in
+    onward
+      (record (write width rd (carried_result op width a b carry) r) {
+        flags = carried_flags op width a b carry r.flags;
+      })
+      s.bytes
+run (Inst.LogicImm op width rd rn mask) s =
+    let r = s.registers in
+    onward (logic_to (logic_of op) width rd (read width rn r) (masked mask width) r) s.bytes
+run (Inst.LogicReg op width rd rn rm shift amount) s =
+    let r = s.registers in
+    onward
+      (logic_to op width rd (read width rn r)
+        (shifted shift (bits_of width) (read width rm r) amount) r)
+      s.bytes
+run (Inst.Field op width rd rn turn last) s =
+    let r = s.registers in
+    onward
+      (write width rd
+        (field_result op (bits_of width) (read width rd r) (read width rn r) turn last) r)
+      s.bytes
+run (Inst.Extract width rd rn rm low) s =
+    let r = s.registers in
+    let pair = read width rn r * 2 ^ bits_of width + read width rm r in
+    onward (write width rd (pair / 2 ^ low) r) s.bytes
+run (Inst.Two op width rd rn rm) s =
+    let r = s.registers in
+    onward (write width rd (two_result op (bits_of width) (read width rn r) (read width rm r)) r)
+      s.bytes
+run (Inst.One op width rd rn) s =
+    let r = s.registers in
+    onward (write width rd (one_result op (bits_of width) (read width rn r)) r) s.bytes
+run (Inst.Multiply op width rd rn rm ra) s =
+    let r = s.registers in
+    onward
+      (write width rd
+        (multiply_result op (bits_of width) (read width rn r) (read width rm r) (read width ra r))
+        r)
+      s.bytes
+run (Inst.MultiplyLong op rd rn rm ra) s =
+    let r = s.registers in
+    onward
+      (write Width.W64 rd
+        (long_result op (read Width.W32 rn r) (read Width.W32 rm r) (read Width.W64 ra r)) r)
+      s.bytes
+run (Inst.MultiplyHigh is_signed rd rn rm) s =
+    let r = s.registers in
+    onward
+      (write Width.W64 rd (high_result is_signed (read Width.W64 rn r) (read Width.W64 rm r)) r)
+      s.bytes
+run (Inst.Select op width rd rn rm test) s =
+    let r = s.registers in
+    onward
+      (write width rd
+        (select_result op (bits_of width) (holds test r.flags) (read width rn r) (read width rm r))
+        r)
+      s.bytes
+run (Inst.Memory access rt rn offset) s =
+    let after = transfer access rt ((read Width.W64 rn s.registers + offset) % 2 ^ 64) s in
+    onward after.registers after.bytes
+run (Inst.MemoryNear near access rt rn offset) s =
+    let after = transfer access rt (near_address near (read Width.W64 rn s.registers) offset) s in
+    onward (near_base near rn offset after.registers) after.bytes
+run (Inst.MemoryIndexed access rt rn rm extend is_scaled) s =
+    let after = transfer access rt (indexed_address access rn rm extend is_scaled s.registers) s in
+    onward after.registers after.bytes
+run (Inst.Pair op near rt other rn offset) s =
+    let after =
+      transfer_pair op rt other (near_address near (read Width.W64 rn s.registers) offset) s in
+    onward (near_base near rn offset after.registers) after.bytes
+run (Inst.Branch link offset) s =
+    let r = s.registers in
+    jump_to (moved r.pc offset)
+      (cond link (record s { registers = write Width.W64 (Reg.X 30) (r.pc + 4) r }) s)
+run (Inst.BranchIf test offset) s = branch_if (holds test s.registers.flags) offset s
+run (Inst.BranchZero nonzero width rt offset) s =
+    let is_zero = eqb (read width rt s.registers) 0 in
+    branch_if (cond nonzero (not is_zero) is_zero) offset s
+run (Inst.BranchBit nonzero rt bit offset) s =
+    let is_set = eqb (read Width.W64 rt s.registers / 2 ^ bit % 2) 1 in
+    branch_if (cond nonzero is_set (not is_set)) offset s
+run (Inst.BranchReg op rn) s = jump_by op (read Width.W64 rn s.registers) s
+run (Inst.Address rd offset) s =
+    let r = s.registers in onward (write Width.W64 rd (moved r.pc offset) r) s.bytes
+run (Inst.AddressPage rd pages) s =
+    let r = s.registers in
+    let page = r.pc / 4096 * 4096 in
+    onward (write Width.W64 rd (page + 4096 * wrapped pages (2 ^ 64)) r) s.bytes
+run Inst.Nop s = onward s.registers s.bytes
+run Inst.Barrier s = onward s.registers s.bytes
+run (Inst.LoadAcquire size false rt rn) s =
+    let r = s.registers in
+    onward (write Width.W64 rt (load (size_count size) (read Width.W64 rn r) s.bytes) r) s.bytes
+run (Inst.StoreRelease size rt rn) s =
+    let r = s.registers in
+    onward r (store (size_count size) (read Width.W64 rn r) (read Width.W64 rt r) s.bytes)
+run (Inst.Atomic op size rs rt rn) s =
+    let r = s.registers in
+    let count = size_count size in
+    let address = read Width.W64 rn r in
+    let old = load count address s.bytes in
+    let new = atomic_result op (8 * count) old (read Width.W64 rs r % 256 ^ count) in
+    onward (write Width.W64 rt old r) (store count address new s.bytes)
+run (Inst.CompareSwap size rs rt rn) s =
+    let r = s.registers in
+    let count = size_count size in
+    let address = read Width.W64 rn r in
+    let old = load count address s.bytes in
+    let is_same = eqb old (read Width.W64 rs r % 256 ^ count) in
+    onward (write Width.W64 rs old r)
+      (store count address (cond is_same (read Width.W64 rt r) old) s.bytes)
+run (Inst.FloatToBits width rd rn) s =
+    let r = s.registers in onward (write width rd (read_vector rn.n r) r) s.bytes
+run (Inst.BitsToFloat width rd rn) s =
+    let r = s.registers in onward (write_vector rd.n (read width rn r) r) s.bytes
+run (Inst.CountOnes rd rn) s =
+    let r = s.registers in
+    onward (write_vector rd.n (each_part 256 8 (ones 8) (read_vector rn.n r)) r) s.bytes
+run (Inst.SumBytes rd rn) s =
+    let r = s.registers in
+    onward (write_vector rd.n (sum_of_bytes 8 (read_vector rn.n r) % 256) r) s.bytes
+run (Inst.VectorMemory access rt rn offset) s =
+    let address = (read Width.W64 rn s.registers + offset) % 2 ^ 64 in
+    let after = transfer_vector access rt.n address s in onward after.registers after.bytes
+run (Inst.VectorMemoryNear near access rt rn offset) s =
+    let address = near_address near (read Width.W64 rn s.registers) offset in
+    let after = transfer_vector access rt.n address s in
+    onward (near_base near rn offset after.registers) after.bytes
+run _ _ = none

@@ -1,0 +1,319 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Filling in the field of a jump, a call or an address gives the words for its distance.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64.specs.Codec use encode
+from Rattle.arm64.types use AddOp, Extend, Inst, MoveOp
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Here use CanReach, field_for
+from Rattle.assembler.specs.Instructions use
+    Above, AboveOrEqual, Below, BelowOrEqual, Call, Condition, Equal, Greater, GreaterOrEqual,
+    Instruction, Jump, JumpIf, Less, LessOrEqual, LoadAddress, NoParity, NotEqual, Parity, R10, R11,
+    R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Register, Relative, RelativeOp, Rsi, Rsp
+from Rattle.assembler.specs.Lowering use back_from_end, first, jump, lower, part, second, w64, x
+from Rattle.assembler.specs.Translated use
+    are_words, bytes_if, bytes_in, four_bytes, on_arm64_bytes, words_for, words_in
+from Rattle.object.specs.Code use distance, field_value, fill, little_endian, move_word, overwrite, width
+from Rattle.object.types use Branch, Moves
+from RattleIntegers.Integer use negsuc, pos
+from native.Bool use ltb
+from native.List use drop, length, length-append, take
+from native.Nat use suc-add
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+abbrev pub HasWords : (is_atomic : Bool) → Instruction → Type 0
+HasWords is_atomic i = are_words (words_in (words_for is_atomic i)) ≡ true
+
+abbrev pub relative : RelativeOp → (distance : ℕ) → List ℕ
+relative op distance = on_arm64_bytes false (Relative op distance)
+
+-- The bytes before the field.
+abbrev pub lead : RelativeOp → ℕ
+lead (JumpIf _) = 4
+lead Call = 8
+lead _ = 0
+
+-- ## Words
+
+four_are : (word : ℕ) → four_bytes word ≡ little_endian 4 word
+unfolding little_endian
+four_are word = grind_qf
+
+bytes-append : (front : List ℕ) (word : ℕ) → bytes_in (front ++ [ word ]) ≡ bytes_in front ++ four_bytes word
+bytes-append [] _ = refl
+bytes-append (first ∷ front) word = ap (four_bytes first ++◌) (bytes-append front word)
+
+overwrite-suc : (n new first : ℕ) (rest : List ℕ)
+    → overwrite (suc n) new (first ∷ rest) ≡ first ∷ overwrite n new rest
+unfolding overwrite
+overwrite-suc n new first rest =
+    ap (λ end. first ∷ take n rest ++ little_endian 4 new ++ drop end (first ∷ rest)) (suc-add n 4)
+
+overwrite-only : (old new : ℕ) → overwrite 0 new (four_bytes old) ≡ four_bytes new
+unfolding overwrite
+overwrite-only _ new = append-nil _ ∙ sym (four_are new)
+
+-- Another word in the place of the last one.
+overwritten : (front : List ℕ) (old new : ℕ)
+    → overwrite (length (bytes_in front)) new (bytes_in (front ++ [ old ])) ≡ bytes_in (front ++ [ new ])
+overwritten [] old new = overwrite-only old new
+overwritten (first ∷ front) old new =
+    let rest = bytes_in (front ++ [ old ]) in
+    let n = length (bytes_in front) in
+    overwrite-suc (suc (suc (suc n))) new _ _
+    ∙ ap (first % 256 ∷◌) (
+        overwrite-suc (suc (suc n)) new _ _
+        ∙ ap (first / 256 % 256 ∷◌) (
+            overwrite-suc (suc n) new _ _
+            ∙ ap (first / 65536 % 256 ∷◌) (
+                overwrite-suc n new _ rest
+                ∙ ap (first / 16777216 % 256 ∷◌) (overwritten front old new))))
+
+-- ## Branches
+
+mod _ (place target : ℕ) (reaches : CanReach Branch place target) where
+  abbrev gap : ℕ
+  gap = distance (place + 4) target
+
+  branch_is : (jump gap ≡ some (Inst.Branch false (back_from_end gap)))
+      × (encode (Inst.Branch false (back_from_end gap)) ≡ some (field_value Branch place target))
+      × (field_value Branch place target < 2 ^ 32)
+  branch_is = grind_qf only reaches
+
+-- The words of a jump, a test or a call are these ones, and then a `b`.
+pub record EndsInBranch (op : RelativeOp) : Type 0 where
+  pub front : List ℕ
+  pub is_lead : length (bytes_in front) ≡ lead op
+  pub is_branch : field_for op ≡ Branch
+  pub words : (distance word : ℕ)
+      → jump distance ≡ some (Inst.Branch false (back_from_end distance))
+      → encode (Inst.Branch false (back_from_end distance)) ≡ some word
+      → word < 2 ^ 32
+      → words_in (lower (Relative op distance)) ≡ some (front ++ [ word ])
+
+last_word : (word : ℕ) → word < 2 ^ 32 → ltb word (2 ^ 32) ≡ true
+last_word word is_small = grind_qf only is_small
+
+abbrev is_branch_op : RelativeOp → Bool
+is_branch_op (LoadAddress _) = false
+is_branch_op _ = true
+
+ends_in_branch : (op : RelativeOp)
+    → HasWords false (Relative op 0)
+    → is_branch_op op ≡ true
+    → EndsInBranch op
+ends_in_branch Jump _ _ = record {
+  front = [];
+  is_lead = refl;
+  is_branch = refl;
+  words = λ distance word is_jump is_word is_small. rw (is_jump, is_word, last_word word is_small) refl;
+}
+ends_in_branch Call _ _ = record {
+  front = [ 0x10000070, 0xF81F8C90 ];
+  is_lead = refl;
+  is_branch = refl;
+  words = λ distance word is_jump is_word is_small. rw (is_jump, is_word, last_word word is_small) refl;
+}
+ends_in_branch (LoadAddress _) _ never = absurd (cc only never)
+ends_in_branch (JumpIf c) has_words _ = of_test c has_words
+  where
+    of_test : (c : Condition) → HasWords false (Relative (JumpIf c) 0) → EndsInBranch (JumpIf c)
+    of_test Parity never = absurd (grind_qf only never)
+    of_test NoParity never = absurd (grind_qf only never)
+    of_test Equal _ = record {
+      front = [ 0x54000041 ];
+      is_lead = refl;
+      is_branch = refl;
+      words = λ distance word is_jump is_word is_small.
+          rw (is_jump, is_word, last_word word is_small) refl;
+    }
+    of_test NotEqual _ = record {
+      front = [ 0x54000040 ];
+      is_lead = refl;
+      is_branch = refl;
+      words = λ distance word is_jump is_word is_small.
+          rw (is_jump, is_word, last_word word is_small) refl;
+    }
+    of_test Below _ = record {
+      front = [ 0x54000042 ];
+      is_lead = refl;
+      is_branch = refl;
+      words = λ distance word is_jump is_word is_small.
+          rw (is_jump, is_word, last_word word is_small) refl;
+    }
+    of_test AboveOrEqual _ = record {
+      front = [ 0x54000043 ];
+      is_lead = refl;
+      is_branch = refl;
+      words = λ distance word is_jump is_word is_small.
+          rw (is_jump, is_word, last_word word is_small) refl;
+    }
+    of_test Above _ = record {
+      front = [ 0x54000049 ];
+      is_lead = refl;
+      is_branch = refl;
+      words = λ distance word is_jump is_word is_small.
+          rw (is_jump, is_word, last_word word is_small) refl;
+    }
+    of_test BelowOrEqual _ = record {
+      front = [ 0x54000048 ];
+      is_lead = refl;
+      is_branch = refl;
+      words = λ distance word is_jump is_word is_small.
+          rw (is_jump, is_word, last_word word is_small) refl;
+    }
+    of_test Less _ = record {
+      front = [ 0x5400004A ];
+      is_lead = refl;
+      is_branch = refl;
+      words = λ distance word is_jump is_word is_small.
+          rw (is_jump, is_word, last_word word is_small) refl;
+    }
+    of_test GreaterOrEqual _ = record {
+      front = [ 0x5400004B ];
+      is_lead = refl;
+      is_branch = refl;
+      words = λ distance word is_jump is_word is_small.
+          rw (is_jump, is_word, last_word word is_small) refl;
+    }
+    of_test Greater _ = record {
+      front = [ 0x5400004D ];
+      is_lead = refl;
+      is_branch = refl;
+      words = λ distance word is_jump is_word is_small.
+          rw (is_jump, is_word, last_word word is_small) refl;
+    }
+    of_test LessOrEqual _ = record {
+      front = [ 0x5400004C ];
+      is_lead = refl;
+      is_branch = refl;
+      words = λ distance word is_jump is_word is_small.
+          rw (is_jump, is_word, last_word word is_small) refl;
+    }
+
+-- ## Fields
+
+-- Filling in the field gives the words for the distance from the end of it.
+pub record Fills (op : RelativeOp) (place target : ℕ) : Type 0 where
+  pub has_words : HasWords false (Relative op (distance (place + width (field_for op)) target))
+  pub same : fill (field_for op) (lead op) place target (relative op 0)
+      ≡ relative op (distance (place + width (field_for op)) target)
+
+are_some : (front : List ℕ) (word : ℕ) → are_words (some (front ++ [ word ])) ≡ true
+are_some [] _ = refl
+are_some (_ ∷ _) _ = refl
+
+fills_branch : (op : RelativeOp) (place target : ℕ)
+    → EndsInBranch op
+    → CanReach Branch place target
+    → Fills op place target
+fills_branch op place target it reaches =
+    let value = field_value Branch place target in
+    let gap = distance (place + 4) target in
+    let (is_jump, is_word, is_small) = branch_is place target reaches in
+    let now = it.words gap value is_jump is_word is_small in
+    let before = it.words 0 0x14000001 refl refl omega in
+    let same : overwrite (lead op) value (relative op 0) ≡ relative op gap =
+      rw (before, now, ← it.is_lead) (overwritten it.front 0x14000001 value) in
+    record {
+      has_words =
+          subst⁻¹ (λ field. HasWords false (Relative op (distance (place + width field) target)))
+            it.is_branch (rw now (are_some it.front value));
+      same =
+          subst⁻¹
+            (λ field.
+              fill field (lead op) place target (relative op 0)
+              ≡ relative op (distance (place + width field) target))
+            it.is_branch same;
+    }
+
+abbrev low_word : ℕ → ℕ
+low_word gap = move_word 0xD2800011 (gap % 2 ^ 16)
+
+abbrev high_word : ℕ → ℕ
+high_word gap = move_word 0xF2A00011 (gap / 2 ^ 16)
+
+abbrev sum_word : Register → ℕ
+sum_word r = 0x8B31C200 + number r
+
+sum_is : (r : Register)
+    → (encode (Inst.AddExtended AddOp.Add w64 (x r) first second Extend.Sxtw 0) ≡ some (sum_word r))
+      × (ltb (sum_word r) (2 ^ 32) ≡ true)
+sum_is = elim [ Rax ↦ (refl, refl) | Rcx ↦ (refl, refl) | Rdx ↦ (refl, refl) | Rbx ↦ (refl, refl)
+  | Rsp ↦ (refl, refl) | Rbp ↦ (refl, refl) | Rsi ↦ (refl, refl) | Rdi ↦ (refl, refl)
+  | R8 ↦ (refl, refl) | R9 ↦ (refl, refl) | R10 ↦ (refl, refl) | R11 ↦ (refl, refl)
+  | R12 ↦ (refl, refl) | R13 ↦ (refl, refl) | R14 ↦ (refl, refl) | R15 ↦ (refl, refl) ]
+
+moves_are : (r : Register) (gap : ℕ)
+    → gap < 2 ^ 32
+    → words_in (lower (Relative (LoadAddress r) gap))
+      ≡ some [ low_word gap, high_word gap, 0x10000050, sum_word r ]
+moves_are r gap is_small =
+    let low : (encode (Inst.Move MoveOp.Movz w64 second (part gap 0) 0) ≡ some (low_word gap))
+        × (ltb (low_word gap) (2 ^ 32) ≡ true) =
+      grind_qf in
+    let high : (encode (Inst.Move MoveOp.Movk w64 second (part gap 16) 16) ≡ some (high_word gap))
+        × (ltb (high_word gap) (2 ^ 32) ≡ true) =
+      grind_qf only is_small in
+    let sum = sum_is r in
+    rw (low.0, high.0, sum.0, sum.1, high.1, low.1) refl
+
+overwrite-both : (low high old_low old_high : ℕ) (rest : List ℕ)
+    → overwrite 4 high (overwrite 0 low (four_bytes old_low ++ four_bytes old_high ++ rest))
+      ≡ four_bytes low ++ four_bytes high ++ rest
+unfolding overwrite little_endian
+overwrite-both low high _ _ rest =
+    ap (λ word. word ++ little_endian 4 high ++ rest) (sym (four_are low))
+    ∙ ap (λ word. four_bytes low ++ word ++ rest) (sym (four_are high))
+
+fills_moves : (r : Register) (place target : ℕ) → Fills (LoadAddress r) place target
+fills_moves r place target =
+    let gap = distance (place + 16) target in
+    let now = moves_are r gap (omega only) in
+    let before = moves_are r 0 omega in
+    record {
+      has_words = rw now refl;
+      same =
+          rw (before, now) (overwrite-both (low_word gap) (high_word gap) (low_word 0) (high_word 0) _);
+    }
+
+fills_by_branch : (op : RelativeOp) (place target : ℕ)
+    → is_branch_op op ≡ true
+    → HasWords false (Relative op 0)
+    → CanReach (field_for op) place target
+    → Fills op place target
+fills_by_branch op place target is_one has_words reaches =
+    let it = ends_in_branch op has_words is_one in
+    fills_branch op place target it (subst (λ field. CanReach field place target) it.is_branch reaches)
+
+pub fills : (op : RelativeOp) (place target : ℕ)
+    → HasWords false (Relative op 0)
+    → CanReach (field_for op) place target
+    → Fills op place target
+fills (LoadAddress r) place target _ _ = fills_moves r place target
+fills Jump place target has_words reaches = fills_by_branch Jump place target refl has_words reaches
+fills Call place target has_words reaches = fills_by_branch Call place target refl has_words reaches
+fills (JumpIf c) place target has_words reaches =
+    fills_by_branch (JumpIf c) place target refl has_words reaches
+
+length-bytes_in-last : (front : List ℕ) (word : ℕ)
+    → length (bytes_in (front ++ [ word ])) ≡ length (bytes_in front) + 4
+length-bytes_in-last front word =
+    ap length (bytes-append front word) ∙ length-append (bytes_in front) (four_bytes word)
+
+-- The field comes last.
+pub length-relative : (op : RelativeOp)
+    → HasWords false (Relative op 0)
+    → length (relative op 0) ≡ lead op + width (field_for op)
+length-relative (LoadAddress r) _ = rw (moves_are r 0 omega) refl
+length-relative Jump _ = refl
+length-relative Call _ = refl
+length-relative (JumpIf c) has_words =
+    let it = ends_in_branch (JumpIf c) has_words refl in
+    rw (it.words 0 0x14000001 refl refl omega)
+      (omega only (length-bytes_in-last it.front 0x14000001, it.is_lead))

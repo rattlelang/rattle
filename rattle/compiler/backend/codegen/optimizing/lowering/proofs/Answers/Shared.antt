@@ -52,6 +52,7 @@ from RattleLemmas.Tests use IsTrue
 from native.List use length, length-append, length-map
 from std.Bool use Bool, false
 from std.List use List
+from std.Logic use inl, inr
 from std.Option use Option
 from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
@@ -342,6 +343,16 @@ shared-lower_shared-wrap-wrapper-requires-clause-generic known = bridge.but know
           ∙ is_fresh.requires_open.is_plain
           ∙ grind_qf only known.requires.generic,
         refl))
+
+-- Every one of these ways ends in a refusal.
+pub shared-lower_shared-returns : goal.shared-lower_shared-returns-goal
+shared-lower_shared-returns known = elim known.after-match-new-2.branch [
+  | inl way ↦ λ _ is. absurd (cc only (is, way.value-is))
+  | inr (inl way) ↦ λ _ is. absurd (cc only (is, way.value-is))
+  | inr (inr (inl way)) ↦ λ _ is. absurd (cc only (is, way.value-is))
+  | inr (inr (inr (inl way))) ↦ λ _ is. absurd (cc only (is, way.value-is))
+  | inr (inr (inr (inr way))) ↦ λ _ is. absurd (cc only (is, way.value-is))
+]
 
 pub shared-lower_shared-returns-2 : goal.shared-lower_shared-returns-2-goal
 shared-lower_shared-returns-2 known = bridge.but known.len.result (

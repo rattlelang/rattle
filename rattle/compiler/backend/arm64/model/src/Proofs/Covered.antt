@@ -1,0 +1,91 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Every instruction that `lower` takes is carried out: it does what the small machine says.
+
+from Prim.Native.Nat use ◌<◌, ◌^◌
+from Rattle.assembler.specs.Instructions use
+    Adc, Add, Address, Alu, And, Bits, Call, CallIndirect, Cmov, Cmp, Cqo, Div, Idiv, Imul,
+    Instruction, Jump, JumpIf, JumpIndirect, Lea, LeaWide, Load, LoadAddress, Locked, LockedOp,
+    Lzcnt, Mov, MovAbs, Mul, Or, Pause, Popcnt, Register, Relative, Ret, Rorx, Sbb, Set, Shift,
+    ShiftImm, SignExtend, Store, Sub, Syscall, Tzcnt, Ud2, Width, Xmm, Xor, ZeroExtend
+from Rattle.assembler.specs.Machine use unknown_flags
+from RattleArm64.Follows use Executes, arm
+from RattleArm64.Proofs.Dividing use div, idiv
+from RattleArm64.Proofs.Fields use
+    cmov, count_leading, count_ones, count_trailing, cqo, load_address, pause, rorx, set, shift,
+    shift_number, sign_extend_low, zero_extend
+from RattleArm64.Proofs.Flow use calls, calls_indirect, jumps, jumps_if, returns
+from RattleArm64.Proofs.Integers use adc, and_with, imul, mul, or_with, sbb, xor_with
+from RattleArm64.Proofs.Simple use jump_indirect
+from RattleArm64.Proofs.Stores use store_register
+from RattleArm64.Proofs.Values use add_to, cmp, lea, lea_wide, load_register, mov, mov_abs, sub
+from RattleArm64.State use Registers
+from RattleFunction.Processor use atomic, plain
+
+locked_plainly :
+    (op : LockedOp) (w : Width) (a : Address) (r : Register) → Executes (Locked op w a r)
+locked_plainly op w a r image at (plain _ _) from to registers s has_code code shown bytes can
+      allows is_plain =
+    absurd allows
+locked_plainly op w a r image at (atomic _) from to registers s has_code code shown bytes can allows
+      is_plain =
+    absurd is_plain
+
+pub executes : (i : Instruction) → Executes i
+executes (Mov r from) = mov r from
+executes (MovAbs r n) = mov_abs r n
+executes (Lea r a) = lea r a
+executes (LeaWide r n) = lea_wide r n
+executes (Load r w a) = load_register r w a
+executes (Store w a r) = store_register w a r
+executes (Alu Add r from) = add_to r from
+executes (Alu Sub r from) = sub r from
+executes (Alu Cmp r from) = cmp r from
+executes (Alu Adc r from) = adc r from
+executes (Alu Sbb r from) = sbb r from
+executes (Alu And r from) = and_with r from
+executes (Alu Or r from) = or_with r from
+executes (Alu Xor r from) = xor_with r from
+executes (Imul r from) = imul r from
+executes (Mul r) = mul r
+executes (Div r) = div r
+executes (Idiv r) = idiv r
+executes (ZeroExtend r w) = zero_extend r w
+executes (SignExtend r w) = sign_extend_low r w
+executes Cqo = cqo
+executes (Shift op r) = shift op r
+executes (ShiftImm op r count) = shift_number op r count
+executes (Rorx r count) = rorx r count
+executes (Set c r) = set c r
+executes (Cmov c r from) = cmov c r from
+executes (Bits Popcnt r from) = count_ones r from
+executes (Bits Lzcnt r from) = count_leading r from
+executes (Bits Tzcnt r from) = count_trailing r from
+executes (Relative (LoadAddress r) distance) = load_address r distance
+executes Pause = pause
+-- It stops the program, so nobody has to show what comes after.
+executes Ud2 = λ image at rights from to registers s has_code code shown bytes can. absurd can
+executes Syscall =
+    λ image at rights from to registers s has_code code shown bytes can. absurd can
+executes (Relative Jump distance) = jumps distance
+executes (Relative (JumpIf c) distance) = jumps_if c distance
+executes (Relative Call distance) = calls distance
+executes (CallIndirect r) = calls_indirect r
+executes (JumpIndirect r) = jump_indirect r
+executes Ret = returns
+-- Such an access needs atomic rights: `Atomics.antt` has it.
+executes (Locked op w a r) = locked_plainly op w a r
+-- `lower` refuses the rest, so no code carries them.
+executes _ = λ image at rights from to registers s has_code code. absurd (grind_qf only code.are)
+
+-- The rest of what `Follows` asks of a processor.
+
+pub are_words : (registers : Registers) (r : Register) → arm.register registers r < 2 ^ 64
+are_words registers r = omega
+
+pub are_halves : (registers : Registers) (v : Xmm) → arm.xmm registers v < 2 ^ 64
+are_halves registers v = omega
+
+pub has_unknown_flags : (registers : Registers) → arm.HasFlags registers unknown_flags
+has_unknown_flags registers c known = absurd (grind_qf only known)

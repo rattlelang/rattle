@@ -5,7 +5,7 @@
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Is, RefersTo, RefersToSymbol
-from Rattle.assembler.specs.Follows use Shows as ShowsCore
+from Rattle.assembler.specs.Follows use FollowsEach, Shows as ShowsCore
 from Rattle.assembler.specs.Lemmas.Running use ends_low, symbol_is_low
 from Rattle.assembler.specs.Machine use Core, execute, load
 from Rattle.o3_interface.specs.Boundary use
@@ -65,7 +65,8 @@ pub record HasCode (own : Scene) (other : FunctionId) : Type 0 where
   pub load : Is (Mov Rdi (InMemory (above Rdi 0))) (placed own.linked) loads jumps
   pub jump : RefersToSymbol Jump (Symbol.Function other) (placed own.linked) jumps end
 
-mod _ (own : Scene) (other : FunctionId) (code : HasCode own other) where
+mod _ (own : Scene) (each : FollowsEach own.host.chip)
+    (other : FunctionId) (code : HasCode own other) where
   abbrev scene : Scene
   scene = record own { names = names other; area = 0 }
 
@@ -109,7 +110,7 @@ mod _ (own : Scene) (other : FunctionId) (code : HasCode own other) where
         {at pointer : ℕ} {bytes : Bytes} {cpu : CpuOf scene} (readable writable : ℕ → Bool)
         (Goal : ℕ → CpuOf scene → Type 0)
         → Inside at pointer bytes cpu
-        → From scene readable writable Goal 0 at (core scene cpu)
+        → From scene each readable writable Goal 0 at (core scene cpu)
         → Runs scene readable writable Goal 0 cpu
     from_inside {cpu} _ _ _ inside rest = rest.reaches cpu.registers (
         subst (λ at. ShowsCore own.host.chip cpu.registers at (core scene cpu)) inside.is_at
@@ -169,11 +170,11 @@ mod _ (own : Scene) (other : FunctionId) (code : HasCode own other) where
         assumes {cpu = start} λ sane _.
           let is_low = sane.stack_is_mapped rsp (grind_qf only spilled) in
           from_inside readable writable _ first (
-            run scene readable writable _ _ code.lea (λ _. (tt, tt))
+            run scene each readable writable _ _ code.lea (λ _. (tt, tt))
               λ _ _.
-                run scene readable writable _ _ code.compare (λ _. (tt, tt))
+                run scene each readable writable _ _ code.compare (λ _. (tt, tt))
                   λ _ _.
-                    run_branch_out scene readable writable _ code.check (symbol_is_low own.linked _)
+                    run_branch_out scene each readable writable _ code.check (symbol_is_low own.linked _)
                       refl
                       (λ _ _. record {
                         reaches = λ _ now. arrives (inl (record { is_at = now.is_at }));
@@ -217,8 +218,8 @@ mod _ (own : Scene) (other : FunctionId) (code : HasCode own other) where
           let address : ((core scene cpu).register Rdi + 0) % 2 ^ 64 ≡ pointer =
             omega only (inside.rdi, is_low) in
           let (may_run, goes) =
-            own.host.follows.executes own.host.setting.image (placed own.linked) rights _ code.again
-              code.tests cpu.registers before own.host.is_linked.has_code code.acquire
+            each.executes own.host.setting.image (placed own.linked) rights _ code.again
+              code.tests cpu.registers before own.host.is_for own.host.is_linked.has_code code.acquire
               (record {
                 is_at = inside.is_at;
                 register = refl;
@@ -287,9 +288,9 @@ mod _ (own : Scene) (other : FunctionId) (code : HasCode own other) where
     performs rank _ (testing pointer word) bytes cpu _ (inside, has_word) = λ readable writable _ _.
         let next = λ (_ : Run.Junk). cond (eqb word 0) (waiting pointer) (found pointer) in
         from_inside readable writable (HoldsNext frame relaying Holds rank next bytes) inside (
-          run scene readable writable _ _ code.test (λ _. (tt, tt))
+          run scene each readable writable _ _ code.test (λ _. (tt, tt))
             λ _ _.
-              run_branch scene readable writable _ code.branch (ends_low _ code.check) refl
+              run_branch scene each readable writable _ code.branch (ends_low _ code.check) refl
                 (λ is_zero. record {
                   reaches = λ registers now. arrives (λ _. 0, 1, inl omega,
                       rw (sym (ap (λ n. eqb n 0) has_word) ∙ is_zero)
@@ -319,7 +320,7 @@ mod _ (own : Scene) (other : FunctionId) (code : HasCode own other) where
                 omega only (inside.rdi, is_low) in
               from_inside readable writable
                 (HoldsNext frame relaying Holds rank (λ _. calling word) bytes) inside
-                (run scene readable writable _ _ code.load
+                (run scene each readable writable _ _ code.load
                   (λ _. (tt,
                     record {
                       each = λ it high low.
@@ -336,7 +337,7 @@ mod _ (own : Scene) (other : FunctionId) (code : HasCode own other) where
                   })
     performs rank _ (calling word) bytes cpu _ inside = λ readable writable _ _.
         from_inside readable writable _ inside (
-          run_jump_out scene readable writable _ code.jump (symbol_is_low own.linked _) λ _ _.
+          run_jump_out scene each readable writable _ code.jump (symbol_is_low own.linked _) λ _ _.
             record {
               reaches = λ registers now.
                   let there = still_inside _ _ _ registers inside now refl refl inside.rdi in

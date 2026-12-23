@@ -5,7 +5,7 @@
 
 from Prim.Native.Nat use ℕ
 from Prim.Native.String use String
-from Rattle.assembler.specs.Follows use Follows, HasCode
+from Rattle.assembler.specs.Follows use FollowsEach, HasCode, each_follows
 from Rattle.assembler.specs.Lemmas.Running use processor_of
 from Rattle.assembler_theory.specs.Lemmas.Chip use x86_chip
 from Rattle.base.specs.Item use item_id
@@ -41,7 +41,7 @@ from RattleThreads.Build use Build, Region, setting_of
 from std.Bool use Bool, false, true
 from std.List use List, [], map, ◌∷◌
 from std.Option use none
-from std.Path use ◌≡◌
+from std.Path use refl, ◌≡◌
 
 -- Only the tables depend on where the process's pages are.
 pub record Linkings : Type 1 where
@@ -113,13 +113,13 @@ mod _ (source : Behavior.Source) (host : Processor.Host) (mapped : Mapped) where
     -- The start code can start these items, and then fill these holes.
     pub has_table_runtime :
         (space : Space) (is_space : IsSpace mapped space) (region : Region)
-        (follows : Follows (x86_chip host))
+        (follows : FollowsEach (x86_chip host))
         → let linking = linking_at mapped linkings space (growth space is_space) in
           (has_code : HasCode (image_for space linking) (linked_of mapped))
           → HasTableRuntime
               (linked_of mapped)
               (x86_chip host)
-              follows linking
+              (each_follows follows) refl linking
               (setting_of (build_for space linking) region)
               has_code
     pub can_start : (space : Space) (is_space : IsSpace mapped space) (id : ℕ)

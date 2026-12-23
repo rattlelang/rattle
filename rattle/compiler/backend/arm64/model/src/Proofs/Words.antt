@@ -1,0 +1,233 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What ARM64's bitfields, turns and counts come to, as the small machine has them.
+
+from Prim.Native.Nat use log2, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Loaded use rotate_right
+from Rattle.assembler.specs.Machine use signed_shr, wrap
+from RattleArm64.Arithmetic use
+    each_part, field_of, inserted_field, leading_zeros, ones, reversed, shifted_right_signed,
+    signed_field, sum_of_bytes, unsigned_field
+from RattleLemmas.Bits use count_leading_zeros, count_low_ones, count_trailing_zeros
+from RattleLemmas.Proofs.Bits.Counting use
+    count_leading_zeros-zero, count_leading_zeros_unique, count_trailing_zeros-le,
+    count_trailing_zeros_even, count_trailing_zeros_odd
+from RattleLemmas.Proofs.Numbers use
+    div-two-pow-lt, mul-add-div_of_lt, mul-add-mod_of_lt, odd_or_even
+from native.Bits use log2_self-le, lt-log2_self, two-pow-le-two-pow, two-pow-pos
+from native.Bool use eqb, leb
+from native.Nat use
+    add-mul, div-add-mod', div-le_self, le-div_iff_mul-le, mod-eq_of_lt, mod-lt, mul-add-div_right,
+    mul-lt-mul_of_pos_right, mul_assoc, pow-add, pow-suc
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- 2 ^ 64 in two parts.
+both_parts : (n : ℕ) → n ≤ 64 → 2 ^ (64 - n) * 2 ^ n ≡ 2 ^ 64
+both_parts n small = sym (pow-add 2 (64 - n) n) ∙ ap (λ k. 2 ^ k) {y = 64} (omega only small)
+
+mod-times :
+    (a : ℕ) {base times : ℕ} → 0 < base → 0 < times → a % base * times ≡ a * times % (base * times)
+mod-times a {base} {times} some more =
+    let parts : a * times ≡ a / base * (base * times) + a % base * times =
+      ap (λ n. n * times) (sym (div-add-mod' a base))
+      ∙ add-mul (a / base * base) (a % base) times
+      ∙ ap (λ n. n + a % base * times) (mul_assoc (a / base) base times) in
+    let low : a % base * times < base * times = mul-lt-mul_of_pos_right (mod-lt a some) more in
+    sym (ap (λ n. n % (base * times)) parts ∙ mul-add-mod_of_lt (a / base) low)
+
+pub shl : (a n : ℕ)
+    → a < 2 ^ 64
+    → n < 64
+    → unsigned_field 64 (field_of 64 a ((64 - n) % 64) (63 - n)) % 2 ^ 64 ≡ wrap (a * 2 ^ n)
+shl a zero is_word _ = omega
+shl a (suc n) is_word small =
+    let turn : (64 - suc n) % 64 ≡ 64 - suc n = omega only small in
+    let after : leb (64 - suc n) (63 - suc n) ≡ false = grind_qf only small in
+    let length : 63 - suc n + 1 ≡ 64 - suc n = omega only small in
+    let at : 64 - (64 - suc n) ≡ suc n = omega only small in
+    let parts : a % 2 ^ (64 - suc n) * 2 ^ suc n ≡ a * 2 ^ suc n % 2 ^ 64 =
+      mod-times a (two-pow-pos (64 - suc n)) (two-pow-pos (suc n))
+      ∙ ap (λ whole. a * 2 ^ suc n % whole) (both_parts (suc n) (omega only small)) in
+    rw (turn, after, length, at) (omega only parts)
+
+pub shr :
+    (a n : ℕ) → a < 2 ^ 64 → n < 64 → unsigned_field 64 (field_of 64 a n 63) % 2 ^ 64 ≡ a / 2 ^ n
+shr a n is_word small =
+    let within : leb n 63 ≡ true = grind_qf only small in
+    let length : 63 - n + 1 ≡ 64 - n = omega only small in
+    let size : 64 - n + n ≡ 64 = omega only small in
+    let fits : a / 2 ^ n < 2 ^ (64 - n) =
+      div-two-pow-lt (64 - n) n (subst⁻¹ (λ k. a < 2 ^ k) size is_word) in
+    let low : a / 2 ^ n % 2 ^ (64 - n) ≡ a / 2 ^ n = mod-eq_of_lt fits in
+    let is_low : a / 2 ^ n < 2 ^ 64 = omega (div-le_self a (2 ^ n)) in
+    rw (within, length) (omega only (low, is_low))
+
+pub sar : (a n : ℕ) → a < 2 ^ 64 → n < 64 → shifted_right_signed 64 a n ≡ signed_shr a n
+unfolding signed_shr
+sar a n _ _ = refl
+
+same_sign : (sign : Bool) (part top : ℕ)
+    → part < top
+    → top ≤ 2 ^ 64
+    → cond sign (part + (2 ^ 64 - top)) part * 1 % 2 ^ 64
+      ≡ cond sign (2 ^ 64 - 1 - (top - 1 - part)) part
+same_sign true part top fits low = omega
+same_sign false part top fits low = omega
+
+-- The bits that `sbfm` takes have the sign of all of them.
+pub sar_field :
+    (a n : ℕ) → a < 2 ^ 64 → n < 64 → signed_field 64 (field_of 64 a n 63) % 2 ^ 64 ≡ signed_shr a n
+unfolding signed_shr
+sar_field a n is_word small =
+    let within : leb n 63 ≡ true = grind_qf only small in
+    let length : 63 - n + 1 ≡ 64 - n = omega only small in
+    let below : 64 - n - 1 ≡ 63 - n = omega only small in
+    let size : 64 - n + n ≡ 64 = omega only small in
+    let fits : a / 2 ^ n < 2 ^ (64 - n) =
+      div-two-pow-lt (64 - n) n (subst⁻¹ (λ k. a < 2 ^ k) size is_word) in
+    let low : a / 2 ^ n % 2 ^ (64 - n) ≡ a / 2 ^ n = mod-eq_of_lt fits in
+    let half : 2 ^ (63 - n) * 2 ^ n ≡ 2 ^ 63 =
+      sym (pow-add 2 (63 - n) n) ∙ ap (λ k. 2 ^ k) {y = 63} (omega only small) in
+    let sign : leb (2 ^ (63 - n)) (a / 2 ^ n) ≡ leb (2 ^ 63) a =
+      grind_qf only
+        (half, le-div_iff_mul-le {k = 2 ^ n} {x = 2 ^ (63 - n)} {y = a} (two-pow-pos n)) in
+    let rest = 2 ^ (64 - n) - 1 - a / 2 ^ n in
+    let turned : (2 ^ 64 - 1 - a) / 2 ^ n ≡ rest =
+      let whole = both_parts n (omega only small) in
+      let sum : rest + a / 2 ^ n + 1 ≡ 2 ^ (64 - n) = omega only fits in
+      let spread : 2 ^ (64 - n) * 2 ^ n ≡ rest * 2 ^ n + a / 2 ^ n * 2 ^ n + 1 * 2 ^ n =
+        ap (λ k. k * 2 ^ n) (sym sum)
+        ∙ add-mul (rest + a / 2 ^ n) 1 (2 ^ n)
+        ∙ ap (λ k. k + 1 * 2 ^ n) (add-mul rest (a / 2 ^ n) (2 ^ n)) in
+      let split : 2 ^ 64 - 1 - a ≡ rest * 2 ^ n + (2 ^ n - 1 - a % 2 ^ n) =
+        omega only (whole, spread, div-add-mod' a (2 ^ n), mod-lt a (two-pow-pos n), is_word) in
+      ap (λ m. m / 2 ^ n) split ∙ mul-add-div_of_lt rest (omega only (two-pow-pos n)) in
+    rw (within, length, below, low, low, sign, turned)
+      (same_sign (leb (2 ^ 63) a) (a / 2 ^ n) (2 ^ (64 - n)) fits
+        (two-pow-le-two-pow (64 - n) 64 omega))
+
+pub zero_field : (a bits : ℕ) → bits ≤ 64 → a % 2 ^ bits * 2 ^ 0 % 2 ^ 64 ≡ a % 2 ^ bits
+zero_field a bits low = omega only (mod-lt a (two-pow-pos bits), two-pow-le-two-pow bits 64 low)
+
+pub set_byte : (old bit : ℕ)
+    → bit < 2
+    → old < 2 ^ 64
+    → inserted_field old (field_of 64 bit 0 7) % 2 ^ 64 ≡ old / 256 * 256 + bit
+set_byte old bit is_bit is_word = omega
+
+-- ## Turns
+
+pub turned :
+    (a count : ℕ) → a < 2 ^ 64 → (a * 2 ^ 64 + a) / 2 ^ (count % 64) % 2 ^ 64 ≡ rotate_right a count
+turned a count is_word = by_count (count % 64) (mod-lt count omega)
+  where
+    by_count : (n : ℕ)
+        → n < 64
+        → (a * 2 ^ 64 + a) / 2 ^ n % 2 ^ 64
+          ≡ (a * 2 ^ ((64 - n) % 64) + a / 2 ^ (64 - (64 - n) % 64)) % 2 ^ 64
+    by_count zero _ = omega
+    by_count (suc n) small =
+        let left : (64 - suc n) % 64 ≡ 64 - suc n = omega only small in
+        let right : 64 - (64 - suc n) ≡ suc n = omega only small in
+        let parts : a * 2 ^ 64 + a ≡ a * 2 ^ (64 - suc n) * 2 ^ suc n + a =
+          ap (λ n. n + a)
+            (ap (λ n. a * n) (sym (both_parts (suc n) (omega only small)))
+              ∙ sym (mul_assoc a (2 ^ (64 - suc n)) (2 ^ suc n))) in
+        rw (left, right, parts)
+          (ap (λ n. n % 2 ^ 64) (mul-add-div_right (two-pow-pos (suc n)) (a * 2 ^ (64 - suc n)) a))
+
+-- ## Counts
+
+pub leading : (a : ℕ) → a < 2 ^ 64 → leading_zeros 64 a ≡ count_leading_zeros 64 a
+leading zero _ = sym (count_leading_zeros-zero 64)
+leading (suc a) is_word =
+    let top = log2 (suc a) in
+    let some : eqb (suc a) 0 ≡ false = grind_qf in
+    let fits = log2_self-le (suc a) omega in
+    let below : top < 64 = grind_qf only (two-pow-le-two-pow 64 top, fits, is_word) in
+    rw some (
+      count_leading_zeros_unique 64 (suc a) (63 - top) (suc top) (omega only below)
+        (lt-log2_self (suc a)) (omega only (pow-suc 2 top, fits)))
+
+-- The zeros at the bottom are at the top once the bits are the other way around.
+reversed_size : (width a : ℕ)
+    → a < 2 ^ width
+    → (size : ℕ) × (count_trailing_zeros width a + size ≡ width)
+      × (reversed 2 width a < 2 ^ size)
+      × (2 ^ size ≤ 2 * reversed 2 width a + 1)
+unfolding reversed
+reversed_size zero a _ = (0, omega (count_trailing_zeros-le 0 a), omega, omega)
+reversed_size (suc width) a fits =
+    let (size, is, above, most) = reversed_size width (a / 2) (omega (pow-suc 2 width)) in
+    elim (odd_or_even a) [
+      | inl odd ↦
+          let up = two-pow-le-two-pow size width (omega only is) in
+          (suc width, rw (count_trailing_zeros_odd width a odd) omega,
+            rw odd (omega only (pow-suc 2 width, above, up)), rw odd (omega only (pow-suc 2 width)))
+      | inr even ↦ (size, rw (count_trailing_zeros_even width a even) (omega only is),
+          rw even (omega only above), rw even (omega only most))
+    ]
+
+pub reversed-lt : (a : ℕ) → a < 2 ^ 64 → reversed 2 64 a < 2 ^ 64
+reversed-lt a is_word =
+    let (size, is, above, _) = reversed_size 64 a is_word in
+    omega only (above, two-pow-le-two-pow size 64 (omega only is))
+
+pub trailing : (a : ℕ) → a < 2 ^ 64 → leading_zeros 64 (reversed 2 64 a) ≡ count_trailing_zeros 64 a
+trailing a is_word =
+    let (size, is, above, most) = reversed_size 64 a is_word in
+    leading _ (omega (above, two-pow-le-two-pow size 64 (omega only is)))
+    ∙ sym (count_leading_zeros_unique 64 _ _ size is above most)
+
+-- `cnt` and `addv` together count the ones of eight bytes.
+ones-le : (count a : ℕ) → ones count a ≤ count
+unfolding ones
+ones-le zero _ = omega
+ones-le (suc count) a = omega (ones-le count (a / 2))
+
+abbrev eights : ℕ → ℕ
+eights zero = 0
+eights (suc count) = suc (suc (suc (suc (suc (suc (suc (suc (eights count))))))))
+
+one_byte : (width a : ℕ)
+    → ones 8 (a % 256) + count_low_ones width (a / 256)
+      ≡ count_low_ones (suc (suc (suc (suc (suc (suc (suc (suc width)))))))) a
+unfolding ones count_low_ones
+one_byte width a =
+    omega (ap (count_low_ones width) {x = a / 256} {y = a / 2 / 2 / 2 / 2 / 2 / 2 / 2 / 2} omega)
+
+bytes : (count a : ℕ)
+    → sum_of_bytes count (each_part 256 count (ones 8) a) ≡ count_low_ones (eights count) a
+unfolding sum_of_bytes each_part count_low_ones
+bytes zero _ = refl
+bytes (suc count) a =
+    let first = ones 8 (a % 256) in
+    let rest = each_part 256 count (ones 8) (a / 256) in
+    let small : first < 256 = omega (ones-le 8 (a % 256)) in
+    let low : (first + 256 * rest) % 256 ≡ first = omega only small in
+    let high : (first + 256 * rest) / 256 ≡ rest = omega only small in
+    rw (low, high) (ap (λ n. first + n) (bytes count (a / 256)) ∙ one_byte (eights count) a)
+
+pub count-le : (width a : ℕ) → count_low_ones width a ≤ width
+unfolding count_low_ones
+count-le zero _ = omega
+count-le (suc width) a = omega (count-le width (a / 2))
+
+counts-lt : (count a : ℕ) → each_part 256 count (ones 8) a < 256 ^ count
+unfolding each_part
+counts-lt zero _ = omega
+counts-lt (suc count) a = omega (pow-suc 256 count, ones-le 8 (a % 256), counts-lt count (a / 256))
+
+-- In v18, whose other half stays clear.
+pub counted_in_vector : (a : ℕ)
+    → a < 2 ^ 64
+    → each_part 256 8 (ones 8) (a % 2 ^ 128 % 2 ^ 128) % 2 ^ 128 % 2 ^ 128
+      ≡ each_part 256 8 (ones 8) a
+counted_in_vector a is_word =
+    let same : a % 2 ^ 128 % 2 ^ 128 ≡ a = omega only is_word in rw same (omega (counts-lt 8 a))
+
+pub ones_of_word : (a : ℕ) → sum_of_bytes 8 (each_part 256 8 (ones 8) a) % 256 ≡ count_low_ones 64 a
+ones_of_word a = omega (bytes 8 a, count-le 64 a)

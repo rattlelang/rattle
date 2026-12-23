@@ -584,7 +584,7 @@ runtime_has_stubs {linked} {build} built = record {
         })
         (cc only (is_at, built.entry Routine.panic refl));
   do_overflow = λ registers is_at.
-      built.is_linux.overflows registers _ linked built.has_code built.routines.overflow
+      built.is_linux.overflows registers _ linked built.has_code.has_code built.routines.overflow
         (cc only (is_at, built.entry Routine.overflow refl));
   do_routines = λ region known _ _ _ start is_region. does built region known start is_region;
 }

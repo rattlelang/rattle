@@ -5,6 +5,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use HasFragment
+from Rattle.assembler.specs.Encoding use on_x86
 from Rattle.assembler.specs.Lemmas.Detours use loaded_directly
 from Rattle.assembler.specs.Loaded use HasText, IsLoaded, Linked, Text
 from Rattle.assembler.specs.Machine use load
@@ -16,8 +17,8 @@ from Rattle.o3_witness.specs.Witness use HasNoStubs, IsSmall, sample_limits
 from Rattle.object.specs.Code use Code, distance, fill, is_close, overwrite, relocate
 from Rattle.object.specs.Lemmas.Relocate use length-relocate
 from Rattle.object.types use
-    AddressOrStub, Compare, Fill, Function, Overflow, Panic, Remainder, Runtime, Settings, Table,
-    relocation-Field as Field, relocation-Relocation as Relocation, symbol-Symbol as Symbol
+    AddressOrStub, Compare, Fill, Function, Moves, Overflow, Panic, Remainder, Runtime, Settings,
+    Table, relocation-Field as Field, relocation-Relocation as Relocation, symbol-Symbol as Symbol
 from Rattle.tables.specs.Listings use AreListed
 from RattleLanguage.Options use is_some
 from RattleLanguage.Syntax use FunctionId
@@ -84,6 +85,8 @@ filled_bytes (AddressOrStub gap) offset place target bytes are_bytes =
       | true ↦ overwritten_bytes _ _ bytes are_bytes
       | false ↦ overwritten_bytes _ gap _ (overwritten_bytes offset 0xE9 bytes are_bytes)
     ]
+filled_bytes Moves _ _ _ bytes are_bytes =
+    overwritten_bytes _ _ _ (overwritten_bytes _ _ bytes are_bytes)
 filled_bytes _ _ _ _ bytes are_bytes = overwritten_bytes _ _ bytes are_bytes
 
 relocated_bytes :
@@ -169,6 +172,7 @@ mod _ (id : FunctionId) where
 
     abbrev pub linked : Linked
     linked = record {
+      translation = on_x86;
       text = text;
       address = address_of;
       start = slot_size;
@@ -187,7 +191,7 @@ mod _ (id : FunctionId) where
         let base = slot_size * slot in
         let fits : total_size (routine_in slot) ≤ slot_size = grind_qf only (routine_fits slot) in
         let size = length-assembled address_of (routine_in slot) base in
-        has_listing linked (routine_in slot) base (grind_qf only (routine_fits slot)) (omega only)
+        has_listing linked refl (routine_in slot) base (grind_qf only (routine_fits slot)) (omega only)
           (omega only (is_slot, fits))
           (record {
             in_user_space = omega only (is_slot, fits, size);
@@ -279,7 +283,7 @@ mod _ (id : FunctionId) where
 
       pub has_code : IsLoaded linked code_address code
       has_code =
-          loaded_directly code (omega only is_small.is_short) has_no_stubs.0 λ _. has_no_stubs.1
+          loaded_directly code refl (omega only is_small.is_short) has_no_stubs.0 λ _. has_no_stubs.1
 
       pub nothing_follows : text (code_address + length code.bytes) ≡ none
       nothing_follows =

@@ -6,7 +6,9 @@ pub mod Labels
 pub mod Joins
 pub mod Encoding
 pub mod Stubs
+pub mod Here
 pub mod Appends
+pub mod Emits
 pub mod Symbols
 pub mod Bytes
 pub mod Lengths

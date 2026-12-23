@@ -157,7 +157,7 @@ mod _ {f : Function} {arguments : List Value} {code : Code} (it : Call f argumen
       let well_formed = it.is_valid.0 in
       let (result, _, shows, has_bytes) =
         (it.x86.follows.executes it.x86.setting.image (placed it.linked) rights move.instruction
-            on.at move.next cpu.registers on.s it.x86.is_linked.has_code move.is on.shows
+            on.at move.next cpu.registers on.s it.x86.is_for it.x86.is_linked.has_code move.is on.shows
             (λ address.
               subst⁻¹ (λ (b : ℕ → ℕ). b address < 256) on.has_bytes.0
                 (well_formed.has_bytes address))

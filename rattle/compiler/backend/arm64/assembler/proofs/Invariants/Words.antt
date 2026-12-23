@@ -1,0 +1,21 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Words {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.assembler.crate.given {𝓁} as goal
+from Rattle.assembler.specs.Lemmas.Writes use go_on
+from Rattle.assembler.specs.Translated use bytes_if, words_of
+use Rattle.goal_lemmas.specs.Loops as loops
+from native.List use length, take
+from std.Bool use true
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub words-append : goal.words-append-given {0}
+words-append = record {
+  loop-inst = λ now. loops.Counted now.inst-iterator-initial now.inst-iterator λ inst-index.
+      (now.start ≡ length now.args.bytes.old)
+      × (go_on (words_of (take inst-index now.insts.now)) ≡ true)
+      × (now.bytes.old ≡ now.args.bytes.old ++ bytes_if (words_of (take inst-index now.insts.now)));
+}

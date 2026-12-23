@@ -195,7 +195,7 @@ spins it at s (same_place, same_core) =
           instruction = Relative Jump 0xfffffffb;
           next = entry it + 5;
           is =
-              (first_instruction it.linked (entry it) (Relative Jump 0xfffffffb) [] (omega only)
+              (first_instruction it.x86.is_for (entry it) (Relative Jump 0xfffffffb) [] (omega only)
                 it.is_loaded.has_text).0;
           is_inside = grind_qf;
           has_stack = refl;
@@ -241,7 +241,7 @@ mod _ {f : Function} {arguments : List Value} (it : Call f arguments aborting_co
   unfolding encode head rex_prefix opcode_bytes relative_opcode little_endian
   goes_to_panic _ _ (inr is_trap, _) = inl is_trap
   goes_to_panic _ _ (inl same_place, same_core) =
-      let (gap, is, lands) = jumps_directly it.linked (entry it) _ it.is_loaded it.has_no_stubs in
+      let (gap, is, lands) = jumps_directly it.linked it.x86.is_for (entry it) _ it.is_loaded it.has_no_stubs in
       inr (
         rw (same_place, same_core)
           (record {

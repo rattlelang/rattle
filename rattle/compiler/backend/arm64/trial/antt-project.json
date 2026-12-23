@@ -1,0 +1,14 @@
+{
+  "name": "Trial",
+  "mounts": {
+    "Rattle.assembler": "../../../../build/trial-mounts/assembler",
+    "Rattle.object": "../../../../build/trial-mounts/object",
+    "Rattle.x64_refinement": "../../../../build/trial-mounts/x64_refinement",
+    "RattleArm64": "../model",
+    "RattleFunction": "../../refinement/function",
+    "RattleLanguage": "../../../../logic/semantics/language",
+    "native": "../../../../antt/lib/native",
+    "std": "../../../../antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

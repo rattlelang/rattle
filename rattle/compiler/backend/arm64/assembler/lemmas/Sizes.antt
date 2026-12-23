@@ -1,0 +1,167 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- No instruction takes more than 128 bytes.
+
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64.specs.Codec use encode
+from Rattle.arm64.types use Access, AddOp, Cond, Inst, Reg
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Instructions use
+    Adc, Add, Address, Alu, And, Bits, Call, CallIndirect, Cmov, Cmp, Imm, Imul, Instruction, Jump,
+    JumpIf, Lea, LeaWide, Load, LoadAddress, Locked, LockedOp, Mem, Mov, MovAbs, Or, Popcnt,
+    Reg as Direct, Register, Relative, RelativeOp, Sbb, Set, Source, Store, Sub, Xor
+from Rattle.assembler.specs.Lowering use
+    access_at, add, address_to_first, also, call_through, constant, fetch_operand, first, given,
+    in_parts, is_near, jump, load_of, locked, lower, lower_atomic, opposite, push_link, second,
+    skipping, store_of, update, x
+from Rattle.assembler.specs.Translated use
+    before, bytes_if, bytes_in, on_arm64_bytes, words_in, words_of
+from Rattle.assembler.specs.Words use immediate_word, sign_extend
+from Rattle.assembler.specs.Writes use MAX_BYTES
+from Rattle.assembler.types use instruction-Width as Width
+from native.Bool use eqb, ltb
+from native.List use length, length-append
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+abbrev count : Option (List Inst) → ℕ
+count none = 0
+count (some insts) = length insts
+
+before_size : (first : Option ℕ) (rest : Option (List ℕ))
+    → length (bytes_if (before first rest)) ≤ 4 + length (bytes_if rest)
+before_size none _ = omega
+before_size (some _) none = omega
+before_size (some word) (some rest) = by_size (ltb word (2 ^ 32))
+  where
+    by_size : (is_small : Bool)
+        → length (bytes_if (cond is_small (some (word ∷ rest)) none)) ≤ 4 + length (bytes_in rest)
+    by_size true = omega
+    by_size false = omega
+
+words_size : (insts : List Inst) → length (bytes_if (words_of insts)) ≤ 4 * length insts
+words_size [] = omega
+words_size (first ∷ rest) =
+    omega only (words_size rest, before_size (encode first) (words_of rest))
+
+given_size : (given : Option (List Inst)) → length (bytes_if (words_in given)) ≤ 4 * count given
+given_size none = omega
+given_size (some insts) = words_size insts
+
+-- ## How many
+
+one_of : (is_first : Bool) (n : ℕ) (some_insts others : List Inst)
+    → length some_insts ≤ n
+    → length others ≤ n
+    → length (cond is_first some_insts others) ≤ n
+one_of true _ _ _ first _ = first
+one_of false _ _ _ _ other = other
+
+few_constant : (rd : Reg) (n : ℕ) → length (constant rd n) ≤ 4
+few_constant rd n =
+    one_of (ltb n 65536) 4 _ _ omega
+      (one_of (ltb (2 ^ 64 - 1 - n) 65536) 4 _ (in_parts rd n) omega omega)
+
+few_words_for_address : (offset : ℕ) (last : Inst) → length (constant second offset ++ [ last ]) ≤ 5
+few_words_for_address offset last =
+    omega only (length-append (constant second offset) [ last ], few_constant second offset)
+
+few_accesses : (access : Access) (rt : Reg) (a : Address) → length (access_at access rt a) ≤ 5
+few_accesses access rt a =
+    one_of (is_near a.offset) 5 _ _ omega (few_words_for_address (immediate_word a.offset) _)
+
+few_operand : (from : Source) → length (fetch_operand from) ≤ 5
+few_operand (Direct _) = omega
+few_operand (Mem a) = few_accesses Access.Load64 second a
+few_operand (Imm n) = omega only (few_constant second (immediate_word n))
+
+few_after : (n : ℕ) (insts more : List Inst)
+    → length insts ≤ n
+    → n + length more ≤ 32
+    → length (insts ++ more) ≤ 32
+few_after _ insts more first all = omega only (first, all, length-append insts more)
+
+few_updates : (op : LockedOp) (width : Width) (r : Register) → length (update op width r) ≤ 3
+few_updates LockedOp.Swap _ _ = omega
+few_updates LockedOp.Add _ _ = omega
+few_updates LockedOp.CompareSwap _ _ = omega
+
+few_locked : (op : LockedOp) (width : Width) (a : Address) (r : Register)
+    → length (locked op width a r) ≤ 32
+few_locked op width a r =
+    omega only (length-append (address_to_first a) (update op width r), few_updates op width r,
+      few_words_for_address (immediate_word a.offset) (add AddOp.Add first (x a.base) second))
+
+few_given : (test : Option Cond) (insts : Cond → List Inst)
+    → ((c : Cond) → length (insts c) ≤ 32)
+    → count (given test insts) ≤ 32
+few_given none _ _ = omega
+few_given (some c) _ all = all c
+
+few_jumps : (op : RelativeOp) (distance : ℕ) → count (lower (Relative op distance)) ≤ 32
+few_jumps (LoadAddress _) _ = omega
+few_jumps Jump distance = by_last (jump distance)
+  where
+    by_last : (last : Option Inst) → count (also [] last) ≤ 32
+    by_last none = omega
+    by_last (some _) = omega
+few_jumps Call distance = by_last (jump distance)
+  where
+    by_last : (last : Option Inst) → count (also push_link last) ≤ 32
+    by_last none = omega
+    by_last (some _) = omega
+few_jumps (JumpIf c) distance = by_both (opposite c) (jump distance)
+  where
+    by_both : (test : Option Cond) (last : Option Inst) → count (skipping test last) ≤ 32
+    by_both none _ = omega
+    by_both (some _) none = omega
+    by_both (some _) (some _) = omega
+
+few_through : (is_top : Bool) (r : Register) → length (call_through is_top r) ≤ 32
+few_through true _ = omega
+few_through false _ = omega
+
+few : (i : Instruction) → count (lower i) ≤ 32
+few (Mov _ (Direct _)) = omega
+few (Mov r (Mem a)) = omega only (few_accesses Access.Load64 (x r) a)
+few (Mov r (Imm n)) = omega only (few_constant (x r) (immediate_word n))
+few (MovAbs r n) = omega only (few_constant (x r) n)
+few (Lea _ a) = few_after 4 _ _ (few_constant second (immediate_word a.offset)) omega
+few (LeaWide _ n) = few_after 4 _ _ (few_constant second (sign_extend 32 n)) omega
+few (Load r w a) = omega only (few_accesses (load_of w) (x r) a)
+few (Store w a r) = omega only (few_accesses (store_of w) (x r) a)
+few (Alu Add _ from) = few_after 5 _ _ (few_operand from) omega
+few (Alu Sub _ from) = few_after 5 _ _ (few_operand from) omega
+few (Alu Cmp _ from) = few_after 5 _ _ (few_operand from) omega
+few (Alu Adc _ from) = few_after 5 _ _ (few_operand from) omega
+few (Alu Sbb _ from) = few_after 5 _ _ (few_operand from) omega
+few (Alu And _ from) = few_after 5 _ _ (few_operand from) omega
+few (Alu Or _ from) = few_after 5 _ _ (few_operand from) omega
+few (Alu Xor _ from) = few_after 5 _ _ (few_operand from) omega
+few (Imul _ from) = few_after 5 _ _ (few_operand from) omega
+few (Set c _) = few_given (opposite c) _ λ _. omega
+few (Cmov c _ _) = few_given (opposite c) _ λ _. omega
+few (Bits Popcnt _ _) = omega
+few (Bits _ _ _) = omega
+few (Relative op distance) = few_jumps op distance
+few (CallIndirect r) = few_through (eqb (number r) 4) r
+few (Locked op w a r) = few_locked op w a r
+few _ = omega
+
+few_atomic : (i : Instruction) → count (lower_atomic i) ≤ 32
+few_atomic (Load _ _ a) = few_after 5 _ _ (few_words_for_address (immediate_word a.offset) _) omega
+few_atomic (Mov _ (Mem a)) =
+    few_after 5 _ _ (few_words_for_address (immediate_word a.offset) _) omega
+few_atomic (Store _ a _) =
+    few_after 5 _ _ (few_words_for_address (immediate_word a.offset) _) omega
+few_atomic (Locked op w a r) = few_locked op w a r
+few_atomic (Mov _ (Direct _)) = omega
+few_atomic (Mov _ (Imm _)) = omega
+few_atomic _ = omega
+
+pub is_brief : (is_atomic : Bool) (i : Instruction)
+    → length (on_arm64_bytes is_atomic i) ≤ MAX_BYTES
+is_brief false i = omega only (given_size (lower i), few i)
+is_brief true i = omega only (given_size (lower_atomic i), few_atomic i)

@@ -48,9 +48,9 @@ swapped_is_written = record {
   is_emitted = λ linked x86 entry loaded start.
       let before = first x86 swapped entry start in
       let (copies, rest) =
-        first_instruction linked entry (Mov Rax (Reg Rsi)) [ 0x48, 0x2b, 0xc7, 0xc3 ] tt
+        first_instruction x86.is_for entry (Mov Rax (Reg Rsi)) [ 0x48, 0x2b, 0xc7, 0xc3 ] tt
           loaded.has_text in
-      let (subtracts, last) = first_instruction linked _ (Alu Sub Rax (Reg Rdi)) [ 0xc3 ] tt rest in
+      let (subtracts, last) = first_instruction x86.is_for _ (Alu Sub Rax (Reg Rdi)) [ 0xc3 ] tt rest in
       let is_word = x86.follows.are_words start.registers in
       let leftovers : Junk =
         λ index.
@@ -67,7 +67,7 @@ swapped_is_written = record {
                   λ _.
                     computes _ subtracts (tt, refl) (λ _. refl)
                       λ _. is_silent leftovers (
-                        leaves (first_instruction linked _ Ret [] tt last).0
+                        leaves (first_instruction x86.is_for _ Ret [] tt last).0
                           (record { stack = refl; saved = refl; bytes = refl })
                           (is_difference _ _ (is_word Rsi) (is_word Rdi),
                             settled-unknown _ (is_word Rdx),

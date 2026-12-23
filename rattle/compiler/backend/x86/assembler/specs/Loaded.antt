@@ -3,7 +3,11 @@
 
 -- Code once it is linked and in memory.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Encoding use Translation
+from Rattle.assembler.specs.Here use IsHere
+pub from Rattle.assembler.specs.Words use displace, rotate_right
+unfoldable pub from Rattle.assembler.specs.Words use sign_extend
 from Rattle.base.specs.Text use Bytes
 from Rattle.object.specs.Code use Code, field_value, is_close, is_near, relocate, width
 from Rattle.object.specs.Stubs use jump_end, or_stub, stub, suits_stub, way_back
@@ -11,8 +15,6 @@ from Rattle.object.types use
     FarHigh, FarLow, relocation-Field as Field, relocation-Relocation as Relocation,
     symbol-Symbol as Symbol
 from RattleLemmas.Quantifiers use All
-from RattleLemmas.Tests use if◌then◌else◌
-from native.Bool use ltb
 from native.List use get_or, length
 from std.Bool use false, true
 from std.List use map
@@ -32,6 +34,7 @@ pub record HasText (text : Text) (address : ℕ) (bytes : Bytes) : Type 0 where
 
 -- A linked program in memory.
 pub record Linked : Type 0 where
+  pub translation : Translation
   pub text : Text
   pub address : Symbol → ℕ
   pub start : ℕ
@@ -85,19 +88,9 @@ Arrives image detours base r =
 -- ## Code
 
 pub record IsLoaded (image : Linked) (base : ℕ) (code : Code) : Type 0 where
+  pub is_here :
+      IsHere image.translation image.address base (length code.bytes) code.relocations
   pub detours : Detours
   pub is_inside : (image.start ≤ base) × (base + length code.bytes ≤ image.end)
   pub has_text : HasText image.text base (linked_bytes image detours base code)
   pub reaches : All (Arrives image detours base) code.relocations
-
-unfoldable pub sign_extend : (bits a : ℕ) → ℕ
-sign_extend bits a =
-    let low = a % 2 ^ bits in if ltb low (2 ^ (bits - 1)) then low else low + (2 ^ 64 - 2 ^ bits)
-
--- An address plus a signed offset of 32 bits.
-abbrev pub displace : (address offset : ℕ) → ℕ
-displace address offset = (address + sign_extend 32 offset) % 2 ^ 64
-
-abbrev pub rotate_right : (word count : ℕ) → ℕ
-rotate_right word count =
-    let left = (64 - count % 64) % 64 in (word * 2 ^ left + word / 2 ^ (64 - left)) % 2 ^ 64

@@ -80,7 +80,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
   Bases chain n r depth it =
       (from : ℕ) (s : Core)
       → Suits chain r
-      → At linked.text it.0 from
+      → At linked it.0 from
       → IsAt station.frame station.stack bytes s
       → Runs goal {w = w} it.0 from s
           λ t. (effective (over r it.1) t ≡ n) × Changed station.stack depth (changes chain r) s t
@@ -88,7 +88,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
   -- For code that works in `rax`.
   in_rax : {n : ℕ} (code : ℕ → Code)
       → ((depth from : ℕ) (s : Core)
-          → At linked.text (code depth) from
+          → At linked (code depth) from
           → IsAt station.frame station.stack bytes s
           → Runs goal {w = w}
               (code depth)
@@ -105,7 +105,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
       → AllIn station.rights.may_read n (byte_count width)
       → Suits chain r
       → let code = it.0 ++ emit (Load r width (over r it.1)) in
-        At linked.text code from
+        At linked code from
         → IsAt station.frame station.stack bytes s
         → Runs goal {w = w} code from s λ t.
           (t.register r ≡ read (byte_count width) n bytes)
@@ -336,7 +336,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
       (can : CanCompute station.frame station.rights bytes word)
       (at : IsAt station.frame station.stack bytes s) where
     pub word_runs :
-        At linked.text (word_code station.frame.places word depth) from
+        At linked (word_code station.frame.places word depth) from
         → Runs goal {w = w}
             (word_code station.frame.places word depth)
             from s
@@ -347,7 +347,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
 
     pub jump_if_zero_runs : (distance : ℕ)
         → let code = jump_if_zero station.frame.places word depth distance in
-          At linked.text code from
+          At linked code from
           → IsUserAddress (past code from + distance)
           → (value station.frame bytes word ≡ 0
               → (t : Core) → Changed station.stack depth is_working s t

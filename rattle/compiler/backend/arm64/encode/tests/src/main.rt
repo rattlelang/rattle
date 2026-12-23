@@ -1,0 +1,1709 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Encodes and decodes what `compare.py` asks for, which compares the answers with an assembler's.
+//! A question and an answer are ten numbers of 64 bits each. The first is a form of `Inst`, counted
+//! from 0, and the others are its operands in order. A register is its number, or 31 for `Sp` and 32 for `Zr`.
+
+#![dialect(Rust)]
+
+use arm64::*;
+use std::io::{self, Read, Write};
+
+/// The first number of a question that isn't an instruction.
+const DECODE: i64 = 100;
+const MASK_OF: i64 = 101;
+const RETARGET: i64 = 102;
+const WITH_LOW12: i64 = 103;
+const MASK_VALUE: i64 = 104;
+const SHORTHAND: i64 = 105;
+
+fn reg(n: i64) -> Reg {
+    match n {
+        31 => Reg::Sp,
+        32 => Reg::Zr,
+        _ => Reg::X { n: n as u32 },
+    }
+}
+
+fn from_reg(r: Reg) -> i64 {
+    match r {
+        Reg::X { n } => n as i64,
+        Reg::Sp => 31,
+        Reg::Zr => 32,
+    }
+}
+
+fn width(n: i64) -> Width {
+    match n {
+        0 => Width::W32,
+        _ => Width::W64,
+    }
+}
+
+fn from_width(op: Width) -> i64 {
+    match op {
+        Width::W32 => 0,
+        Width::W64 => 1,
+    }
+}
+
+fn cond(n: i64) -> Cond {
+    match n {
+        0 => Cond::Eq,
+        1 => Cond::Ne,
+        2 => Cond::Cs,
+        3 => Cond::Cc,
+        4 => Cond::Mi,
+        5 => Cond::Pl,
+        6 => Cond::Vs,
+        7 => Cond::Vc,
+        8 => Cond::Hi,
+        9 => Cond::Ls,
+        10 => Cond::Ge,
+        11 => Cond::Lt,
+        12 => Cond::Gt,
+        _ => Cond::Le,
+    }
+}
+
+fn from_cond(op: Cond) -> i64 {
+    match op {
+        Cond::Eq => 0,
+        Cond::Ne => 1,
+        Cond::Cs => 2,
+        Cond::Cc => 3,
+        Cond::Mi => 4,
+        Cond::Pl => 5,
+        Cond::Vs => 6,
+        Cond::Vc => 7,
+        Cond::Hi => 8,
+        Cond::Ls => 9,
+        Cond::Ge => 10,
+        Cond::Lt => 11,
+        Cond::Gt => 12,
+        Cond::Le => 13,
+    }
+}
+
+fn shift(n: i64) -> Shift {
+    match n {
+        0 => Shift::Lsl,
+        1 => Shift::Lsr,
+        2 => Shift::Asr,
+        _ => Shift::Ror,
+    }
+}
+
+fn from_shift(op: Shift) -> i64 {
+    match op {
+        Shift::Lsl => 0,
+        Shift::Lsr => 1,
+        Shift::Asr => 2,
+        Shift::Ror => 3,
+    }
+}
+
+fn extend(n: i64) -> Extend {
+    match n {
+        0 => Extend::Uxtb,
+        1 => Extend::Uxth,
+        2 => Extend::Uxtw,
+        3 => Extend::Uxtx,
+        4 => Extend::Sxtb,
+        5 => Extend::Sxth,
+        6 => Extend::Sxtw,
+        _ => Extend::Sxtx,
+    }
+}
+
+fn from_extend(op: Extend) -> i64 {
+    match op {
+        Extend::Uxtb => 0,
+        Extend::Uxth => 1,
+        Extend::Uxtw => 2,
+        Extend::Uxtx => 3,
+        Extend::Sxtb => 4,
+        Extend::Sxth => 5,
+        Extend::Sxtw => 6,
+        Extend::Sxtx => 7,
+    }
+}
+
+fn move_op(n: i64) -> MoveOp {
+    match n {
+        0 => MoveOp::Movn,
+        1 => MoveOp::Movz,
+        _ => MoveOp::Movk,
+    }
+}
+
+fn from_move_op(op: MoveOp) -> i64 {
+    match op {
+        MoveOp::Movn => 0,
+        MoveOp::Movz => 1,
+        MoveOp::Movk => 2,
+    }
+}
+
+fn add_op(n: i64) -> AddOp {
+    match n {
+        0 => AddOp::Add,
+        1 => AddOp::Adds,
+        2 => AddOp::Sub,
+        _ => AddOp::Subs,
+    }
+}
+
+fn from_add_op(op: AddOp) -> i64 {
+    match op {
+        AddOp::Add => 0,
+        AddOp::Adds => 1,
+        AddOp::Sub => 2,
+        AddOp::Subs => 3,
+    }
+}
+
+fn mask_op(n: i64) -> MaskOp {
+    match n {
+        0 => MaskOp::And,
+        1 => MaskOp::Orr,
+        2 => MaskOp::Eor,
+        _ => MaskOp::Ands,
+    }
+}
+
+fn from_mask_op(op: MaskOp) -> i64 {
+    match op {
+        MaskOp::And => 0,
+        MaskOp::Orr => 1,
+        MaskOp::Eor => 2,
+        MaskOp::Ands => 3,
+    }
+}
+
+fn logic_op(n: i64) -> LogicOp {
+    match n {
+        0 => LogicOp::And,
+        1 => LogicOp::Bic,
+        2 => LogicOp::Orr,
+        3 => LogicOp::Orn,
+        4 => LogicOp::Eor,
+        5 => LogicOp::Eon,
+        6 => LogicOp::Ands,
+        _ => LogicOp::Bics,
+    }
+}
+
+fn from_logic_op(op: LogicOp) -> i64 {
+    match op {
+        LogicOp::And => 0,
+        LogicOp::Bic => 1,
+        LogicOp::Orr => 2,
+        LogicOp::Orn => 3,
+        LogicOp::Eor => 4,
+        LogicOp::Eon => 5,
+        LogicOp::Ands => 6,
+        LogicOp::Bics => 7,
+    }
+}
+
+fn field_op(n: i64) -> FieldOp {
+    match n {
+        0 => FieldOp::Sbfm,
+        1 => FieldOp::Bfm,
+        _ => FieldOp::Ubfm,
+    }
+}
+
+fn from_field_op(op: FieldOp) -> i64 {
+    match op {
+        FieldOp::Sbfm => 0,
+        FieldOp::Bfm => 1,
+        FieldOp::Ubfm => 2,
+    }
+}
+
+fn two_op(n: i64) -> TwoOp {
+    match n {
+        0 => TwoOp::Udiv,
+        1 => TwoOp::Sdiv,
+        2 => TwoOp::Lsl,
+        3 => TwoOp::Lsr,
+        4 => TwoOp::Asr,
+        _ => TwoOp::Ror,
+    }
+}
+
+fn from_two_op(op: TwoOp) -> i64 {
+    match op {
+        TwoOp::Udiv => 0,
+        TwoOp::Sdiv => 1,
+        TwoOp::Lsl => 2,
+        TwoOp::Lsr => 3,
+        TwoOp::Asr => 4,
+        TwoOp::Ror => 5,
+    }
+}
+
+fn one_op(n: i64) -> OneOp {
+    match n {
+        0 => OneOp::Rbit,
+        1 => OneOp::Rev16,
+        2 => OneOp::Rev32,
+        3 => OneOp::Rev64,
+        4 => OneOp::Clz,
+        _ => OneOp::Cls,
+    }
+}
+
+fn from_one_op(op: OneOp) -> i64 {
+    match op {
+        OneOp::Rbit => 0,
+        OneOp::Rev16 => 1,
+        OneOp::Rev32 => 2,
+        OneOp::Rev64 => 3,
+        OneOp::Clz => 4,
+        OneOp::Cls => 5,
+    }
+}
+
+fn mul_op(n: i64) -> MulOp {
+    match n {
+        0 => MulOp::Madd,
+        _ => MulOp::Msub,
+    }
+}
+
+fn from_mul_op(op: MulOp) -> i64 {
+    match op {
+        MulOp::Madd => 0,
+        MulOp::Msub => 1,
+    }
+}
+
+fn long_op(n: i64) -> LongOp {
+    match n {
+        0 => LongOp::Smaddl,
+        1 => LongOp::Smsubl,
+        2 => LongOp::Umaddl,
+        _ => LongOp::Umsubl,
+    }
+}
+
+fn from_long_op(op: LongOp) -> i64 {
+    match op {
+        LongOp::Smaddl => 0,
+        LongOp::Smsubl => 1,
+        LongOp::Umaddl => 2,
+        LongOp::Umsubl => 3,
+    }
+}
+
+fn select_op(n: i64) -> SelectOp {
+    match n {
+        0 => SelectOp::Csel,
+        1 => SelectOp::Csinc,
+        2 => SelectOp::Csinv,
+        _ => SelectOp::Csneg,
+    }
+}
+
+fn from_select_op(op: SelectOp) -> i64 {
+    match op {
+        SelectOp::Csel => 0,
+        SelectOp::Csinc => 1,
+        SelectOp::Csinv => 2,
+        SelectOp::Csneg => 3,
+    }
+}
+
+fn access(n: i64) -> Access {
+    match n {
+        0 => Access::Store8,
+        1 => Access::Load8,
+        2 => Access::Signed8To64,
+        3 => Access::Signed8To32,
+        4 => Access::Store16,
+        5 => Access::Load16,
+        6 => Access::Signed16To64,
+        7 => Access::Signed16To32,
+        8 => Access::Store32,
+        9 => Access::Load32,
+        10 => Access::Signed32To64,
+        11 => Access::Store64,
+        _ => Access::Load64,
+    }
+}
+
+fn from_access(op: Access) -> i64 {
+    match op {
+        Access::Store8 => 0,
+        Access::Load8 => 1,
+        Access::Signed8To64 => 2,
+        Access::Signed8To32 => 3,
+        Access::Store16 => 4,
+        Access::Load16 => 5,
+        Access::Signed16To64 => 6,
+        Access::Signed16To32 => 7,
+        Access::Store32 => 8,
+        Access::Load32 => 9,
+        Access::Signed32To64 => 10,
+        Access::Store64 => 11,
+        Access::Load64 => 12,
+    }
+}
+
+fn near(n: i64) -> Near {
+    match n {
+        0 => Near::Offset,
+        1 => Near::Post,
+        _ => Near::Pre,
+    }
+}
+
+fn from_near(op: Near) -> i64 {
+    match op {
+        Near::Offset => 0,
+        Near::Post => 1,
+        Near::Pre => 2,
+    }
+}
+
+fn pair_op(n: i64) -> PairOp {
+    match n {
+        0 => PairOp::Store32,
+        1 => PairOp::Load32,
+        2 => PairOp::Signed32To64,
+        3 => PairOp::Store64,
+        _ => PairOp::Load64,
+    }
+}
+
+fn from_pair_op(op: PairOp) -> i64 {
+    match op {
+        PairOp::Store32 => 0,
+        PairOp::Load32 => 1,
+        PairOp::Signed32To64 => 2,
+        PairOp::Store64 => 3,
+        PairOp::Load64 => 4,
+    }
+}
+
+fn jump_op(n: i64) -> JumpOp {
+    match n {
+        0 => JumpOp::Br,
+        1 => JumpOp::Blr,
+        _ => JumpOp::Ret,
+    }
+}
+
+fn from_jump_op(op: JumpOp) -> i64 {
+    match op {
+        JumpOp::Br => 0,
+        JumpOp::Blr => 1,
+        JumpOp::Ret => 2,
+    }
+}
+
+fn size(n: i64) -> Size {
+    match n {
+        0 => Size::B1,
+        1 => Size::B2,
+        2 => Size::B4,
+        _ => Size::B8,
+    }
+}
+
+fn from_size(op: Size) -> i64 {
+    match op {
+        Size::B1 => 0,
+        Size::B2 => 1,
+        Size::B4 => 2,
+        Size::B8 => 3,
+    }
+}
+
+fn atomic_op(n: i64) -> AtomicOp {
+    match n {
+        0 => AtomicOp::Add,
+        1 => AtomicOp::Clear,
+        2 => AtomicOp::Xor,
+        3 => AtomicOp::Set,
+        4 => AtomicOp::SignedMax,
+        5 => AtomicOp::SignedMin,
+        6 => AtomicOp::UnsignedMax,
+        7 => AtomicOp::UnsignedMin,
+        _ => AtomicOp::Swap,
+    }
+}
+
+fn from_atomic_op(op: AtomicOp) -> i64 {
+    match op {
+        AtomicOp::Add => 0,
+        AtomicOp::Clear => 1,
+        AtomicOp::Xor => 2,
+        AtomicOp::Set => 3,
+        AtomicOp::SignedMax => 4,
+        AtomicOp::SignedMin => 5,
+        AtomicOp::UnsignedMax => 6,
+        AtomicOp::UnsignedMin => 7,
+        AtomicOp::Swap => 8,
+    }
+}
+
+fn float(n: i64) -> Float {
+    match n {
+        0 => Float::F32,
+        _ => Float::F64,
+    }
+}
+
+fn from_float(op: Float) -> i64 {
+    match op {
+        Float::F32 => 0,
+        Float::F64 => 1,
+    }
+}
+
+fn float_two_op(n: i64) -> FloatTwoOp {
+    match n {
+        0 => FloatTwoOp::Fmul,
+        1 => FloatTwoOp::Fdiv,
+        2 => FloatTwoOp::Fadd,
+        3 => FloatTwoOp::Fsub,
+        4 => FloatTwoOp::Fmax,
+        5 => FloatTwoOp::Fmin,
+        6 => FloatTwoOp::Fmaxnm,
+        7 => FloatTwoOp::Fminnm,
+        _ => FloatTwoOp::Fnmul,
+    }
+}
+
+fn from_float_two_op(op: FloatTwoOp) -> i64 {
+    match op {
+        FloatTwoOp::Fmul => 0,
+        FloatTwoOp::Fdiv => 1,
+        FloatTwoOp::Fadd => 2,
+        FloatTwoOp::Fsub => 3,
+        FloatTwoOp::Fmax => 4,
+        FloatTwoOp::Fmin => 5,
+        FloatTwoOp::Fmaxnm => 6,
+        FloatTwoOp::Fminnm => 7,
+        FloatTwoOp::Fnmul => 8,
+    }
+}
+
+fn float_one_op(n: i64) -> FloatOneOp {
+    match n {
+        0 => FloatOneOp::Fmov,
+        1 => FloatOneOp::Fabs,
+        2 => FloatOneOp::Fneg,
+        3 => FloatOneOp::Fsqrt,
+        4 => FloatOneOp::Frintn,
+        5 => FloatOneOp::Frintp,
+        6 => FloatOneOp::Frintm,
+        7 => FloatOneOp::Frintz,
+        8 => FloatOneOp::Frinta,
+        9 => FloatOneOp::Frintx,
+        _ => FloatOneOp::Frinti,
+    }
+}
+
+fn from_float_one_op(op: FloatOneOp) -> i64 {
+    match op {
+        FloatOneOp::Fmov => 0,
+        FloatOneOp::Fabs => 1,
+        FloatOneOp::Fneg => 2,
+        FloatOneOp::Fsqrt => 3,
+        FloatOneOp::Frintn => 4,
+        FloatOneOp::Frintp => 5,
+        FloatOneOp::Frintm => 6,
+        FloatOneOp::Frintz => 7,
+        FloatOneOp::Frinta => 8,
+        FloatOneOp::Frintx => 9,
+        FloatOneOp::Frinti => 10,
+    }
+}
+
+fn fused_op(n: i64) -> FusedOp {
+    match n {
+        0 => FusedOp::Fmadd,
+        1 => FusedOp::Fmsub,
+        2 => FusedOp::Fnmadd,
+        _ => FusedOp::Fnmsub,
+    }
+}
+
+fn from_fused_op(op: FusedOp) -> i64 {
+    match op {
+        FusedOp::Fmadd => 0,
+        FusedOp::Fmsub => 1,
+        FusedOp::Fnmadd => 2,
+        FusedOp::Fnmsub => 3,
+    }
+}
+
+fn rounding(n: i64) -> Rounding {
+    match n {
+        0 => Rounding::Nearest,
+        1 => Rounding::Up,
+        2 => Rounding::Down,
+        _ => Rounding::Zero,
+    }
+}
+
+fn from_rounding(op: Rounding) -> i64 {
+    match op {
+        Rounding::Nearest => 0,
+        Rounding::Up => 1,
+        Rounding::Down => 2,
+        Rounding::Zero => 3,
+    }
+}
+
+fn vector_access(n: i64) -> VectorAccess {
+    match n {
+        0 => VectorAccess::Store8,
+        1 => VectorAccess::Load8,
+        2 => VectorAccess::Store128,
+        3 => VectorAccess::Load128,
+        4 => VectorAccess::Store16,
+        5 => VectorAccess::Load16,
+        6 => VectorAccess::Store32,
+        7 => VectorAccess::Load32,
+        8 => VectorAccess::Store64,
+        _ => VectorAccess::Load64,
+    }
+}
+
+fn from_vector_access(op: VectorAccess) -> i64 {
+    match op {
+        VectorAccess::Store8 => 0,
+        VectorAccess::Load8 => 1,
+        VectorAccess::Store128 => 2,
+        VectorAccess::Load128 => 3,
+        VectorAccess::Store16 => 4,
+        VectorAccess::Load16 => 5,
+        VectorAccess::Store32 => 6,
+        VectorAccess::Load32 => 7,
+        VectorAccess::Store64 => 8,
+        VectorAccess::Load64 => 9,
+    }
+}
+
+fn inst(at: &[i64]) -> Inst {
+    match at[0] {
+        0 => Inst::Move {
+            op: move_op(at[1]),
+            width: width(at[2]),
+            rd: reg(at[3]),
+            value: at[4] as u32,
+            shift: at[5] as u32,
+        },
+        1 => Inst::AddImm {
+            op: add_op(at[1]),
+            width: width(at[2]),
+            rd: reg(at[3]),
+            rn: reg(at[4]),
+            value: at[5] as u32,
+            high: at[6] == 1,
+        },
+        2 => Inst::AddReg {
+            op: add_op(at[1]),
+            width: width(at[2]),
+            rd: reg(at[3]),
+            rn: reg(at[4]),
+            rm: reg(at[5]),
+            shift: shift(at[6]),
+            amount: at[7] as u32,
+        },
+        3 => Inst::AddExtended {
+            op: add_op(at[1]),
+            width: width(at[2]),
+            rd: reg(at[3]),
+            rn: reg(at[4]),
+            rm: reg(at[5]),
+            extend: extend(at[6]),
+            amount: at[7] as u32,
+        },
+        4 => Inst::LogicImm {
+            op: mask_op(at[1]),
+            width: width(at[2]),
+            rd: reg(at[3]),
+            rn: reg(at[4]),
+            mask: Mask {
+                wide: at[5] == 1,
+                turn: at[6] as u32,
+                size: at[7] as u32,
+            },
+        },
+        5 => Inst::LogicReg {
+            op: logic_op(at[1]),
+            width: width(at[2]),
+            rd: reg(at[3]),
+            rn: reg(at[4]),
+            rm: reg(at[5]),
+            shift: shift(at[6]),
+            amount: at[7] as u32,
+        },
+        6 => Inst::Field {
+            op: field_op(at[1]),
+            width: width(at[2]),
+            rd: reg(at[3]),
+            rn: reg(at[4]),
+            turn: at[5] as u32,
+            last: at[6] as u32,
+        },
+        7 => Inst::Extract {
+            width: width(at[1]),
+            rd: reg(at[2]),
+            rn: reg(at[3]),
+            rm: reg(at[4]),
+            low: at[5] as u32,
+        },
+        8 => Inst::Two {
+            op: two_op(at[1]),
+            width: width(at[2]),
+            rd: reg(at[3]),
+            rn: reg(at[4]),
+            rm: reg(at[5]),
+        },
+        9 => Inst::One {
+            op: one_op(at[1]),
+            width: width(at[2]),
+            rd: reg(at[3]),
+            rn: reg(at[4]),
+        },
+        10 => Inst::Multiply {
+            op: mul_op(at[1]),
+            width: width(at[2]),
+            rd: reg(at[3]),
+            rn: reg(at[4]),
+            rm: reg(at[5]),
+            ra: reg(at[6]),
+        },
+        11 => Inst::MultiplyLong {
+            op: long_op(at[1]),
+            rd: reg(at[2]),
+            rn: reg(at[3]),
+            rm: reg(at[4]),
+            ra: reg(at[5]),
+        },
+        12 => Inst::MultiplyHigh {
+            signed: at[1] == 1,
+            rd: reg(at[2]),
+            rn: reg(at[3]),
+            rm: reg(at[4]),
+        },
+        13 => Inst::Select {
+            op: select_op(at[1]),
+            width: width(at[2]),
+            rd: reg(at[3]),
+            rn: reg(at[4]),
+            rm: reg(at[5]),
+            cond: cond(at[6]),
+        },
+        14 => Inst::Memory {
+            access: access(at[1]),
+            rt: reg(at[2]),
+            rn: reg(at[3]),
+            offset: at[4] as u32,
+        },
+        15 => Inst::MemoryNear {
+            near: near(at[1]),
+            access: access(at[2]),
+            rt: reg(at[3]),
+            rn: reg(at[4]),
+            offset: at[5] as i32,
+        },
+        16 => Inst::MemoryIndexed {
+            access: access(at[1]),
+            rt: reg(at[2]),
+            rn: reg(at[3]),
+            rm: reg(at[4]),
+            extend: extend(at[5]),
+            scaled: at[6] == 1,
+        },
+        17 => Inst::Pair {
+            op: pair_op(at[1]),
+            near: near(at[2]),
+            rt: reg(at[3]),
+            other: reg(at[4]),
+            rn: reg(at[5]),
+            offset: at[6] as i32,
+        },
+        18 => Inst::Branch {
+            link: at[1] == 1,
+            offset: at[2] as i32,
+        },
+        19 => Inst::BranchIf {
+            cond: cond(at[1]),
+            offset: at[2] as i32,
+        },
+        20 => Inst::BranchZero {
+            nonzero: at[1] == 1,
+            width: width(at[2]),
+            rt: reg(at[3]),
+            offset: at[4] as i32,
+        },
+        21 => Inst::BranchBit {
+            nonzero: at[1] == 1,
+            rt: reg(at[2]),
+            bit: at[3] as u32,
+            offset: at[4] as i32,
+        },
+        22 => Inst::BranchReg {
+            op: jump_op(at[1]),
+            rn: reg(at[2]),
+        },
+        23 => Inst::Address {
+            rd: reg(at[1]),
+            offset: at[2] as i32,
+        },
+        24 => Inst::AddressPage {
+            rd: reg(at[1]),
+            pages: at[2] as i32,
+        },
+        25 => Inst::Break { code: at[1] as u32 },
+        26 => Inst::SystemCall { code: at[1] as u32 },
+        27 => Inst::Nop,
+        28 => Inst::LoadAcquire {
+            size: size(at[1]),
+            exclusive: at[2] == 1,
+            rt: reg(at[3]),
+            rn: reg(at[4]),
+        },
+        29 => Inst::StoreRelease {
+            size: size(at[1]),
+            rt: reg(at[2]),
+            rn: reg(at[3]),
+        },
+        30 => Inst::StoreExclusive {
+            size: size(at[1]),
+            status: reg(at[2]),
+            rt: reg(at[3]),
+            rn: reg(at[4]),
+        },
+        31 => Inst::Atomic {
+            op: atomic_op(at[1]),
+            size: size(at[2]),
+            rs: reg(at[3]),
+            rt: reg(at[4]),
+            rn: reg(at[5]),
+        },
+        32 => Inst::CompareSwap {
+            size: size(at[1]),
+            rs: reg(at[2]),
+            rt: reg(at[3]),
+            rn: reg(at[4]),
+        },
+        33 => Inst::Barrier,
+        34 => Inst::ThreadPointer { rd: reg(at[1]) },
+        35 => Inst::FloatTwo {
+            op: float_two_op(at[1]),
+            float: float(at[2]),
+            rd: Vreg { n: at[3] as u32 },
+            rn: Vreg { n: at[4] as u32 },
+            rm: Vreg { n: at[5] as u32 },
+        },
+        36 => Inst::FloatOne {
+            op: float_one_op(at[1]),
+            float: float(at[2]),
+            rd: Vreg { n: at[3] as u32 },
+            rn: Vreg { n: at[4] as u32 },
+        },
+        37 => Inst::FloatConvert {
+            from: float(at[1]),
+            rd: Vreg { n: at[2] as u32 },
+            rn: Vreg { n: at[3] as u32 },
+        },
+        38 => Inst::FloatCompare {
+            float: float(at[1]),
+            rn: Vreg { n: at[2] as u32 },
+            rm: Vreg { n: at[3] as u32 },
+        },
+        39 => Inst::FloatSelect {
+            float: float(at[1]),
+            rd: Vreg { n: at[2] as u32 },
+            rn: Vreg { n: at[3] as u32 },
+            rm: Vreg { n: at[4] as u32 },
+            cond: cond(at[5]),
+        },
+        40 => Inst::FloatFused {
+            op: fused_op(at[1]),
+            float: float(at[2]),
+            rd: Vreg { n: at[3] as u32 },
+            rn: Vreg { n: at[4] as u32 },
+            rm: Vreg { n: at[5] as u32 },
+            ra: Vreg { n: at[6] as u32 },
+        },
+        41 => Inst::FloatToInt {
+            rounding: rounding(at[1]),
+            signed: at[2] == 1,
+            width: width(at[3]),
+            float: float(at[4]),
+            rd: reg(at[5]),
+            rn: Vreg { n: at[6] as u32 },
+        },
+        42 => Inst::IntToFloat {
+            signed: at[1] == 1,
+            width: width(at[2]),
+            float: float(at[3]),
+            rd: Vreg { n: at[4] as u32 },
+            rn: reg(at[5]),
+        },
+        43 => Inst::FloatToBits {
+            width: width(at[1]),
+            rd: reg(at[2]),
+            rn: Vreg { n: at[3] as u32 },
+        },
+        44 => Inst::BitsToFloat {
+            width: width(at[1]),
+            rd: Vreg { n: at[2] as u32 },
+            rn: reg(at[3]),
+        },
+        45 => Inst::CountOnes {
+            rd: Vreg { n: at[1] as u32 },
+            rn: Vreg { n: at[2] as u32 },
+        },
+        46 => Inst::SumBytes {
+            rd: Vreg { n: at[1] as u32 },
+            rn: Vreg { n: at[2] as u32 },
+        },
+        47 => Inst::VectorMemory {
+            access: vector_access(at[1]),
+            rt: Vreg { n: at[2] as u32 },
+            rn: reg(at[3]),
+            offset: at[4] as u32,
+        },
+        48 => Inst::VectorMemoryNear {
+            near: near(at[1]),
+            access: vector_access(at[2]),
+            rt: Vreg { n: at[3] as u32 },
+            rn: reg(at[4]),
+            offset: at[5] as i32,
+        },
+        49 => Inst::AddCarry {
+            op: add_op(at[1]),
+            width: width(at[2]),
+            rd: reg(at[3]),
+            rn: reg(at[4]),
+            rm: reg(at[5]),
+        },
+        50 => Inst::CompareSwapPair {
+            rs: reg(at[1]),
+            rt: reg(at[2]),
+            rn: reg(at[3]),
+        },
+        _ => Inst::VectorPair {
+            load: at[1] == 1,
+            near: near(at[2]),
+            rt: Vreg { n: at[3] as u32 },
+            other: Vreg { n: at[4] as u32 },
+            rn: reg(at[5]),
+            offset: at[6] as i32,
+        },
+    }
+}
+
+fn from_inst(inst: Inst) -> [i64; 10] {
+    match inst {
+        Inst::Move {
+            op,
+            width,
+            rd,
+            value,
+            shift,
+        } => [
+            0,
+            from_move_op(op),
+            from_width(width),
+            from_reg(rd),
+            value as i64,
+            shift as i64,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::AddImm {
+            op,
+            width,
+            rd,
+            rn,
+            value,
+            high,
+        } => [
+            1,
+            from_add_op(op),
+            from_width(width),
+            from_reg(rd),
+            from_reg(rn),
+            value as i64,
+            high as i64,
+            0,
+            0,
+            0,
+        ],
+        Inst::AddReg {
+            op,
+            width,
+            rd,
+            rn,
+            rm,
+            shift,
+            amount,
+        } => [
+            2,
+            from_add_op(op),
+            from_width(width),
+            from_reg(rd),
+            from_reg(rn),
+            from_reg(rm),
+            from_shift(shift),
+            amount as i64,
+            0,
+            0,
+        ],
+        Inst::AddExtended {
+            op,
+            width,
+            rd,
+            rn,
+            rm,
+            extend,
+            amount,
+        } => [
+            3,
+            from_add_op(op),
+            from_width(width),
+            from_reg(rd),
+            from_reg(rn),
+            from_reg(rm),
+            from_extend(extend),
+            amount as i64,
+            0,
+            0,
+        ],
+        Inst::LogicImm {
+            op,
+            width,
+            rd,
+            rn,
+            mask,
+        } => [
+            4,
+            from_mask_op(op),
+            from_width(width),
+            from_reg(rd),
+            from_reg(rn),
+            mask.wide as i64,
+            mask.turn as i64,
+            mask.size as i64,
+            0,
+            0,
+        ],
+        Inst::LogicReg {
+            op,
+            width,
+            rd,
+            rn,
+            rm,
+            shift,
+            amount,
+        } => [
+            5,
+            from_logic_op(op),
+            from_width(width),
+            from_reg(rd),
+            from_reg(rn),
+            from_reg(rm),
+            from_shift(shift),
+            amount as i64,
+            0,
+            0,
+        ],
+        Inst::Field {
+            op,
+            width,
+            rd,
+            rn,
+            turn,
+            last,
+        } => [
+            6,
+            from_field_op(op),
+            from_width(width),
+            from_reg(rd),
+            from_reg(rn),
+            turn as i64,
+            last as i64,
+            0,
+            0,
+            0,
+        ],
+        Inst::Extract {
+            width,
+            rd,
+            rn,
+            rm,
+            low,
+        } => [
+            7,
+            from_width(width),
+            from_reg(rd),
+            from_reg(rn),
+            from_reg(rm),
+            low as i64,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::Two {
+            op,
+            width,
+            rd,
+            rn,
+            rm,
+        } => [
+            8,
+            from_two_op(op),
+            from_width(width),
+            from_reg(rd),
+            from_reg(rn),
+            from_reg(rm),
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::One { op, width, rd, rn } => [
+            9,
+            from_one_op(op),
+            from_width(width),
+            from_reg(rd),
+            from_reg(rn),
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::Multiply {
+            op,
+            width,
+            rd,
+            rn,
+            rm,
+            ra,
+        } => [
+            10,
+            from_mul_op(op),
+            from_width(width),
+            from_reg(rd),
+            from_reg(rn),
+            from_reg(rm),
+            from_reg(ra),
+            0,
+            0,
+            0,
+        ],
+        Inst::MultiplyLong { op, rd, rn, rm, ra } => [
+            11,
+            from_long_op(op),
+            from_reg(rd),
+            from_reg(rn),
+            from_reg(rm),
+            from_reg(ra),
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::MultiplyHigh { signed, rd, rn, rm } => [
+            12,
+            signed as i64,
+            from_reg(rd),
+            from_reg(rn),
+            from_reg(rm),
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::Select {
+            op,
+            width,
+            rd,
+            rn,
+            rm,
+            cond,
+        } => [
+            13,
+            from_select_op(op),
+            from_width(width),
+            from_reg(rd),
+            from_reg(rn),
+            from_reg(rm),
+            from_cond(cond),
+            0,
+            0,
+            0,
+        ],
+        Inst::Memory {
+            access,
+            rt,
+            rn,
+            offset,
+        } => [
+            14,
+            from_access(access),
+            from_reg(rt),
+            from_reg(rn),
+            offset as i64,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::MemoryNear {
+            near,
+            access,
+            rt,
+            rn,
+            offset,
+        } => [
+            15,
+            from_near(near),
+            from_access(access),
+            from_reg(rt),
+            from_reg(rn),
+            offset as i64,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::MemoryIndexed {
+            access,
+            rt,
+            rn,
+            rm,
+            extend,
+            scaled,
+        } => [
+            16,
+            from_access(access),
+            from_reg(rt),
+            from_reg(rn),
+            from_reg(rm),
+            from_extend(extend),
+            scaled as i64,
+            0,
+            0,
+            0,
+        ],
+        Inst::Pair {
+            op,
+            near,
+            rt,
+            other,
+            rn,
+            offset,
+        } => [
+            17,
+            from_pair_op(op),
+            from_near(near),
+            from_reg(rt),
+            from_reg(other),
+            from_reg(rn),
+            offset as i64,
+            0,
+            0,
+            0,
+        ],
+        Inst::Branch { link, offset } => [18, link as i64, offset as i64, 0, 0, 0, 0, 0, 0, 0],
+        Inst::BranchIf { cond, offset } => [
+            19,
+            from_cond(cond),
+            offset as i64,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::BranchZero {
+            nonzero,
+            width,
+            rt,
+            offset,
+        } => [
+            20,
+            nonzero as i64,
+            from_width(width),
+            from_reg(rt),
+            offset as i64,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::BranchBit {
+            nonzero,
+            rt,
+            bit,
+            offset,
+        } => [
+            21,
+            nonzero as i64,
+            from_reg(rt),
+            bit as i64,
+            offset as i64,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::BranchReg { op, rn } => [22, from_jump_op(op), from_reg(rn), 0, 0, 0, 0, 0, 0, 0],
+        Inst::Address { rd, offset } => [23, from_reg(rd), offset as i64, 0, 0, 0, 0, 0, 0, 0],
+        Inst::AddressPage { rd, pages } => [24, from_reg(rd), pages as i64, 0, 0, 0, 0, 0, 0, 0],
+        Inst::Break { code } => [25, code as i64, 0, 0, 0, 0, 0, 0, 0, 0],
+        Inst::SystemCall { code } => [26, code as i64, 0, 0, 0, 0, 0, 0, 0, 0],
+        Inst::Nop => [27, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        Inst::LoadAcquire {
+            size,
+            exclusive,
+            rt,
+            rn,
+        } => [
+            28,
+            from_size(size),
+            exclusive as i64,
+            from_reg(rt),
+            from_reg(rn),
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::StoreRelease { size, rt, rn } => [
+            29,
+            from_size(size),
+            from_reg(rt),
+            from_reg(rn),
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::StoreExclusive {
+            size,
+            status,
+            rt,
+            rn,
+        } => [
+            30,
+            from_size(size),
+            from_reg(status),
+            from_reg(rt),
+            from_reg(rn),
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::Atomic {
+            op,
+            size,
+            rs,
+            rt,
+            rn,
+        } => [
+            31,
+            from_atomic_op(op),
+            from_size(size),
+            from_reg(rs),
+            from_reg(rt),
+            from_reg(rn),
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::CompareSwap { size, rs, rt, rn } => [
+            32,
+            from_size(size),
+            from_reg(rs),
+            from_reg(rt),
+            from_reg(rn),
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::Barrier => [33, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        Inst::ThreadPointer { rd } => [34, from_reg(rd), 0, 0, 0, 0, 0, 0, 0, 0],
+        Inst::FloatTwo {
+            op,
+            float,
+            rd,
+            rn,
+            rm,
+        } => [
+            35,
+            from_float_two_op(op),
+            from_float(float),
+            rd.n as i64,
+            rn.n as i64,
+            rm.n as i64,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::FloatOne { op, float, rd, rn } => [
+            36,
+            from_float_one_op(op),
+            from_float(float),
+            rd.n as i64,
+            rn.n as i64,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::FloatConvert { from, rd, rn } => [
+            37,
+            from_float(from),
+            rd.n as i64,
+            rn.n as i64,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::FloatCompare { float, rn, rm } => [
+            38,
+            from_float(float),
+            rn.n as i64,
+            rm.n as i64,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::FloatSelect {
+            float,
+            rd,
+            rn,
+            rm,
+            cond,
+        } => [
+            39,
+            from_float(float),
+            rd.n as i64,
+            rn.n as i64,
+            rm.n as i64,
+            from_cond(cond),
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::FloatFused {
+            op,
+            float,
+            rd,
+            rn,
+            rm,
+            ra,
+        } => [
+            40,
+            from_fused_op(op),
+            from_float(float),
+            rd.n as i64,
+            rn.n as i64,
+            rm.n as i64,
+            ra.n as i64,
+            0,
+            0,
+            0,
+        ],
+        Inst::FloatToInt {
+            rounding,
+            signed,
+            width,
+            float,
+            rd,
+            rn,
+        } => [
+            41,
+            from_rounding(rounding),
+            signed as i64,
+            from_width(width),
+            from_float(float),
+            from_reg(rd),
+            rn.n as i64,
+            0,
+            0,
+            0,
+        ],
+        Inst::IntToFloat {
+            signed,
+            width,
+            float,
+            rd,
+            rn,
+        } => [
+            42,
+            signed as i64,
+            from_width(width),
+            from_float(float),
+            rd.n as i64,
+            from_reg(rn),
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::FloatToBits { width, rd, rn } => [
+            43,
+            from_width(width),
+            from_reg(rd),
+            rn.n as i64,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::BitsToFloat { width, rd, rn } => [
+            44,
+            from_width(width),
+            rd.n as i64,
+            from_reg(rn),
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::CountOnes { rd, rn } => [45, rd.n as i64, rn.n as i64, 0, 0, 0, 0, 0, 0, 0],
+        Inst::SumBytes { rd, rn } => [46, rd.n as i64, rn.n as i64, 0, 0, 0, 0, 0, 0, 0],
+        Inst::VectorMemory {
+            access,
+            rt,
+            rn,
+            offset,
+        } => [
+            47,
+            from_vector_access(access),
+            rt.n as i64,
+            from_reg(rn),
+            offset as i64,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::VectorMemoryNear {
+            near,
+            access,
+            rt,
+            rn,
+            offset,
+        } => [
+            48,
+            from_near(near),
+            from_vector_access(access),
+            rt.n as i64,
+            from_reg(rn),
+            offset as i64,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::AddCarry {
+            op,
+            width,
+            rd,
+            rn,
+            rm,
+        } => [
+            49,
+            from_add_op(op),
+            from_width(width),
+            from_reg(rd),
+            from_reg(rn),
+            from_reg(rm),
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::CompareSwapPair { rs, rt, rn } => [
+            50,
+            from_reg(rs),
+            from_reg(rt),
+            from_reg(rn),
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ],
+        Inst::VectorPair {
+            load,
+            near,
+            rt,
+            other,
+            rn,
+            offset,
+        } => [
+            51,
+            load as i64,
+            from_near(near),
+            rt.n as i64,
+            other.n as i64,
+            from_reg(rn),
+            offset as i64,
+            0,
+            0,
+            0,
+        ],
+    }
+}
+
+/// 1 and the number, or 0 if there is none.
+fn found(number: Option<u64>) -> [i64; 10] {
+    match number {
+        Some(n) => [1, n as i64, 0, 0, 0, 0, 0, 0, 0, 0],
+        None => [0; 10],
+    }
+}
+
+/// 1 and the word, 0 if it is refused, or 2 if it doesn't decode to the same instruction.
+fn encoded(inst: Inst) -> [i64; 10] {
+    let word = encode(&inst);
+    let mut answer = found(word.map(|w| w as u64));
+    if let Some(w) = word {
+        if decode(w) != Some(inst) {
+            answer[0] = 2;
+        }
+    }
+    answer
+}
+
+/// A shorthand of `forms`, by its place in `SHORTHANDS` of `compare.py`. The operands are the width, three
+/// registers, a number and a condition.
+fn shorthand(at: &[i64]) -> Inst {
+    let (w, d, n, m, k, c) = (
+        width(at[2]),
+        reg(at[3]),
+        reg(at[4]),
+        reg(at[5]),
+        at[6] as u32,
+        cond(at[7]),
+    );
+    match at[1] {
+        0 => forms::mov(w, d, n),
+        1 => forms::add(AddOp::Sub, w, d, n, m),
+        2 => forms::add_imm(AddOp::Add, w, d, n, k),
+        3 => forms::logic(LogicOp::Eor, w, d, n, m),
+        4 => forms::cmp(w, n, m),
+        5 => forms::cmp_imm(w, n, k),
+        6 => forms::cmn_imm(w, n, k),
+        7 => forms::tst(w, n, m),
+        8 => forms::neg(w, d, m),
+        9 => forms::mvn(w, d, m),
+        10 => forms::lsl(w, d, n, k),
+        11 => forms::lsr(w, d, n, k),
+        12 => forms::asr(w, d, n, k),
+        13 => forms::ror(w, d, n, k),
+        14 => forms::zero_extend(d, n, k),
+        15 => forms::sign_extend(w, d, n, k),
+        16 => forms::mul(w, d, n, m),
+        17 => forms::umulh(d, n, m),
+        18 => forms::smulh(d, n, m),
+        19 => forms::cset(w, d, c),
+        20 => forms::csetm(w, d, c),
+        21 => forms::ret(),
+        _ => forms::mov(w, forms::FP, forms::LR),
+    }
+}
+
+fn answer(at: &[i64]) -> [i64; 10] {
+    match at[0] {
+        DECODE => match decode(at[1] as u32) {
+            Some(inst) => from_inst(inst),
+            None => [-1; 10],
+        },
+        MASK_OF => match mask::of(at[1] as u64, width(at[2])) {
+            Some(mask) => [
+                1,
+                mask.wide as i64,
+                mask.turn as i64,
+                mask.size as i64,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            ],
+            None => [0; 10],
+        },
+        MASK_VALUE => found(mask::value(
+            Mask {
+                wide: at[1] == 1,
+                turn: at[2] as u32,
+                size: at[3] as u32,
+            },
+            width(at[4]),
+        )),
+        RETARGET => found(retarget(at[1] as u32, at[2] as i32).map(|w| w as u64)),
+        WITH_LOW12 => found(with_low12(at[1] as u32, at[2] as u32).map(|w| w as u64)),
+        SHORTHAND => encoded(shorthand(at)),
+        _ => encoded(inst(at)),
+    }
+}
+
+fn main() {
+    let mut input = Vec::new();
+    io::stdin().read_to_end(&mut input).unwrap();
+    let mut output = Vec::new();
+    for question in input.chunks_exact(80) {
+        let mut at = [0; 10];
+        for (number, bytes) in at.iter_mut().zip(question.chunks_exact(8)) {
+            *number = i64::from_le_bytes(bytes.try_into().unwrap());
+        }
+        for number in answer(&at) {
+            output.extend_from_slice(&number.to_le_bytes());
+        }
+    }
+    io::stdout().write_all(&output).unwrap();
+}

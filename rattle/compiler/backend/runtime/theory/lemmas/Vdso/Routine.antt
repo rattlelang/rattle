@@ -4,8 +4,9 @@
 -- The routine for `clock_gettime` calls the address in the settings, unless that is zero.
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Lemmas.Lengths use on_x86_has
 from Rattle.assembler.specs.Assembler use HasFragment, Label, When, ◌▹◌
-from Rattle.assembler.specs.Encoding use encode, head, opcode_bytes, rex_prefix
+from Rattle.assembler.specs.Encoding use encode, head, on_x86, opcode_bytes, rex_prefix
 from Rattle.assembler.specs.Follows use AllPass, Chip, Shows, core_of
 from Rattle.assembler.specs.Lemmas.Bytes use load-stored
 from Rattle.assembler.specs.Lemmas.Running use processor_of
@@ -49,13 +50,15 @@ from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub returns_inside :
-    {linked : Linked} {address : ℕ} (has : HasFragment linked address (CallCode 228 1))
+    {linked : Linked} {address : ℕ}
+    → linked.translation ≡ on_x86
+    → (has : HasFragment linked address (CallCode 228 1))
     → (last : ℕ) × return_point has ≤ last × (linked.text last ≡ some 0xC3)
 unfolding encode head rex_prefix opcode_bytes
-returns_inside has =
+returns_inside is_x86 has =
     let after = has.meets.first.code.rest.first in
-    (after.rest.middle + 0, omega only (after.first.ends, after.rest.first.ends),
-      after.rest.rest.has_text.byte 0 omega)
+    (after.rest.middle + 0, omega only ((on_x86_has is_x86 after.first).ends, (on_x86_has is_x86 after.rest.first).ends),
+      (on_x86_has is_x86 after.rest.rest).has_text.byte 0 omega)
 
 extends_sign : (word : ℕ)
     → sign_extend 32 word < 2 ^ 64

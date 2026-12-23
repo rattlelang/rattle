@@ -25,6 +25,9 @@ long-add_rows-loop-i-preserved known =
     loops.ranged_at (known.loop-i.i + 1) (grind usual)
       (record { starts = omega; stays = grind_qf; holds = grind (usual, appending, next_turn) })
 
+pub long-carryless_pairs-returns : goal.long-carryless_pairs-returns-goal
+long-carryless_pairs-returns known = grind (usual, appending)
+
 pub long-impl-Codegen-a-any_binary-returns : goal.long-impl-Codegen-a-any_binary-returns-goal
 long-impl-Codegen-a-any_binary-returns known = grind (usual, appending)
 

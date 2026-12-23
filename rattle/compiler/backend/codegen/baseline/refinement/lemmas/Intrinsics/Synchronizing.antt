@@ -4,9 +4,10 @@
 -- The frame survives whatever other threads do while this one synchronizes.
 
 from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
-from Rattle.assembler.specs.Assembler use Is, Placement
-from Rattle.assembler.specs.Follows use Allows, Suits
-from Rattle.assembler.specs.Lemmas.Running use From, World, assume_valid, state_of, the_processor
+from Rattle.assembler.specs.Assembler use Is, Placement, IsSynced
+from Rattle.assembler.specs.Follows use Allows, IsReady, Suits
+from Rattle.assembler.specs.Lemmas.Running use
+    From, World, assume_valid, may_read, run_on, state_of, the_processor
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use CanExecute, Core, MayGive, access_of, destination, execute
 from Rattle.x64_refinement.specs.Instructions use Instruction
@@ -20,7 +21,7 @@ from RattleDenotation.Expressions use Locals
 from RattleDenotation.Operations use Call, Op
 from RattleFunction.Agreement use Agree, IsPublic, IsWellFormed, is_private
 from RattleFunction.Frames use frames_after
-from RattleFunction.Operations use Finds, IsAtomic, perform_atomic, resumed
+from RattleFunction.Operations use Finds, IsAtomic, is_writable, perform_atomic, resumed
 from RattleFunction.Processor use Access, atomic
 from RattleFunction.Proofs.Frame use callers_stay_private, frame_after_others, is_callers
 from RattleFunction.Simulation use
@@ -179,7 +180,7 @@ mod _ {linked : Linked} {this : Activation linked} (aim : Aim this) (scope : Sco
 
 mod _ {at : Placement} {this : Activation at.image} {aim : Aim this} (h : Heap) {from to : ℕ}
     {s : Core} {scope : Scope this} {locals : Locals} {i : Instruction}
-    (frame : IsFrame scope locals h.shared s.bytes) (code : Is i at from to) where
+    (frame : IsFrame scope locals h.shared s.bytes) (code : IsSynced i at from to) where
   pub go_atomic : (thread : Thread) (access : Access)
       → Suits (atomic access) i
       → IsAtomic this.host.setting h.shared.memory thread access
@@ -197,79 +198,99 @@ mod _ {at : Placement} {this : Activation at.image} {aim : Aim this} (h : Heap) 
   go_atomic thread access suits is_one_access same_frames matches =
       assume_valid {runner = runner_of this.host} λ valid. record {
         reaches = λ registers steps count shows counts.
-            let processor = the_processor (runner_of this.host) in
-            let hidden = is_hidden frame valid.well_formed in
-            let executes =
-              λ (memory : Memory) (bytes : ℕ → ℕ)
-                  (well_formed : IsWellFormed this.host.setting memory bytes).
-                this.host.follows.executes this.host.setting.image at (atomic access) i from to
-                  registers (record s { bytes = bytes }) this.host.is_linked.has_code code
-                  (record {
-                    is_at = shows.is_at;
-                    register = shows.register;
-                    xmm = shows.xmm;
-                    wide = shows.wide;
-                    flags = shows.flags;
-                  })
-                  well_formed.has_bytes
-                  λ address n found.
-                    subst (λ it. it < 256) (well_formed.has_image address n found)
-                      (well_formed.has_bytes address) in
-            by_atomic is_one_access frame.in_frame.agree
-              (λ state next memory synchronized.
-                synchronizing
-                  (λ it.
-                    perform_atomic it.thread it.memory ≡ done (next, memory)
-                    → Executes processor this.host.setting (atomic access) it λ cpu.
-                      InSync processor this.host.setting (record it { memory = memory; cpu = cpu }))
-                  _ state synchronized frame hidden
-                  λ before bytes advances new_frame well_formed performed.
-                    let it =
-                      matches before bytes next memory advances new_frame well_formed performed in
-                    let (may_run, goes) =
-                      executes before.memory bytes well_formed it.can_execute it.is_allowed suits in
-                    (may_run,
-                      λ cpu went.
-                        let (result, _, _, has_bytes) = goes cpu went in
-                        subst⁻¹ (Agree (DescribedIn this before.tables) memory) has_bytes
-                          (it.frame result).in_frame.agree))
-              λ state last next memory cpu synchronized.
-                synchronizing
-                  (λ it.
-                    perform_atomic it.thread it.memory ≡ done (next, memory)
-                    → processor.Step this.host.setting.image (atomic access) it.cpu cpu
-                    → Synchronizes processor this.host.setting
-                        (after_instruction processor this.host.setting
-                          (after_step processor this.host.setting it next memory) cpu)
-                        last
-                    → Reaches processor this.host.setting aim.goal.Holds last)
-                  _ state synchronized frame hidden
-                  λ before bytes advances new_frame well_formed performed went again.
-                    let it =
-                      matches before bytes next memory advances new_frame well_formed performed in
-                    let (result, may_give, now_shows, has_bytes) =
-                      (executes before.memory bytes well_formed it.can_execute it.is_allowed
-                          suits).1
-                        cpu went in
-                    synchronizing {scope = scope} {locals = locals}
-                      (Reaches processor this.host.setting aim.goal.Holds) _ last again
-                      (subst⁻¹ (IsFrame scope locals (record before { memory = memory })) has_bytes
-                        (it.frame result))
-                      it.is_hidden
-                      λ after new advances_again last_frame _.
-                        subst⁻¹
-                          (λ frames. Reaches processor this.host.setting aim.goal.Holds (
-                            state_of (record (world_on aim next (afresh after)) { frames = frames })
-                              cpu.registers new (suc steps) (suc count)))
-                          same_frames
-                          ((it.goes_on result after new may_give advances_again last_frame).reaches
-                            cpu.registers (suc steps) (suc count)
-                            (record {
-                              is_at = now_shows.is_at;
-                              register = now_shows.register;
-                              xmm = now_shows.xmm;
-                              wide = now_shows.wide;
-                              flags = now_shows.flags;
-                            })
-                            (omega only counts));
+            let runner = runner_of this.host in
+            let own = record (world_on aim thread h) { thread = thread } in
+            run_on {runner = runner} {goal = aim.goal} {w = own} count
+              (this.host.synchronizes.accesses this.host.setting.image at access i from to registers
+                s this.host.is_for this.host.is_linked.has_code code shows
+                (λ address n found.
+                  subst (λ it. it < 256) (valid.well_formed.has_image address n found)
+                    (valid.well_formed.has_bytes address))
+                suits (may_read own)
+                (is_writable this.host.setting h.shared.memory h.touched))
+              λ ready so_far has_so_far (same_bytes, is_ready).
+                subst⁻¹
+                  (λ bytes.
+                    Reaches (the_processor runner) this.host.setting aim.goal.Holds
+                      (state_of own ready.registers bytes steps so_far))
+                  same_bytes
+                  (is_reached (is_hidden frame valid.well_formed) ready.registers steps so_far
+                    (omega only (counts, has_so_far)) is_ready);
       }
+    where
+      is_reached : IsHidden scope h.shared.memory
+          → (registers : this.host.chip.Registers) (steps count : ℕ)
+          → (aim.goal.steps ≤ steps) × (aim.goal.instructions ≤ count)
+          → IsReady this.host.chip this.host.setting.image access i to s registers
+          → Reaches (the_processor (runner_of this.host)) this.host.setting aim.goal.Holds
+              (state_of (world_on aim thread h) registers s.bytes steps count)
+      is_reached hidden registers steps count counts is_ready =
+          let processor = the_processor (runner_of this.host) in
+          by_atomic is_one_access frame.in_frame.agree
+            (λ state next memory synchronized.
+              synchronizing
+                (λ it.
+                  perform_atomic it.thread it.memory ≡ done (next, memory)
+                  → Executes processor this.host.setting (atomic access) it λ cpu.
+                    InSync processor this.host.setting (record it { memory = memory; cpu = cpu }))
+                _ state synchronized frame hidden
+                λ before bytes advances new_frame well_formed performed.
+                  let it =
+                    matches before bytes next memory advances new_frame well_formed performed in
+                  let (may_run, goes) =
+                    is_ready bytes well_formed.has_bytes it.can_execute it.is_allowed in
+                  (may_run,
+                    λ cpu went.
+                      let (result, _, has_bytes, _) = goes cpu went in
+                      subst⁻¹ (Agree (DescribedIn this before.tables) memory) has_bytes
+                        (it.frame result).in_frame.agree))
+            λ state last next memory cpu synchronized.
+              synchronizing
+                (λ it.
+                  perform_atomic it.thread it.memory ≡ done (next, memory)
+                  → processor.Step this.host.setting.image (atomic access) it.cpu cpu
+                  → Synchronizes processor this.host.setting
+                      (after_instruction processor this.host.setting
+                        (after_step processor this.host.setting it next memory) cpu)
+                      last
+                  → Reaches processor this.host.setting aim.goal.Holds last)
+                _ state synchronized frame hidden
+                λ before bytes advances new_frame well_formed performed went again.
+                  let it =
+                    matches before bytes next memory advances new_frame well_formed performed in
+                  let (result, may_give, has_bytes, finishes) =
+                    (is_ready bytes well_formed.has_bytes it.can_execute it.is_allowed).1 cpu
+                      went in
+                  synchronizing {scope = scope} {locals = locals}
+                    (Reaches processor this.host.setting aim.goal.Holds) _ last again
+                    (subst⁻¹ (IsFrame scope locals (record before { memory = memory })) has_bytes
+                      (it.frame result))
+                    it.is_hidden
+                    λ after new advances_again last_frame _.
+                      subst⁻¹
+                        (λ frames. Reaches processor this.host.setting aim.goal.Holds (
+                          state_of (record (world_on aim next (afresh after)) { frames = frames })
+                            cpu.registers new (suc steps) (suc count)))
+                        same_frames
+                        (run_on {runner = runner_of this.host} {goal = aim.goal}
+                          {w = world_on aim next (afresh after)} (suc count)
+                          (finishes (may_read (world_on aim next (afresh after)))
+                            (is_writable this.host.setting after.memory []) new)
+                          λ done more has_more (now_shows, same_bytes).
+                            subst⁻¹
+                              (λ all.
+                                Reaches processor this.host.setting aim.goal.Holds (
+                                  state_of (world_on aim next (afresh after)) done.registers all
+                                    (suc steps) more))
+                              same_bytes
+                              ((it.goes_on result after new may_give advances_again
+                                  last_frame).reaches
+                                done.registers (suc steps) more
+                                (record {
+                                  is_at = now_shows.is_at;
+                                  register = now_shows.register;
+                                  xmm = now_shows.xmm;
+                                  wide = now_shows.wide;
+                                  flags = now_shows.flags;
+                                })
+                                (omega only (counts, has_more))))

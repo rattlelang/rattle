@@ -39,3 +39,4 @@ x64_refinement folder compiler/backend/codegen/baseline/refinement
 x64_support folder compiler/backend/x86/support
 x64_theory folder compiler/backend/x86/theory/laws
 x86_processor folder compiler/backend/refinement/x86
+x64_routines folder compiler/backend/codegen/common/routines

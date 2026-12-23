@@ -11,7 +11,7 @@ pub mod Vector
 pub mod Lanes
 from Prim.Native.Nat use suc, ℕ, ◌-◌, ◌<◌, ◌^◌
 from Rattle.assembler.specs.Assembler use
-    Binds, Fragment, Given, Is, Nothing, RefersToLabel, RefersToSymbol, When, WithLabel, ◌▹◌
+    Binds, Fragment, Given, Is, IsSynced, Nothing, RefersToLabel, RefersToSymbol, When, WithLabel, ◌▹◌
 from Rattle.assembler.specs.Machine use bit
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol
 from Rattle.x64_refinement.specs.Convention use word_register
@@ -38,7 +38,7 @@ from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
 
 abbrev pub LockedUpdate : LockedOp → Width → (operand : Register) → Fragment
-LockedUpdate o w operand = Is (Mov Rax (Reg Rsi)) ▹ Is (Locked o w (above Rdi 0) operand)
+LockedUpdate o w operand = Is (Mov Rax (Reg Rsi)) ▹ IsSynced (Locked o w (above Rdi 0) operand)
 
 abbrev pub StaticPointer : StaticId → Fragment
 StaticPointer id = RefersToSymbol (LoadAddress Rax) (Symbol.Static id)
@@ -83,9 +83,9 @@ mod _ (plan : Plan) where
   Operate Intrinsic.distance _ = Is (Mov Rax (Reg Rdi)) ▹ Is (Alu Sub Rax (Reg Rsi))
   Operate Intrinsic.prefetch _ = Nothing
   Operate Intrinsic.spin_loop _ = Is Pause
-  Operate (Intrinsic.atomic_load _ ty) _ = AtWidth ty λ w. Is (Load Rax w (above Rdi 0))
+  Operate (Intrinsic.atomic_load _ ty) _ = AtWidth ty λ w. IsSynced (Load Rax w (above Rdi 0))
   Operate (Intrinsic.atomic_store acquire_release ty) _ =
-      AtWidth ty λ w. Is (Store w (above Rdi 0) Rsi)
+      AtWidth ty λ w. IsSynced (Store w (above Rdi 0) Rsi)
   Operate (Intrinsic.atomic_store seq_cst ty) _ = AtWidth ty λ w. LockedUpdate LockedOp.Swap w Rax
   Operate (Intrinsic.swap _ ty) _ = AtWidth ty λ w. LockedUpdate LockedOp.Swap w Rax
   Operate (Intrinsic.fetch (Mir.add Mir.wrapping) _ ty) _ =
@@ -95,7 +95,7 @@ mod _ (plan : Plan) where
   Operate (Intrinsic.compare_exchange _ ty) _ =
       AtWidth ty λ w. LockedUpdate LockedOp.CompareSwap w Rdx
   Operate Intrinsic.fence _ =
-      Is (Mov Rax (small 0)) ▹ Is (Locked LockedOp.Add Bits8 tables_home Rax)
+      Is (Mov Rax (small 0)) ▹ IsSynced (Locked LockedOp.Add Bits8 tables_home Rax)
   Operate Intrinsic.map_pages _ = CallRuntime Runtime.MapPages
   Operate Intrinsic.unmap_pages _ = CallRuntime Runtime.UnmapPages
   Operate Intrinsic.remap_pages _ = CallRuntime Runtime.RemapPages
@@ -149,10 +149,10 @@ mod _ (plan : Plan) where
   abbrev pub RetryLoop : BinaryOp → Scalar → (pointer value : Operand) → Fragment
   RetryLoop operator kind pointer value = WithLabel λ retry.
       LoadScalar plan Rdi pointer
-      ▹ Is (Load Rax (scalar_width kind) (above Rdi 0))
+      ▹ IsSynced (Load Rax (scalar_width kind) (above Rdi 0))
       ▹ Binds retry
       ▹ PrepareTry operator kind pointer value
-      ▹ Is (Locked LockedOp.CompareSwap (scalar_width kind) (above Rdi 0) Rdx)
+      ▹ IsSynced (Locked LockedOp.CompareSwap (scalar_width kind) (above Rdi 0) Rdx)
       ▹ RefersToLabel (JumpIf NotEqual) retry
 
   abbrev pub FetchByRetrying : Local → Intrinsic → List Operand → Fragment

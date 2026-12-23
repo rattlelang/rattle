@@ -1,0 +1,45 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- One step of the processor, from the bytes at the program counter. This file is trusted.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64.specs.Codec use decode
+from Rattle.arm64.types use Inst
+from Rattle.assembler.specs.Follows use Allows
+from RattleArm64.Execute use access_of, is_aligned, run
+from RattleArm64.State use State
+from RattleFunction.Processor use Access, Image, Rights
+from RattleLanguage.Bytes use in_range
+from std.Bool use true
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- An instruction is four bytes, the low one first, at a multiple of 4, whatever the order of data: B2.
+pub record Fetches (image : Image) (pc : ℕ) (i : Inst) : Type 0 where
+  pub word : ℕ
+  pub is_there : (k : ℕ) → k < 4 → image.bytes (pc + k) ≡ some (word / 256 ^ k % 256)
+  pub is_code : (k : ℕ) → k < 4 → in_range image.code (pc + k) ≡ true
+  pub is_multiple : pc % 4 ≡ 0
+  pub is_word : word < 2 ^ 32
+  pub means : decode word ≡ some i
+
+-- An instruction that makes no access is within any rights. `Allows` is upstream's.
+abbrev pub Permits : Rights → Option Access → Type 0
+Permits _ none = Unit
+Permits rights (some access) = Allows rights (some access)
+
+-- One step, with what it does. There is no other way that it can go, since no other thread runs.
+pub record Step (image : Image) (rights : Rights) (before after : State) : Type 0 where
+  pub inst : Inst
+  pub fetched : Fetches image before.registers.pc inst
+  pub runs : run inst before ≡ some after
+
+-- The next step can be taken: it has no fault, and is within these rights.
+pub record MayRun (image : Image) (rights : Rights) (before : State) : Type 0 where
+  pub inst : Inst
+  pub fetched : Fetches image before.registers.pc inst
+  pub permitted : Permits rights (access_of inst before.registers)
+  pub aligned : is_aligned inst before.registers ≡ true
+  pub after : State
+  pub runs : run inst before ≡ some after

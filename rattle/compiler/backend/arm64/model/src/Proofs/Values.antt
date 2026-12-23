@@ -1,0 +1,401 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Instructions that work out a number: moves, loads, addresses, and arithmetic with any operand.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64.types use AddOp, Cond, Inst, Reg
+from Rattle.assembler.specs.Encoding use SourceInRange, number
+from Rattle.assembler.specs.Follows use Allows, HasCode, Shows
+from Rattle.assembler.specs.Instructions use
+    Add, Address, Alu, Bits16, Bits32, Bits64, Bits8, Cmp, Imm, Instruction, Lea, LeaWide, Load,
+    Mem, Mov, MovAbs, Reg as Direct, Register, Source, Sub
+from Rattle.assembler.specs.Lemmas.Bytes use load-lt
+from Rattle.assembler.specs.Loaded use Linked, Text, displace, sign_extend
+from Rattle.assembler.specs.Lowering use
+    access_at, add, constant, fetch_operand, load_of, operand, turn_carry, w64, x
+from Rattle.assembler.specs.Machine use
+    Core, MayGive, byte_count, destination, effective, execute, immediate_word, load, negate,
+    set_register, source_access, source_word, unknown_flags, wrap
+from Rattle.assembler.types use instruction-Width as Small-Width
+from RattleArm64.Arithmetic use holds, inverted, sum_flags
+from RattleArm64.Follows use Executes, HasInsts, Outcome, arm
+from RattleArm64.Processor use Permits
+from RattleArm64.Proofs.Conditions use answers_carried, flags_compared
+from RattleArm64.Proofs.Frame use
+    Matches, Way, arrives, carried as code_of, ends, goes_on, matches, onto, sets_flags, starts,
+    writes, writes_scratch
+from RattleArm64.Proofs.Paths use
+    Path, address, immediate-lt, makes_constant, makes_load, sets_register, sets_scratch
+from RattleArm64.Proofs.Simple use mov_register
+from RattleArm64.State use Registers, State, read
+from RattleFunction.Processor use Image, Rights, reads
+from RattleLanguage.Bytes use range
+from native.Bool use leb, ltb
+from std.Bool use Bool, cond, false, not, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- A path that ends the code is an instruction that sets its register.
+finishes :
+    {image : Image} {rights : Rights} {text : Text} {i : Instruction} {to value : ℕ}
+    {before : State} {pc : ℕ} {s : Core} (r : Register)
+    → Path image rights text (number r) value before [] to
+    → Matches before pc s
+    → value < 2 ^ 64
+    → MayGive i s 0
+    → destination i to s ≡ to
+    → set_register r value s ≡ execute i to 0 s
+    → Outcome image rights i to before s
+finishes {image} {rights} {i = i} {to} {before = before} {s = s} r path m is_word gives lands same =
+    by_count path.count path.takes_one path.steps
+  where
+    after : Matches path.it (destination i to s) (execute i to 0 s)
+    after =
+        subst (Matches path.it (destination i to s)) same
+          (arrives (sets_register r m is_word path.sets) (sym path.code ∙ sym lands))
+
+    by_count : (count : ℕ)
+        → 1 ≤ count
+        → RattleArm64.Follows.Steps count image rights before path.it
+        → Outcome image rights i to before s
+    by_count zero none _ = absurd omega
+    by_count (suc more) _ steps = record {
+      result = 0;
+      may_give = gives;
+      more = more;
+      after = path.it;
+      steps = steps;
+      shows = RattleArm64.Proofs.Frame.shows after;
+      bytes = after.bytes;
+    }
+
+-- ## Operands
+
+-- The operand is in its register, and `rest` comes next.
+pub record Fetched (image : Image) (rights : Rights) (text : Text) (before : State) (from : Source)
+    (rest : List Inst) (to : ℕ) (s : Core) : Type 0 where
+  pub pc : ℕ
+  pub way : Way image rights before pc s
+  pub code : HasInsts text pc rest to
+  pub value : read w64 (operand from) way.it.registers ≡ source_word from s
+
+of_path :
+    {image : Image} {rights : Rights} {text : Text} {before : State} {from : Source}
+    {rest : List Inst} {to value pc : ℕ} {s : Core}
+    → Path image rights text 17 value before rest to
+    → Matches before pc s
+    → ((it : State)
+        → it.registers.x 17 ≡ value
+        → read w64 (operand from) it.registers ≡ source_word from s)
+    → Fetched image rights text before from rest to s
+of_path path m is = record {
+  pc = path.it.registers.pc;
+  way = record {
+    it = path.it;
+    count = path.count;
+    steps = path.steps;
+    matches = sets_scratch m omega path.sets;
+    is_multiple = path.is_multiple;
+  };
+  code = path.code;
+  value = is path.it path.sets.there;
+}
+
+mod _ (image : Image) (rights : Rights) (linked : Linked) (has_code : HasCode image linked) (to : ℕ)
+    (is_low : to < 2 ^ 47) (registers : Registers) (from : ℕ) (s : Core)
+    (shown : Shows arm registers from s) (multiple : from % 4 ≡ 0) where
+  abbrev before : State
+  before = record { registers = registers; bytes = s.bytes }
+
+  abbrev m : Matches before from s
+  m = matches shown
+
+  begins : (insts : List Inst)
+      → HasInsts linked.text from insts to
+      → HasInsts linked.text registers.pc insts to
+  begins insts = subst (λ pc. HasInsts linked.text pc insts to) (sym shown.is_at)
+
+  abbrev is_multiple : registers.pc % 4 ≡ 0
+  is_multiple = rw shown.is_at multiple
+
+  place-eq : (a : Address) → address image rights linked has_code to is_low a before ≡ effective a s
+  place-eq a = λ i. wrap (m.register a.base i + immediate_word a.offset)
+
+  loads_mem : (n : ℕ) (a : Address) (w : Small-Width) (rest : List Inst)
+      → SourceInRange (Mem a)
+      → HasInsts linked.text from (access_at (load_of w) (Reg.X n) a ++ rest) to
+      → Permits rights (some (reads (range (effective a s) (byte_count w))))
+      → Path image rights linked.text n (load (byte_count w) (effective a s) s.bytes) before rest to
+  loads_mem n a w rest fits has permitted =
+      subst (λ value. Path image rights linked.text n value before rest to)
+        (λ i. load (byte_count w) (place-eq a i) s.bytes)
+        (makes_load image rights linked has_code to is_low n a before w rest fits (begins _ has)
+          is_multiple
+          (subst⁻¹ (λ place. Permits rights (some (reads (range place (byte_count w)))))
+            (place-eq a) permitted))
+
+  constants : (n value : ℕ) (rest : List Inst)
+      → value < 2 ^ 64
+      → HasInsts linked.text from (constant (Reg.X n) value ++ rest) to
+      → Path image rights linked.text n value before rest to
+  constants n value rest is_word has =
+      makes_constant image rights linked has_code to is_low n value before rest is_word
+        (begins _ has) is_multiple
+
+  pub fetches : (operand_from : Source) (rest : List Inst)
+      → SourceInRange operand_from
+      → HasInsts linked.text from (fetch_operand operand_from ++ rest) to
+      → Permits rights (source_access operand_from s)
+      → Fetched image rights linked.text before operand_from rest to s
+  fetches (Direct r) rest _ has _ = record {
+    pc = from;
+    way = starts image rights shown multiple;
+    code = has;
+    value = m.register r;
+  }
+  fetches (Imm n) rest fits has _ =
+      of_path (constants 17 (immediate_word n) rest (immediate-lt n fits) has) m
+        λ it there. rw there (omega (immediate-lt n fits))
+  fetches (Mem a) rest fits has permitted =
+      of_path (loads_mem 17 a Bits64 rest fits has permitted) m
+        λ it there. rw there (omega (load-lt 8 (effective a s) s.bytes))
+
+pub word-lt : (w : Small-Width) {n : ℕ} → n < 256 ^ byte_count w → n < 2 ^ 64
+word-lt Bits8 fits = omega
+word-lt Bits16 fits = omega
+word-lt Bits32 fits = omega
+word-lt Bits64 fits = omega
+
+-- `lower` leaves out a list of nothing at the end.
+with_nil : {text : Text} {from to : ℕ} (insts : List Inst)
+    → HasInsts text from insts to
+    → HasInsts text from (insts ++ []) to
+with_nil {text} {from} {to} insts =
+    subst⁻¹ (λ insts. HasInsts text from insts to) (append-nil insts)
+
+pub mov : (r : Register) (from : Source) → Executes (Mov r from)
+mov r (Imm n) image at rights from to registers s has_code code shown bytes can allows is_plain =
+    let fits = immediate-lt n code.in_range in
+    finishes r
+      (constants image rights at.image has_code to code.in_user_space registers from s shown
+        code.is_multiple (number r) _ [] fits (with_nil _ (code_of _ refl code)))
+      (matches shown) fits tt refl refl
+mov r (Mem a) image at rights from to registers s has_code code shown bytes can allows is_plain =
+    finishes r
+      (loads_mem image rights at.image has_code to code.in_user_space registers from s shown
+        code.is_multiple (number r) a Bits64 [] code.in_range (with_nil _ (code_of _ refl code))
+        allows)
+      (matches shown) (word-lt Bits64 (load-lt _ _ s.bytes)) tt refl refl
+mov r (Direct source) image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    mov_register r source image at rights from to registers s has_code code shown bytes can allows
+      is_plain
+
+pub mov_abs : (r : Register) (n : ℕ) → Executes (MovAbs r n)
+mov_abs r n image at rights from to registers s has_code code shown bytes can allows is_plain =
+    finishes r
+      (constants image rights at.image has_code to code.in_user_space registers from s shown
+        code.is_multiple (number r) n [] code.in_range (with_nil _ (code_of _ refl code)))
+      (matches shown) code.in_range tt refl refl
+
+pub load_register : (r : Register) (w : Small-Width) (a : Address) → Executes (Load r w a)
+load_register r w a image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    finishes r
+      (loads_mem image rights at.image has_code to code.in_user_space registers from s shown
+        code.is_multiple (number r) a w [] code.in_range (with_nil _ (code_of _ refl code)) allows)
+      (matches shown) (word-lt w (load-lt _ _ s.bytes)) tt refl refl
+
+-- ## Arithmetic
+
+pub next-of : {pc to at : ℕ} → at ≡ pc → to ≡ pc + 4 → to < 2 ^ 47 → (at + 4) % 2 ^ 64 ≡ to
+next-of is_at ends is_low = omega
+
+pub read-lt : (r : Reg) (registers : Registers) → read w64 r registers < 2 ^ 64
+read-lt (Reg.X n) registers = omega
+read-lt Reg.Sp registers = omega
+read-lt Reg.Zr registers = omega
+
+-- `subs` and `adds` as the small machine has them, for words `a` and `b`.
+subtracts : (a b : ℕ)
+    → a < 2 ^ 64
+    → b < 2 ^ 64
+    → (a + inverted 64 (b * 2 ^ 0 % 2 ^ 64) + 1) % 2 ^ 64 % 2 ^ 64 ≡ wrap (a + negate (b + 0))
+subtracts a b a_is b_is = omega
+
+borrows : (a b : ℕ)
+    → a < 2 ^ 64
+    → b < 2 ^ 64
+    → not (sum_flags 64 a (inverted 64 (b * 2 ^ 0 % 2 ^ 64)) 1).c ≡ ltb a (b + 0)
+borrows a b a_is b_is = grind_qf
+
+-- A carry becomes a borrow of 1 from 0.
+turns : (a b : ℕ)
+    → not
+        (sum_flags 64 0
+          (inverted 64 (
+            cond (holds Cond.Cc (sum_flags 64 a b 0)) 0 ((0 + 1) % 2 ^ 64)
+            % 2 ^ 64
+            % 2 ^ 64
+            * 2 ^ 0
+            % 2 ^ 64))
+          1).c
+      ≡ leb (2 ^ 64) (a + b + 0)
+turns a b = by_test (leb (2 ^ 64) (a + b + 0))
+  where
+    by_test : (carry : Bool)
+        → not (
+            leb (2 ^ 64) (
+              0
+              + inverted 64
+                  (cond (not carry) 0 ((0 + 1) % 2 ^ 64) % 2 ^ 64 % 2 ^ 64 * 2 ^ 0 % 2 ^ 64)
+              + 1))
+          ≡ carry
+    by_test false = refl
+    by_test true = refl
+
+mod _ {image : Image} {rights : Rights} (linked : Linked) (has_code : HasCode image linked)
+    {before : State} {pc : ℕ} {s : Core} (from : Source) (r : Register) (to : ℕ)
+    (is_low : to < 2 ^ 47) (way : Way image rights before pc s)
+    (value : read w64 (operand from) way.it.registers ≡ source_word from s) where
+  abbrev a : ℕ
+  a = way.it.registers.x (number r) % 2 ^ 64
+
+  abbrev b : ℕ
+  b = read w64 (operand from) way.it.registers
+
+  same_operand : b * 2 ^ 0 % 2 ^ 64 ≡ source_word from s
+  same_operand = omega (value, read-lt (operand from) way.it.registers)
+
+  sub_last :
+      HasInsts linked.text pc [ add AddOp.Subs (x r) (x r) (operand from) ] to
+      → Outcome image rights (Alu Sub r from) to before s
+  sub_last has =
+      let word : (a + inverted 64 (b * 2 ^ 0 % 2 ^ 64) + 1) % 2 ^ 64 % 2 ^ 64
+          ≡ wrap (s.register r + negate (source_word from s + 0)) =
+        subtracts a b omega (read-lt (operand from) way.it.registers) ∙ λ i.
+        wrap (way.matches.register r i + negate (value i + 0)) in
+      let carry = borrows a b omega (read-lt (operand from) way.it.registers) ∙ λ i.
+      ltb (way.matches.register r i) (value i + 0) in
+      ends linked has_code _ 0 way has.0 tt refl refl tt (
+        arrives
+          (sets_flags _ _ _ (writes way.it r _ _ _ way.matches word) (answers_carried _ _ carry))
+          (next-of way.matches.is_at has.1 is_low))
+
+  cmp_last :
+      HasInsts linked.text pc [ add AddOp.Subs Reg.Zr (x r) (operand from) ] to
+      → Outcome image rights (Alu Cmp r from) to before s
+  cmp_last has = ends linked has_code _ 0 way has.0 tt refl refl tt (
+      arrives
+        (goes_on _ _ (
+          sets_flags way.it _ _ way.matches
+            (flags_compared (way.matches.register r) same_operand omega omega)))
+        (next-of way.matches.is_at has.1 is_low))
+
+  -- The carry ends up as that of a comparison of 0 with x16.
+  add_last :
+      HasInsts linked.text pc (add AddOp.Adds (x r) (x r) (operand from) ∷ turn_carry) to
+      → Outcome image rights (Alu Add r from) to before s
+  add_last has =
+      let b_is = read-lt (operand from) way.it.registers in
+      let word : (a + b * 2 ^ 0 % 2 ^ 64 + 0) % 2 ^ 64 % 2 ^ 64
+          ≡ wrap (s.register r + source_word from s + 0) =
+        omega (same_operand, way.matches.register r) in
+      let low : pc + 12 < 2 ^ 47 = omega has.1.1.1 in
+      let flags = sum_flags 64 a (b * 2 ^ 0 % 2 ^ 64) 0 in
+      let summed =
+        onto linked has_code _ {next = pc + 4} way has.0 tt refl refl
+          (arrives
+            (sets_flags _ flags unknown_flags (writes way.it r _ _ _ way.matches word)
+              λ c known. absurd (grind_qf only known))
+            (omega way.matches.is_at))
+          (omega way.is_multiple) in
+      let kept =
+        onto linked has_code _ {next = pc + 4 + 4} summed has.1.0 tt refl refl
+          (arrives (writes_scratch summed.it 16 _ _ summed.matches omega) (omega way.matches.is_at))
+          (omega way.is_multiple) in
+      let carry : not
+            (sum_flags 64 0
+              (inverted 64 (
+                cond (holds Cond.Cc flags) 0 ((0 + 1) % 2 ^ 64) % 2 ^ 64 % 2 ^ 64 * 2 ^ 0 % 2 ^ 64))
+              1).c
+          ≡ leb (2 ^ 64) (s.register r + source_word from s + 0) =
+        turns a (b * 2 ^ 0 % 2 ^ 64) ∙ λ i.
+        leb (2 ^ 64) (way.matches.register r i + same_operand i + 0) in
+      ends linked has_code _ 0 kept has.1.1.0 tt refl refl tt (
+        arrives (goes_on _ _ (sets_flags kept.it _ _ kept.matches (answers_carried _ _ carry)))
+          (omega (way.matches.is_at, has.1.1.1)))
+
+-- ## The instructions
+
+pub permits : {rights : Rights} {s : Core} (from : Source)
+    → Allows rights (source_access from s)
+    → Permits rights (source_access from s)
+permits (Direct _) _ = tt
+permits (Imm _) _ = tt
+permits (Mem _) allows = allows
+
+pub sub : (r : Register) (from : Source) → Executes (Alu Sub r from)
+sub r operand_from image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    let got =
+      fetches image rights at.image has_code to code.in_user_space registers from s shown
+        code.is_multiple operand_from _ code.in_range (code_of _ refl code)
+        (permits operand_from allows) in
+    sub_last at.image has_code operand_from r to code.in_user_space got.way got.value got.code
+
+pub cmp : (r : Register) (from : Source) → Executes (Alu Cmp r from)
+cmp r operand_from image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    let got =
+      fetches image rights at.image has_code to code.in_user_space registers from s shown
+        code.is_multiple operand_from _ code.in_range (code_of _ refl code)
+        (permits operand_from allows) in
+    cmp_last at.image has_code operand_from r to code.in_user_space got.way got.value got.code
+
+pub add_to : (r : Register) (from : Source) → Executes (Alu Add r from)
+add_to r operand_from image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    let got =
+      fetches image rights at.image has_code to code.in_user_space registers from s shown
+        code.is_multiple operand_from _ code.in_range (code_of _ refl code)
+        (permits operand_from allows) in
+    add_last at.image has_code operand_from r to code.in_user_space got.way got.value got.code
+
+pub lea : (r : Register) (a : Address) → Executes (Lea r a)
+lea r a image at rights from to registers s has_code code shown bytes can allows is_plain =
+    let got =
+      fetches image rights at.image has_code to code.in_user_space registers from s shown
+        code.is_multiple (Imm a.offset) _ code.in_range (code_of _ refl code) tt in
+    let base = got.way.it.registers.x (number a.base) % 2 ^ 64 in
+    let offset = got.way.it.registers.x 17 % 2 ^ 64 in
+    let word : (base + offset * 2 ^ 0 % 2 ^ 64 + 0) % 2 ^ 64 % 2 ^ 64 ≡ effective a s =
+      omega (got.way.matches.register a.base, got.value) in
+    ends at.image has_code _ 0 got.way got.code.0 tt refl refl tt (
+      arrives (writes got.way.it r _ _ _ got.way.matches word)
+        (next-of got.way.matches.is_at got.code.1 code.in_user_space))
+
+pub lea_wide : (r : Register) (n : ℕ) → Executes (LeaWide r n)
+unfolding sign_extend
+lea_wide r n image at rights from to registers s has_code code shown bytes can allows is_plain =
+    let fits : sign_extend 32 n < 2 ^ 64 = grind_qf in
+    let path =
+      constants image rights at.image has_code to code.in_user_space registers from s shown
+        code.is_multiple 17 (sign_extend 32 n) _ fits (code_of _ refl code) in
+    let m = sets_scratch (matches shown) omega path.sets in
+    let way : Way image rights _ path.it.registers.pc s = record {
+      it = path.it;
+      count = path.count;
+      steps = path.steps;
+      matches = m;
+      is_multiple = path.is_multiple;
+    } in
+    let there = path.sets.there in
+    let base = path.it.registers.x (number r) % 2 ^ 64 in
+    let offset = path.it.registers.x 17 % 2 ^ 64 in
+    let word : (base + offset * 2 ^ 0 % 2 ^ 64 + 0) % 2 ^ 64 % 2 ^ 64 ≡ displace (s.register r) n =
+      omega (m.register r, there, fits) in
+    ends at.image has_code _ 0 way path.code.0 tt refl refl tt
+      (arrives (writes way.it r _ _ _ m word) (next-of refl path.code.1 code.in_user_space))

@@ -5,7 +5,8 @@
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
 from Rattle.assembler.specs.Assembler use HasFragment
-from Rattle.assembler.specs.Follows use Follows
+from Rattle.assembler.specs.Encoding use on_x86
+from Rattle.assembler.specs.Follows use FollowsEach, each_follows, each_synchronizes
 from Rattle.assembler.specs.Loaded use IsLoaded, Linked
 from Rattle.assembler.specs.Running use the_processor
 from Rattle.assembler_theory.specs.Chip use x86_chip
@@ -67,7 +68,8 @@ pub record IsVersion3 (machine : Processor.Host) : Type 0 where
 pub record X86 (linked : Linked) : Type 1 where
   pub machine : Processor.Host
   pub is_version_3 : IsVersion3 machine
-  pub follows : Follows (x86_chip machine)
+  pub follows : FollowsEach (x86_chip machine)
+  pub is_for : linked.translation ≡ on_x86
   pub linking : Linking
   pub setting : Setting
   pub is_linked : IsLinked linking linked setting
@@ -80,12 +82,15 @@ pub record X86 (linked : Linked) : Type 1 where
   pub has_remainder_routine :
       HasFragment linked (linked.address (Symbol.Runtime Runtime.Remainder)) RemainderRoutine
   pub has_table_runtime :
-      HasTableRuntime linked (x86_chip machine) follows linking setting is_linked.has_code
+      HasTableRuntime linked (x86_chip machine) (each_follows follows) is_for linking setting
+        is_linked.has_code
 
 abbrev pub host_of : {linked : Linked} → X86 linked → Host linked
 host_of it = record {
   chip = x86_chip it.machine;
-  follows = it.follows;
+  follows = each_follows it.follows;
+  synchronizes = each_synchronizes it.follows;
+  is_for = it.is_for;
   linking = it.linking;
   setting = it.setting;
   is_linked = it.is_linked;

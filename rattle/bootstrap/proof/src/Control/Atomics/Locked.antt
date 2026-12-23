@@ -321,7 +321,7 @@ mod _ {linked : Linked} {this : Activation linked} {goal : Goal (runner_of this.
       (order : Ordering) (o : AtomicOp) (pointer : Pointer) (size : ℕ) (w : Width)
       (next : AtomicAnswer o → Computation)
       → size ≡ byte_count w
-      → At linked.text (emit (atomic_instruction o w)) from
+      → At linked (emit (atomic_instruction o w)) from
       → (s.register Rcx < 2 ^ 64)
         × (s.register Rcx ≡ pointer.address)
         × PublicIn this h.memory pointer.provenance

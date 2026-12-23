@@ -7,7 +7,8 @@ from Prim use cc, grind_qf, omega, rw
 from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Placement
 use Rattle.assembler.specs.Encoding
-from Rattle.assembler.specs.Follows use AllPass, Chip, Follows, Shows, core_of
+from Rattle.assembler.specs.Follows use AllPass, Chip, FollowsEach, Shows, core_of
+from Rattle.assembler.specs.Lemmas.Lengths use on_x86_is
 from Rattle.assembler.specs.Lemmas.Running use after_a_step, after_an_instruction
 from Rattle.assembler.specs.Loaded use Linked
 use Rattle.assembler.specs.Machine
@@ -182,7 +183,7 @@ in_areas entry address keep (in_memory it ∷ rest) words floats passed found =
       ]
 
 runs_ret : (chip : Chip) (image : Image) (readable writable : ℕ → Bool) (cpu : Cpu chip.Registers)
-    → Follows chip
+    → FollowsEach chip
     → HasReturn image (chip.program_counter cpu.registers)
     → AreBytes image
     → ((address : ℕ) → cpu.bytes address < 256)
@@ -200,6 +201,7 @@ runs_ret chip image readable writable cpu follows has_ret are_bytes has_bytes ca
     let pc = chip.program_counter cpu.registers in
     let at : Placement = record {
       image = record {
+        translation = Encoding.on_x86;
         text = λ address. cond (eqb address pc) (some 0xc3) none;
         address = λ _. 0;
         start = 0;
@@ -213,23 +215,22 @@ runs_ret chip image readable writable cpu follows has_ret are_bytes has_bytes ca
     } in
     let (may_run, goes) =
       follows.executes image at (plain readable writable) Ret pc (pc + 1) cpu.registers
-        (core_of chip cpu)
+        (core_of chip cpu) (sym follows.is_x86)
         (λ address n found.
           let it = when_some (eqb address pc) (some 0xc3) found in
           let is_pc : pc ≡ address = grind_qf only it.0 in
           subst (λ a. (image.bytes a ≡ some n) × (in_range image.code a ≡ true)) is_pc
             (has_ret.0 ∙ it.1, has_ret.1))
-        (record {
-          has_text = record {
+        {is_atomic = false}
+        (on_x86_is refl tt
+          (record {
             in_user_space = has_ret.2;
             byte = λ i inside.
                 let is_first : i ≡ 0 = omega only inside in
                 subst⁻¹ (λ k. at.image.text (pc + k) ≡ some (get_or [ 0xc3 ] k 0)) is_first
                   (grind_qf only);
-          };
-          ends = refl;
-          in_range = tt;
-        })
+          })
+          refl)
         (record {
           is_at = refl;
           register = refl;
@@ -537,7 +538,7 @@ mod _ {linked : Linked} {host : Host linked} (this : Called host) (code : List I
                 when_well_formed host site this.start goal cpu _ memory touched λ well_formed.
                   let leads =
                     runs_ret host.chip host.setting.image (may_read w)
-                      (is_writable host.setting memory touched) cpu host.follows
+                      (is_writable host.setting memory touched) cpu obeys.steps_once
                       (obeys.returns rest s cpu.registers are_bytes before) are_bytes
                       well_formed.has_bytes
                       (subst⁻¹ (λ a. a < 2 ^ 47) is_back this.is_entry.is_call.passes.can_return)

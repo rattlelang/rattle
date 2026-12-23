@@ -338,10 +338,11 @@ mod _ {linked : Linked} (runner : Runner linked) (abi : Abi runner.chip)
         changes = λ _. inl refl;
       })
 
-mod _ {linked : Linked} {chip : Chip} (follows : Follows chip) (linking : Linking)
+mod _ {linked : Linked} {chip : Chip} (follows : Follows chip)
+    (is_for : linked.translation ≡ chip.translation) (linking : Linking)
     (setting : Setting) (has_code : HasCode setting.image linked) where
   abbrev early_runner : Runner linked
-  early_runner = table_runner linked chip follows linking setting has_code
+  early_runner = table_runner linked chip follows is_for linking setting has_code
 
   pub record HasStarted (id : ℕ) (tables : Tables) (s : Core) (later : Tables) (t : Core)
       : Type 0 where
@@ -355,7 +356,7 @@ mod _ {linked : Linked} {chip : Chip} (follows : Follows chip) (linking : Linkin
     pub keeps_bytes : KeepsBytes setting [] s t
 
   pub starts_item :
-      HasTableRuntime linked chip follows linking setting has_code
+      HasTableRuntime linked chip follows is_for linking setting has_code
       → (abi : Abi chip) {host : Host (processor_of chip abi)} {pages : Range}
       → CanRunTables host pages setting
       → (Then : Range → Cpu chip.Registers → Type 0) (id back : ℕ) (tables : Tables) (s : Core)

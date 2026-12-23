@@ -5,7 +5,7 @@
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Is, Placement
-from Rattle.assembler.specs.Follows use Chip, HasCode
+from Rattle.assembler.specs.Follows use Chip, HasCode, HasX86Code
 use Rattle.assembler.specs.Lemmas.Running
 from Rattle.assembler.specs.Loaded use HasText, IsUserAddress, Linked
 from Rattle.assembler.specs.Running use processor_of
@@ -91,7 +91,7 @@ Names words register =
 -- This is the next instruction.
 pub record IsAt (image : Image) (i : Instruction) (pc : ℕ) : Type 0 where
   pub at : Placement
-  pub has_code : HasCode image at.image
+  pub has_code : HasX86Code image at.image
   pub next : ℕ
   pub is : Is i at pc next
 

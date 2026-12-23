@@ -71,7 +71,7 @@ mod _ {f : Function} {arguments : List Value} {code : Code} (it : Call f argumen
           (record {
             instruction = i;
             next = next;
-            is = (first_instruction it.linked from i (spelled rest) is_plain.0 is_plain.1).0;
+            is = (first_instruction it.x86.is_for from i (spelled rest) is_plain.0 is_plain.1).0;
             is_inside = grind_qf only is_plain.2;
             has_stack = is_plain.3;
             can = is_plain.4;

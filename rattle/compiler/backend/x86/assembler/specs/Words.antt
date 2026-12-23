@@ -1,0 +1,26 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Numbers as words of 64 bits.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLemmas.Tests use if◌then◌else◌
+from native.Bool use ltb
+from std.Bool use false, true
+
+unfoldable pub sign_extend : (bits a : ℕ) → ℕ
+sign_extend bits a =
+    let low = a % 2 ^ bits in if ltb low (2 ^ (bits - 1)) then low else low + (2 ^ 64 - 2 ^ bits)
+
+-- An address plus a signed offset of 32 bits.
+abbrev pub displace : (address offset : ℕ) → ℕ
+displace address offset = (address + sign_extend 32 offset) % 2 ^ 64
+
+abbrev pub rotate_right : (word count : ℕ) → ℕ
+rotate_right word count =
+    let left = (64 - count % 64) % 64 in (word * 2 ^ left + word / 2 ^ (64 - left)) % 2 ^ 64
+
+abbrev pub immediate_word : ℤ → ℕ
+immediate_word (pos n) = n
+immediate_word (negsuc n) = 2 ^ 64 - (n + 1)

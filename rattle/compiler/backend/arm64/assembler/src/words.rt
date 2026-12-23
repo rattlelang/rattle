@@ -1,0 +1,36 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Writes instructions as words.
+
+ghost { from Rattle.assembler.specs.Translated use are_words, bytes_if, words_of };
+ghost { from Rattle.object.specs.Code use little_endian };
+
+use arm64::Inst;
+
+/// Adds the words of these instructions, or nothing if one of them has none.
+pub fn append(bytes: &mut Vec<u8>, insts: &[Inst]) -> bool
+    ensures done { result ≡ are_words (words_of insts.now) }
+    ensures value { bytes.new ≡ bytes.old ++ bytes_if (words_of insts.now) }
+{
+    if insts.is_empty() {
+        return false;
+    }
+    let start = bytes.len();
+    for inst in insts {
+        match arm64::encode(inst) {
+            Some(word) => four_bytes(bytes, word),
+            None => {
+                bytes.truncate(start);
+                return false;
+            }
+        }
+    }
+    true
+}
+
+pub fn four_bytes(out: &mut Vec<u8>, n: u32)
+    ensures { out.new ≡ out.old ++ little_endian 4 n }
+{
+    out.extend_from_slice(&n.to_le_bytes());
+}

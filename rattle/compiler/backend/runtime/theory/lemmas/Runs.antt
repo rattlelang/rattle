@@ -7,7 +7,7 @@ from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
 from Rattle.assembler.specs.Assembler use
     Binds, Fragment, Is, Label, LoadsFar, Nothing, Placement, RefersTo, RefersToLabel,
     RefersToSymbol, WithLabel, from_far, from_near, label_address, ◌▹◌
-from Rattle.assembler.specs.Follows use AllPass, Allows, HasCode
+from Rattle.assembler.specs.Follows use AllPass, Allows, HasX86Code
 from Rattle.assembler.specs.Lemmas.Running use loads_target, starts_low
 from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
 from Rattle.assembler.specs.Machine use
@@ -31,7 +31,7 @@ pub data Runs (image : Image) (readable writable : ℕ → Bool) (Then : (pc : �
     : (pc : ℕ) → Core → Type 0 where
   stops : {pc : ℕ} {s : Core} → Then pc s → Runs image readable writable Then pc s
   goes_on : {at : Placement} {i : Instruction} {from to : ℕ} {s : Core}
-      → HasCode image at.image
+      → HasX86Code image at.image
       → Is i at from to
       → CanExecute i to s
       → Allows (plain readable writable) (access_of i s)
@@ -81,7 +81,7 @@ IsPlain _ = ⊥
 pub record Site : Type 0 where
   pub image : Image
   pub at : Placement
-  pub has_code : HasCode image at.image
+  pub has_code : HasX86Code image at.image
 
 -- What that code may touch, and where it has to get to.
 pub record Task : Type 1 where

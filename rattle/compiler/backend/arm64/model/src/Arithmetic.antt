@@ -1,0 +1,154 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The functions on words that instructions share. This file is trusted.
+--
+-- `bits` is 32 or 64, and each word is below 2 ^ bits. Names in quotes are the manual's functions, in J1.
+
+from Prim.Native.Nat use bit_xor, log2, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.arm64.types use Cond, Extend, Shift
+from RattleArm64.State use Flags
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, not, ◌&&◌, ◌||◌
+
+abbrev pub is_negative : (bits a : ℕ) → Bool
+is_negative bits a = leb (2 ^ (bits - 1)) a
+
+-- Every bit turned over.
+abbrev pub inverted : (bits a : ℕ) → ℕ
+inverted bits a = 2 ^ bits - 1 - a
+
+abbrev pub negated : (bits a : ℕ) → ℕ
+negated bits a = (2 ^ bits - a) % 2 ^ bits
+
+-- The low `from` bits as a signed number, in `bits` bits.
+abbrev pub sign_extended : (from bits a : ℕ) → ℕ
+sign_extended from bits a =
+    let low = a % 2 ^ from in cond (is_negative from low) (low + (2 ^ bits - 2 ^ from)) low
+
+-- "AddWithCarry". The sum overflows if as a signed number it is below -2 ^ (bits - 1), or at least
+-- 2 ^ (bits - 1). Each operand is raised by that here, so that no number is negative.
+abbrev pub sum : (bits a b carry : ℕ) → ℕ
+sum bits a b carry = (a + b + carry) % 2 ^ bits
+
+abbrev pub sum_flags : (bits a b carry : ℕ) → Flags
+sum_flags bits a b carry =
+    let half = 2 ^ (bits - 1) in
+    let raised = (a + half) % 2 ^ bits + (b + half) % 2 ^ bits + carry in
+    record {
+      n = is_negative bits (sum bits a b carry);
+      z = eqb (sum bits a b carry) 0;
+      c = leb (2 ^ bits) (a + b + carry);
+      v = ltb raised half || leb (3 * half) raised;
+    }
+
+-- What `ands` and `bics` leave: C6.2, ANDS.
+abbrev pub logic_flags : (bits word : ℕ) → Flags
+logic_flags bits word = record { n = is_negative bits word; z = eqb word 0; c = false; v = false }
+
+-- "ConditionHolds": C1.2.4.
+abbrev pub holds : Cond → Flags → Bool
+holds Cond.Eq f = f.z
+holds Cond.Ne f = not f.z
+holds Cond.Cs f = f.c
+holds Cond.Cc f = not f.c
+holds Cond.Mi f = f.n
+holds Cond.Pl f = not f.n
+holds Cond.Vs f = f.v
+holds Cond.Vc f = not f.v
+holds Cond.Hi f = f.c && not f.z
+holds Cond.Ls f = not f.c || f.z
+holds Cond.Ge f = cond f.n f.v (not f.v)
+holds Cond.Lt f = cond f.n (not f.v) f.v
+holds Cond.Gt f = cond f.n f.v (not f.v) && not f.z
+holds Cond.Le f = cond f.n (not f.v) f.v || f.z
+
+-- "ShiftReg", with `amount` below `bits`: C6.2, ADD (shifted register) and the like.
+abbrev pub shifted_right_signed : (bits a amount : ℕ) → ℕ
+shifted_right_signed bits a amount =
+    cond (is_negative bits a) (inverted bits (inverted bits a / 2 ^ amount)) (a / 2 ^ amount)
+
+abbrev pub shifted : Shift → (bits a amount : ℕ) → ℕ
+shifted Shift.Lsl bits a amount = a * 2 ^ amount % 2 ^ bits
+shifted Shift.Lsr _ a amount = a / 2 ^ amount
+shifted Shift.Asr bits a amount = shifted_right_signed bits a amount
+shifted Shift.Ror bits a amount = (a / 2 ^ amount + a * 2 ^ (bits - amount)) % 2 ^ bits
+
+-- "ExtendReg": C6.2, ADD (extended register) and the like. `a` is a whole X register.
+abbrev pub extended : Extend → (bits a : ℕ) → ℕ
+extended Extend.Uxtb _ a = a % 2 ^ 8
+extended Extend.Uxth _ a = a % 2 ^ 16
+extended Extend.Uxtw _ a = a % 2 ^ 32
+extended Extend.Uxtx bits a = a % 2 ^ bits
+extended Extend.Sxtb bits a = sign_extended 8 bits a
+extended Extend.Sxth bits a = sign_extended 16 bits a
+extended Extend.Sxtw bits a = sign_extended 32 bits a
+extended Extend.Sxtx bits a = a % 2 ^ bits
+
+-- ## Bitfields: C6.2, BFM, SBFM and UBFM
+--
+-- The manual builds these from two masks, "DecodeBitMasks". They come to this. If `last` is at least
+-- `turn`, bits `turn` to `last` go to the bottom. Else the low `last + 1` bits go up by `bits - turn`.
+
+pub record Field : Type 0 where
+  pub part : ℕ
+  pub length : ℕ
+  pub at : ℕ
+
+abbrev pub field_of : (bits a turn last : ℕ) → Field
+field_of bits a turn last =
+    cond (leb turn last)
+      (record { part = a / 2 ^ turn % 2 ^ (last - turn + 1); length = last - turn + 1; at = 0 })
+      (record { part = a % 2 ^ (last + 1); length = last + 1; at = bits - turn })
+
+abbrev pub unsigned_field : (bits : ℕ) → Field → ℕ
+unsigned_field _ f = f.part * 2 ^ f.at
+
+abbrev pub signed_field : (bits : ℕ) → Field → ℕ
+signed_field bits f = sign_extended f.length (bits - f.at) f.part * 2 ^ f.at
+
+-- The rest of `old` stays.
+abbrev pub inserted_field : (old : ℕ) → Field → ℕ
+inserted_field old f =
+    let top = 2 ^ (f.at + f.length) in old / top * top + f.part * 2 ^ f.at + old % 2 ^ f.at
+
+-- ## Division, which gives 0 for a divisor of 0: C6.2, UDIV and SDIV
+
+abbrev pub magnitude : (bits a : ℕ) → ℕ
+magnitude bits a = cond (is_negative bits a) (2 ^ bits - a) a
+
+-- It rounds toward zero, and -2 ^ (bits - 1) by -1 wraps to itself.
+abbrev pub signed_quotient : (bits a b : ℕ) → ℕ
+signed_quotient bits a b =
+    let whole = magnitude bits a / magnitude bits b in
+    cond (eqb b 0) 0 (
+      cond (is_negative bits a) (cond (is_negative bits b) (whole % 2 ^ bits) (negated bits whole))
+        (cond (is_negative bits b) (negated bits whole) whole))
+
+-- ## Bits counted and turned about
+
+-- "CountLeadingZeroBits".
+abbrev pub leading_zeros : (bits a : ℕ) → ℕ
+leading_zeros bits a = cond (eqb a 0) bits (bits - 1 - log2 a)
+
+-- "CountLeadingSignBits": how many bits below the first are equal to it.
+abbrev pub leading_signs : (bits a : ℕ) → ℕ
+leading_signs bits a = leading_zeros (bits - 1) (bit_xor (a / 2) (a % 2 ^ (bits - 1)))
+
+-- The digits of `a` in base `base`, of which there are `count`, the other way around.
+unfoldable pub reversed : (base count a : ℕ) → ℕ
+reversed _ zero _ = 0
+reversed base (suc count) a = a % base * base ^ count + reversed base count (a / base)
+
+-- `f` on each of the `count` digits of `a` in base `base`.
+unfoldable pub each_part : (base count : ℕ) (f : ℕ → ℕ) (a : ℕ) → ℕ
+each_part _ zero _ _ = 0
+each_part base (suc count) f a = f (a % base) + base * each_part base count f (a / base)
+
+unfoldable pub ones : (count a : ℕ) → ℕ
+ones zero _ = 0
+ones (suc count) a = a % 2 + ones count (a / 2)
+
+unfoldable pub sum_of_bytes : (count a : ℕ) → ℕ
+sum_of_bytes zero _ = 0
+sum_of_bytes (suc count) a = a % 256 + sum_of_bytes count (a / 256)

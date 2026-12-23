@@ -1,0 +1,127 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Stores of a register.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.arm64.types use Access, Extend, Inst, Near
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Instructions use
+    Address, Bits16, Bits32, Bits64, Bits8, Imm, Register, Store
+from Rattle.assembler.specs.Loaded use Linked
+from Rattle.assembler.specs.Lowering use constant, is_near, second, store_of, x
+from Rattle.assembler.specs.Machine use Core, byte_count, effective, immediate_word, stored
+from Rattle.assembler.types use instruction-Width as Small-Width
+from RattleArm64.Execute use access_of, indexed_address, is_aligned, near_address, run
+from RattleArm64.Follows use Executes, HasInsts, Outcome
+from RattleArm64.Processor use Permits
+from RattleArm64.Proofs.Flow use store-eq
+from RattleArm64.Proofs.Frame use
+    Way, arrives, carried as code_of, changes_bytes, ends, goes_on, starts
+from RattleArm64.Proofs.Paths use always_aligned, near-eq
+from RattleArm64.Proofs.Values use fetches, next-of
+from RattleArm64.State use State, store
+from RattleFunction.Processor use Image, Rights, writes
+from RattleLanguage.Bytes use range
+from std.Bool use Bool, cond, false, true
+from std.List use [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use refl, subst⁻¹, ◌∙◌, ◌≡◌
+
+abbrev near : Register → Address → Small-Width → Inst
+near r a w = Inst.MemoryNear Near.Offset (store_of w) (x r) (x a.base) a.offset
+
+abbrev indexed : Register → Address → Small-Width → Inst
+indexed r a w = Inst.MemoryIndexed (store_of w) (x r) (x a.base) second Extend.Uxtx false
+
+mod _ (r : Register) (a : Address) (it : State) where
+  abbrev with_bytes : (bytes : ℕ → ℕ) → State
+  with_bytes bytes = record {
+    registers = record it.registers { pc = (it.registers.pc + 4) % 2 ^ 64 };
+    bytes = bytes;
+  }
+
+  -- What a store at `place` does.
+  abbrev Stores : (i : Inst) (w : Small-Width) (place : ℕ) → Type 0
+  Stores i w place =
+      (access_of i it.registers ≡ some (writes (range place (byte_count w))))
+      × (run i it
+          ≡ some (with_bytes
+              (store (byte_count w) place (it.registers.x (number r) % 2 ^ 64) it.bytes)))
+
+  near_is : (w : Small-Width)
+      → Stores
+          (near r a w)
+          w
+          (near_address Near.Offset (it.registers.x (number a.base) % 2 ^ 64) a.offset)
+  near_is Bits8 = (refl, refl)
+  near_is Bits16 = (refl, refl)
+  near_is Bits32 = (refl, refl)
+  near_is Bits64 = (refl, refl)
+
+  indexed_is : (w : Small-Width)
+      → Stores
+          (indexed r a w)
+          w
+          (indexed_address Access.Load8 (x a.base) second Extend.Uxtx false it.registers)
+  indexed_is Bits8 = (refl, refl)
+  indexed_is Bits16 = (refl, refl)
+  indexed_is Bits32 = (refl, refl)
+  indexed_is Bits64 = (refl, refl)
+
+-- The word that stores, once the offset is where it has to be.
+stores_last :
+    {image : Image} {rights : Rights} (linked : Linked) (has_code : HasCode image linked)
+    {before : State} {pc : ℕ} {s : Core} (r : Register) (a : Address) (w : Small-Width) (to : ℕ)
+    (way : Way image rights before pc s) (i : Inst) (place : ℕ)
+    → to < 2 ^ 47
+    → Stores r a way.it i w place
+    → place ≡ effective a s
+    → HasInsts linked.text pc [ i ] to
+    → Permits rights (some (writes (range (effective a s) (byte_count w))))
+    → is_aligned i way.it.registers ≡ true
+    → Outcome image rights (Store w a r) to before s
+stores_last {rights = rights} linked has_code {s = s} r a w to way i place is_low does is has
+      permitted aligned =
+    ends linked has_code i 0 way has.0
+      (subst⁻¹ (Permits rights) (does.0 ∙ λ i. some (writes (range (is i) (byte_count w))))
+        permitted)
+      aligned does.1 tt
+      (arrives
+        (goes_on _ _ (
+          changes_bytes way.it _ _ way.matches (
+            store-eq (byte_count w) place _ _ way.it.bytes (way.matches.register r) ∙ λ i.
+            stored (byte_count w) (is i) (s.register r) (way.matches.bytes i))))
+        (next-of way.matches.is_at has.1 is_low))
+
+pub store_register : (w : Small-Width) (a : Address) (r : Register) → Executes (Store w a r)
+store_register w a r image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    by_test (is_near a.offset) refl (code_of _ refl code)
+  where
+    by_test : (is_here : Bool)
+        → is_near a.offset ≡ is_here
+        → HasInsts at.image.text from
+            (cond is_here
+              [ near r a w ]
+              (constant second (immediate_word a.offset) ++ [ indexed r a w ]))
+            to
+        → Outcome image rights
+            (Store w a r)
+            to
+            (record { registers = registers; bytes = s.bytes })
+            s
+    by_test true _ has =
+        let way = starts image rights shown code.is_multiple in
+        stores_last at.image has_code r a w to way _ _ code.in_user_space (near_is r a way.it w)
+          (near-eq (registers.x (number a.base) % 2 ^ 64) a.offset ∙ λ i.
+            (way.matches.register a.base i + immediate_word a.offset) % 2 ^ 64)
+          has allows (always_aligned _)
+    by_test false _ has =
+        let got =
+          fetches image rights at.image has_code to code.in_user_space registers from s shown
+            code.is_multiple (Imm a.offset) _ code.in_range has tt in
+        stores_last at.image has_code r a w to got.way _ _ code.in_user_space
+          (indexed_is r a got.way.it w) (omega (got.way.matches.register a.base, got.value))
+          got.code allows (always_aligned _)

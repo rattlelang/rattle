@@ -9,9 +9,9 @@ from Rattle.assembler.specs.Assembler use Appends, Draft, IsValid, Meets, empty
 from Rattle.assembler.specs.Encoding use encode, relative_opcode
 from Rattle.assembler.specs.Labels use is_unbound
 from Rattle.assembler.specs.Lemmas.Appends use
-    appends_binding, appends_instruction, appends_jump, appends_label, appends_nothing,
-    finished_meets, valid_bound_at, valid_with_bytes, valid_with_jump, valid_with_label, with_label,
-    ◌▸◌
+    appends_binding, appends_label, appends_nothing, finished_meets, valid_bound_at,
+    valid_with_bytes, valid_with_label, with_label, ◌▸◌
+from Rattle.assembler.specs.Lemmas.Emits use appends_instruction, appends_jump, valid_with_jump
 from Rattle.assembler.specs.Lemmas.Lengths use opcode_is_brief
 from Rattle.assembler.specs.Lemmas.Symbols use appends_reference, valid_with_reference
 from Rattle.object.specs.Code use Code

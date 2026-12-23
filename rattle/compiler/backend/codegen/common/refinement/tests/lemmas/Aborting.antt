@@ -5,8 +5,9 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
 from Rattle.assembler.specs.Assembler use RefersTo, RefersToSymbol
-from Rattle.assembler.specs.Encoding use encode, head, opcode_bytes, relative_opcode, rex_prefix
-from Rattle.assembler.specs.Follows use Shows as ShowsCore
+from Rattle.assembler.specs.Encoding use
+    encode, head, on_x86, opcode_bytes, relative_opcode, rex_prefix
+from Rattle.assembler.specs.Follows use FollowsEach, Shows as ShowsCore
 from Rattle.assembler.specs.Lemmas.Running use symbol_is_low
 from Rattle.assembler.specs.Loaded use IsLoaded, Linked, displace
 from Rattle.o3_interface.specs.Boundary use IsAtEntry
@@ -50,18 +51,20 @@ unfolding head rex_prefix opcode_bytes relative_opcode little_endian
 jumps_to linked entry target loaded =
     rw add-zero at (are_listed (placed linked) entry [ names Jump target ] (omega only) loaded).0
 
-pub jumps_directly : (linked : Linked) (entry : ℕ) (target : Symbol)
+pub jumps_directly : (linked : Linked) → linked.translation ≡ on_x86
+    → (entry : ℕ) (target : Symbol)
     → IsLoaded linked entry (jumping_code target)
     → HasNoStubs linked entry (jumping_code target)
     → RefersTo Jump (linked.address target) (placed linked) entry (entry + 5)
 unfolding encode head rex_prefix opcode_bytes relative_opcode overwrite little_endian
-jumps_directly linked entry target loaded (has_text, is_small) =
+jumps_directly linked is_x86 entry target loaded (has_text, is_small) =
     let gap = distance (entry + 1 + 4) (linked.address target) in
     let next : entry + 5 ≡ entry + 1 + 4 = omega in
-    (gap, (first_instruction linked entry (Relative Jump gap) [] omega has_text).0,
+    (gap, (first_instruction is_x86 entry (Relative Jump gap) [] omega has_text).0,
       ap (λ it. displace it gap) next ∙ lands_at linked _ _ is_small (omega only loaded.is_inside))
 
-mod _ (own : Scene) (callee : Symbol) (parameters : List Place) (end : ℕ) where
+mod _ (own : Scene) (each : FollowsEach own.host.chip)
+    (callee : Symbol) (parameters : List Place) (end : ℕ) where
   abbrev scene : Scene
   scene = record own { names = names_calling callee parameters; area = 0 }
 
@@ -88,7 +91,7 @@ mod _ (own : Scene) (callee : Symbol) (parameters : List Place) (end : ℕ) wher
                 (aborting.act 0 (memory_of (space frame) held bytes)))
           same_cpu
           (λ same readable writable _ _.
-            (run_jump_out scene readable writable _ jumps (symbol_is_low own.linked _) λ _ _.
+            (run_jump_out scene each readable writable _ jumps (symbol_is_low own.linked _) λ _ _.
                 record {
                   reaches = λ registers shows.
                       let rsp = ap (λ (it : Register → ℕ). it Rsp) shows.register in

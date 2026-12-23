@@ -133,7 +133,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
       let allowed = may_lock index below s registers has_image.0 found small in
       let (may_run, steps) =
         built.follows.executes build.host.image it.at (atomic (updates (slot_at build index)))
-          (Locked Swap Bits64 it.place it.register) pc it.next registers now it.has_code it.is
+          (Locked Swap Bits64 it.place it.register) pc it.next registers now (it.has_code.is_x86 ∙ sym built.follows.is_x86) it.has_code.has_code it.is
           (shows_with now shows (refl, refl, refl, refl))
           (seen_bytes index below s registers has_image.0 found small) built.has_bytes tt
           (rw is_slot (refl, allowed.0, allowed.1)) tt in
@@ -171,7 +171,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
       let finds = finds_value index below s registers has_image.0 found small in
       let (may_run, steps) =
         built.follows.executes build.host.image it.at (atomic (updates (slot_at build index)))
-          (Locked CompareSwap Bits64 it.place it.register) pc it.next registers now it.has_code
+          (Locked CompareSwap Bits64 it.place it.register) pc it.next registers now (it.has_code.is_x86 ∙ sym built.follows.is_x86) it.has_code.has_code
           it.is (shows_with now shows (refl, refl, refl, refl))
           (seen_bytes index below s registers has_image.0 found small) built.has_bytes tt
           (rw is_slot (refl, allowed.0, allowed.1)) tt in
@@ -203,7 +203,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
       let (distance, is, target) = it.code in
       let runs = λ (bytes : ℕ → ℕ) (are_bytes : AreBytes bytes).
         built.follows.executes image it.at rights (Relative (JumpIf Equal) distance) pc it.to
-          registers (record s { bytes = bytes }) it.has_code is
+          registers (record s { bytes = bytes }) (it.has_code.is_x86 ∙ sym built.follows.is_x86) it.has_code.has_code is
           (shows_with (record s { bytes = bytes }) shows (refl, refl, refl, refl)) are_bytes
           built.has_bytes (rw target (label_is_low it.at it.label), rw it.is_taken) tt tt in
       leaves_next (built.is_linux.is_not_run rights _ (runs (λ _. 0) λ _. omega).0)
@@ -246,7 +246,7 @@ mod _ {chip : Chip} {interface : Interface} {linked : Linked}
     clears (suc count) from fits _ _ runs = gets built _ runs λ pc s it registers shows has_image.
         let (may_run, steps) =
           built.follows.executes build.host.image it.at (atomic (writes (range from 8)))
-            (Store Bits64 it.place it.register) pc it.next registers s it.has_code it.is shows
+            (Store Bits64 it.place it.register) pc it.next registers s (it.has_code.is_x86 ∙ sym built.follows.is_x86) it.has_code.has_code it.is shows
             has_image.0 built.has_bytes tt (rw it.is_at (refl, fits.0, omega only fits.1)) tt in
         (may_run,
           λ after step.

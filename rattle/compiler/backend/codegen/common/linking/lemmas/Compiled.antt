@@ -5,7 +5,7 @@
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use ◌▹◌
-from Rattle.assembler.specs.Follows use Follows
+from Rattle.assembler.specs.Follows use FollowsEach
 from Rattle.assembler_theory.specs.Lemmas.Chip use x86_chip
 from Rattle.o3_interface.specs.Compiled use IsVersion3
 from Rattle.object.types use symbol-Symbol as Symbols
@@ -48,7 +48,7 @@ abbrev pub is_compiled : (source : Behavior.Source) (choices : Choices) (mapped 
         → ServesTables source choices mapped space (growth space is_space))
     → (host : Processor.Host) → IsVersion3 host
     → HoldsForeign host.uses_avx512 source.program.foreign (items mapped)
-    → Follows (x86_chip host)
+    → FollowsEach (x86_chip host)
     → IsCompiled source host mapped ids (holes_of (items mapped))
 is_compiled source choices mapped fits code statics _ fills growth serves host is_version_3 foreign
       follows =
@@ -70,7 +70,7 @@ is_compiled source choices mapped fits code statics _ fills growth serves host i
           has_descriptors source choices mapped space (growth space is_space)
             (serves space is_space) code fits host;
       has_table_runtime = λ space is_space region follows has_code.
-          (serves space is_space).has_runtime (x86_chip host) follows region has_code (
+          (serves space is_space).has_runtime (x86_chip host) follows refl region has_code (
             has_tables source choices mapped space (growth space is_space) (serves space is_space)
               code fits region);
       can_start = λ _ _ id listed.

@@ -1,0 +1,243 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The form of an instruction, and of a word.
+
+from Rattle.arm64.specs.Data use
+    add_carry_word, add_extended_ok, add_extended_word, add_imm_ok, add_imm_word, add_reg_ok,
+    add_reg_word, extract_ok, extract_word, field_ok, field_word, logic_imm_ok, logic_imm_word,
+    logic_reg_ok, logic_reg_word, move_ok, move_word, multiply_high_word, multiply_long_word,
+    multiply_ok, multiply_word, one_ok, one_word, select_word, to_add_carry, to_add_extended,
+    to_add_imm, to_add_reg, to_extract, to_field, to_logic_imm, to_logic_reg, to_move, to_multiply,
+    to_multiply_high, to_multiply_long, to_one, to_select, to_two, two_ok, two_word
+from Rattle.arm64.specs.Fields use bit, zero_ok
+from Rattle.arm64.specs.Float use
+    bits_to_float_word, count_ones_word, float_compare_word, float_convert_word, float_fused_ok,
+    float_fused_word, float_one_word, float_select_word, float_to_bits_word, float_to_int_word,
+    float_two_word, int_to_float_word, mixed_ok, sum_bytes_word, three_vregs_ok, to_bits_to_float,
+    to_bytes, to_float_compare, to_float_convert, to_float_fused, to_float_one, to_float_select,
+    to_float_to_bits, to_float_to_int, to_float_two, to_int_to_float, to_vector_memory,
+    to_vector_memory_near, to_vector_pair, two_vregs_ok, vector_memory_near_word, vector_memory_ok,
+    vector_memory_word, vector_near_ok, vector_pair_ok, vector_pair_word
+from Rattle.arm64.specs.Flow use
+    address_word, branch_bit_word, branch_if_word, branch_reg_word, branch_word, branch_zero_word,
+    break_word, reaches, system_call_word, to_address, to_branch, to_branch_bit, to_branch_if,
+    to_branch_reg, to_branch_zero, to_trap
+from Rattle.arm64.specs.Memory use
+    fits, indexed_ok, indexed_word, memory_ok, memory_word, near_ok, near_word, pair_ok, pair_word,
+    to_memory, to_memory_indexed, to_memory_near, to_pair
+from Rattle.arm64.specs.Ordered use
+    atomic_ok, atomic_word, compare_swap_pair_word, compare_swap_word, even_ok, load_acquire_word,
+    ordered_ok, status_ok, store_exclusive_word, store_release_word, thread_pointer_word, to_atomic,
+    to_compare_swap, to_compare_swap_pair, to_load_acquire, to_store_exclusive, to_store_release,
+    to_thread_pointer
+from Rattle.arm64.types use Inst
+from RattleGenerated.Prelude use Bool, cond, eqb, false, ltb, true, ℕ, ◌%◌, ◌&&◌, ◌/◌, ◌^◌
+
+-- Accesses that order others, but for `Atomic`.
+abbrev pub to_ordered : ℕ → Inst
+to_ordered word =
+    let kind = (word / 2 ^ 21) % 8 in
+    cond (eqb kind 0) (to_store_exclusive word) (
+      cond (eqb kind 4) (to_store_release word) (
+        cond (eqb kind 7) (to_compare_swap word)
+          (cond (eqb kind 3) (to_compare_swap_pair word) (to_load_acquire word))))
+
+-- Pairs, accesses that order others, and operations on registers of which one is shifted or extended.
+abbrev pub to_low : ℕ → Inst
+to_low word =
+    let group = (word / 2 ^ 24) % 32 in
+    cond (eqb group 10) (to_logic_reg word) (
+      cond (eqb group 11)
+        (cond (eqb ((word / 2 ^ 21) % 2) 0) (to_add_reg word) (to_add_extended word))
+        (cond (eqb group 14) (to_bytes word) (
+          cond (eqb ((word / 2 ^ 29) % 2) 1)
+            (cond (eqb ((word / 2 ^ 26) % 2) 0) (to_pair word) (to_vector_pair word))
+            (to_ordered word))))
+
+-- Operations with a constant.
+abbrev pub to_constant : ℕ → Inst
+to_constant word =
+    let group = (word / 2 ^ 23) % 64 in
+    cond (ltb group 34) (to_address word) (
+      cond (ltb group 36) (to_add_imm word) (
+        cond (eqb group 36) (to_logic_imm word) (
+          cond (eqb group 37) (to_move word)
+            (cond (eqb group 38) (to_field word) (to_extract word)))))
+
+abbrev pub to_system : ℕ → Inst
+to_system word =
+    cond (eqb ((word / 2 ^ 21) % 2) 1) (to_thread_pointer word)
+      (cond (eqb ((word / 2 ^ 12) % 16) 3) Inst.Barrier Inst.Nop)
+
+-- Bits 29 and 30 tell most of these apart, then 25 and 26.
+abbrev pub to_flow : ℕ → Inst
+to_flow word =
+    let kind = (word / 2 ^ 29) % 4 in
+    cond (eqb kind 0) (to_branch word) (
+      cond (eqb kind 1)
+        (cond (eqb ((word / 2 ^ 25) % 2) 0) (to_branch_zero word) (to_branch_bit word))
+        (cond (eqb (word / 2 ^ 31) 0) (to_branch_if word) (
+          cond (eqb ((word / 2 ^ 25) % 2) 1) (to_branch_reg word)
+            (cond (eqb ((word / 2 ^ 24) % 2) 0) (to_trap word) (to_system word)))))
+
+-- Loads and stores of one register.
+abbrev pub to_single : ℕ → Inst
+to_single word = cond (eqb ((word / 2 ^ 24) % 2) 1) (to_memory word) (
+    cond (eqb ((word / 2 ^ 21) % 2) 0) (to_memory_near word)
+      (cond (eqb ((word / 2 ^ 10) % 4) 0) (to_atomic word) (to_memory_indexed word)))
+
+-- Operations on registers alone.
+abbrev pub to_register : ℕ → Inst
+to_register word =
+    let kind = (word / 2 ^ 21) % 16 in
+    cond (eqb kind 4) (to_select word) (
+      cond (eqb kind 6) (cond (eqb ((word / 2 ^ 30) % 2) 0) (to_two word) (to_one word)) (
+        cond (eqb kind 8) (to_multiply word) (
+          cond (eqb (kind % 4) 2) (to_multiply_high word)
+            (cond (eqb kind 0) (to_add_carry word) (to_multiply_long word)))))
+
+-- Bits 10 to 15 tell these apart, and then the operation's number.
+abbrev pub to_float_other : ℕ → Inst
+to_float_other word =
+    cond (eqb ((word / 2 ^ 10) % 32) 16)
+      (cond (eqb ((word / 2 ^ 16) % 32) 2) (to_float_convert word) (to_float_one word))
+      (cond (eqb ((word / 2 ^ 10) % 64) 8) (to_float_compare word)
+        let kind = (word / 2 ^ 16) % 8 in
+          cond (ltb kind 2) (to_float_to_int word) (
+            cond (ltb kind 4) (to_int_to_float word)
+              (cond (eqb kind 6) (to_float_to_bits word) (to_bits_to_float word))))
+
+-- Accesses of vector registers, and floating point.
+abbrev pub to_floating : ℕ → Inst
+to_floating word =
+    let group = (word / 2 ^ 24) % 4 in
+    cond (eqb group 0) (to_vector_memory_near word) (
+      cond (eqb group 1) (to_vector_memory word) (
+        cond (eqb group 3) (to_float_fused word) (
+          cond (eqb ((word / 2 ^ 10) % 4) 2) (to_float_two word)
+            (cond (eqb ((word / 2 ^ 10) % 4) 3) (to_float_select word) (to_float_other word)))))
+
+-- The only instruction whose word this can be. Bits 24 to 28 tell most forms apart.
+abbrev pub to_inst : ℕ → Inst
+to_inst word =
+    let group = (word / 2 ^ 24) % 32 in
+    cond (ltb group 16) (to_low word) (
+      cond (ltb group 20) (to_constant word) (
+        cond (ltb group 24) (to_flow word) (
+          cond (ltb group 26) (to_single word)
+            (cond (ltb group 28) (to_register word) (to_floating word)))))
+
+abbrev pub valid : Inst → Bool
+valid (Inst.Move _ width rd value shift) = move_ok width rd value shift
+valid (Inst.AddImm op _ rd rn value _) = add_imm_ok op rd rn value
+valid (Inst.AddReg _ width rd rn rm shift amount) = add_reg_ok width rd rn rm shift amount
+valid (Inst.AddExtended op _ rd rn rm _ amount) = add_extended_ok op rd rn rm amount
+valid (Inst.LogicImm op width rd rn mask) = logic_imm_ok op width rd rn mask
+valid (Inst.LogicReg _ width rd rn rm _ amount) = logic_reg_ok width rd rn rm amount
+valid (Inst.Field _ width rd rn turn last) = field_ok width rd rn turn last
+valid (Inst.Extract width rd rn rm low) = extract_ok width rd rn rm low
+valid (Inst.Two _ _ rd rn rm) = two_ok rd rn rm
+valid (Inst.One op width rd rn) = one_ok op width rd rn
+valid (Inst.Multiply _ _ rd rn rm ra) = multiply_ok rd rn rm ra
+valid (Inst.MultiplyLong _ rd rn rm ra) = multiply_ok rd rn rm ra
+valid (Inst.MultiplyHigh _ rd rn rm) = two_ok rd rn rm
+valid (Inst.Select _ _ rd rn rm _) = two_ok rd rn rm
+valid (Inst.AddCarry _ _ rd rn rm) = two_ok rd rn rm
+valid (Inst.Memory access rt rn offset) = memory_ok access rt rn offset
+valid (Inst.MemoryNear near _ rt rn offset) = near_ok near rt rn offset
+valid (Inst.MemoryIndexed _ rt rn rm extend _) = indexed_ok rt rn rm extend
+valid (Inst.Pair op near rt other rn offset) = pair_ok op near rt other rn offset
+valid (Inst.Branch _ offset) = reaches offset 268435456
+valid (Inst.BranchIf _ offset) = reaches offset 2097152
+valid (Inst.BranchZero _ _ rt offset) = zero_ok rt && reaches offset 2097152
+valid (Inst.BranchBit _ rt bit offset) = zero_ok rt && ltb bit 64 && reaches offset 65536
+valid (Inst.BranchReg _ rn) = zero_ok rn
+valid (Inst.Address rd offset) = zero_ok rd && fits offset 2097152
+valid (Inst.AddressPage rd pages) = zero_ok rd && fits pages 2097152
+valid (Inst.Break code) = ltb code 65536
+valid (Inst.SystemCall code) = ltb code 65536
+valid Inst.Nop = true
+valid Inst.Barrier = true
+valid (Inst.LoadAcquire _ _ rt rn) = ordered_ok rt rn
+valid (Inst.StoreRelease _ rt rn) = ordered_ok rt rn
+valid (Inst.StoreExclusive _ status rt rn) = status_ok status rt rn
+valid (Inst.Atomic _ _ rs rt rn) = atomic_ok rs rt rn
+valid (Inst.CompareSwap _ rs rt rn) = atomic_ok rs rt rn
+valid (Inst.CompareSwapPair rs rt rn) = even_ok rs rt rn
+valid (Inst.ThreadPointer rd) = zero_ok rd
+valid (Inst.FloatTwo _ _ rd rn rm) = three_vregs_ok rd rn rm
+valid (Inst.FloatOne _ _ rd rn) = two_vregs_ok rd rn
+valid (Inst.FloatConvert _ rd rn) = two_vregs_ok rd rn
+valid (Inst.FloatCompare _ rn rm) = two_vregs_ok rn rm
+valid (Inst.FloatSelect _ rd rn rm _) = three_vregs_ok rd rn rm
+valid (Inst.FloatFused _ _ rd rn rm ra) = float_fused_ok rd rn rm ra
+valid (Inst.FloatToInt _ _ _ _ rd rn) = mixed_ok rd rn
+valid (Inst.IntToFloat _ _ _ rd rn) = mixed_ok rn rd
+valid (Inst.FloatToBits _ rd rn) = mixed_ok rd rn
+valid (Inst.BitsToFloat _ rd rn) = mixed_ok rn rd
+valid (Inst.CountOnes rd rn) = two_vregs_ok rd rn
+valid (Inst.SumBytes rd rn) = two_vregs_ok rd rn
+valid (Inst.VectorMemory access rt rn offset) = vector_memory_ok access rt rn offset
+valid (Inst.VectorMemoryNear _ _ rt rn offset) = vector_near_ok rt rn offset
+valid (Inst.VectorPair load _ rt other rn offset) = vector_pair_ok load rt other rn offset
+
+abbrev pub word_of : Inst → ℕ
+word_of (Inst.Move op width rd value shift) = move_word op width rd value shift
+word_of (Inst.AddImm op width rd rn value high) = add_imm_word op width rd rn value high
+word_of (Inst.AddReg op width rd rn rm shift amount) = add_reg_word op width rd rn rm shift amount
+word_of (Inst.AddExtended op width rd rn rm extend amount) =
+    add_extended_word op width rd rn rm extend amount
+word_of (Inst.LogicImm op width rd rn mask) = logic_imm_word op width rd rn mask
+word_of (Inst.LogicReg op width rd rn rm shift amount) =
+    logic_reg_word op width rd rn rm shift amount
+word_of (Inst.Field op width rd rn turn last) = field_word op width rd rn turn last
+word_of (Inst.Extract width rd rn rm low) = extract_word width rd rn rm low
+word_of (Inst.Two op width rd rn rm) = two_word op width rd rn rm
+word_of (Inst.One op width rd rn) = one_word op width rd rn
+word_of (Inst.Multiply op width rd rn rm ra) = multiply_word op width rd rn rm ra
+word_of (Inst.MultiplyLong op rd rn rm ra) = multiply_long_word op rd rn rm ra
+word_of (Inst.MultiplyHigh signed rd rn rm) = multiply_high_word signed rd rn rm
+word_of (Inst.Select op width rd rn rm cond) = select_word op width rd rn rm cond
+word_of (Inst.AddCarry op width rd rn rm) = add_carry_word op width rd rn rm
+word_of (Inst.Memory access rt rn offset) = memory_word access rt rn offset
+word_of (Inst.MemoryNear near access rt rn offset) = near_word near access rt rn offset
+word_of (Inst.MemoryIndexed access rt rn rm extend scaled) =
+    indexed_word access rt rn rm extend scaled
+word_of (Inst.Pair op near rt other rn offset) = pair_word op near rt other rn offset
+word_of (Inst.Branch link offset) = branch_word link offset
+word_of (Inst.BranchIf cond offset) = branch_if_word cond offset
+word_of (Inst.BranchZero nonzero width rt offset) = branch_zero_word nonzero width rt offset
+word_of (Inst.BranchBit nonzero rt bit offset) = branch_bit_word nonzero rt bit offset
+word_of (Inst.BranchReg op rn) = branch_reg_word op rn
+word_of (Inst.Address rd offset) = address_word false rd offset
+word_of (Inst.AddressPage rd pages) = address_word true rd pages
+word_of (Inst.Break code) = break_word code
+word_of (Inst.SystemCall code) = system_call_word code
+word_of Inst.Nop = 3573751839
+word_of (Inst.LoadAcquire size exclusive rt rn) = load_acquire_word size exclusive rt rn
+word_of (Inst.StoreRelease size rt rn) = store_release_word size rt rn
+word_of (Inst.StoreExclusive size status rt rn) = store_exclusive_word size status rt rn
+word_of (Inst.Atomic op size rs rt rn) = atomic_word op size rs rt rn
+word_of (Inst.CompareSwap size rs rt rn) = compare_swap_word size rs rt rn
+word_of (Inst.CompareSwapPair rs rt rn) = compare_swap_pair_word rs rt rn
+word_of Inst.Barrier = 3573758911
+word_of (Inst.ThreadPointer rd) = thread_pointer_word rd
+word_of (Inst.FloatTwo op float rd rn rm) = float_two_word op float rd rn rm
+word_of (Inst.FloatOne op float rd rn) = float_one_word op float rd rn
+word_of (Inst.FloatConvert from rd rn) = float_convert_word from rd rn
+word_of (Inst.FloatCompare float rn rm) = float_compare_word float rn rm
+word_of (Inst.FloatSelect float rd rn rm cond) = float_select_word float rd rn rm cond
+word_of (Inst.FloatFused op float rd rn rm ra) = float_fused_word op float rd rn rm ra
+word_of (Inst.FloatToInt rounding signed width float rd rn) =
+    float_to_int_word rounding signed width float rd rn
+word_of (Inst.IntToFloat signed width float rd rn) = int_to_float_word signed width float rd rn
+word_of (Inst.FloatToBits width rd rn) = float_to_bits_word width rd rn
+word_of (Inst.BitsToFloat width rd rn) = bits_to_float_word width rd rn
+word_of (Inst.CountOnes rd rn) = count_ones_word rd rn
+word_of (Inst.SumBytes rd rn) = sum_bytes_word rd rn
+word_of (Inst.VectorMemory access rt rn offset) = vector_memory_word access rt rn offset
+word_of (Inst.VectorMemoryNear near access rt rn offset) =
+    vector_memory_near_word near access rt rn offset
+word_of (Inst.VectorPair load near rt other rn offset) =
+    vector_pair_word load near rt other rn offset

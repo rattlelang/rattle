@@ -56,7 +56,7 @@ mod _ {linked : Linked} {runner : Runner linked} where
 
   mod _ {goal : Goal runner} {w : World runner} {from : ℕ} {s : Core} where
     pub go : (i : Instruction)
-        → At linked.text (emit i) from
+        → At linked (emit i) from
         → CanExecute i (past (emit i) from) s
         → Allows (rights_of w) (access_of i s)
         → ◌≡◌ {A = ℕ → Core}
@@ -67,7 +67,7 @@ mod _ {linked : Linked} {runner : Runner linked} where
     go i code = run {at = unlabeled linked} (emitted i code)
 
     pub go_load : {r : Register} {width : Width} {out_of : Address} {source size : ℕ} (start : ℕ)
-        → At linked.text (emit (Load r width out_of)) from
+        → At linked (emit (Load r width out_of)) from
         → CanTouch (may_read w) source size
         → start + byte_count width ≤ size
         → effective out_of s ≡ source + start
@@ -88,7 +88,7 @@ mod _ {linked : Linked} {runner : Runner linked} where
             is_source rest)
 
     pub go_store : {r : Register} {width : Width} {into : Address} {target size : ℕ} (start : ℕ)
-        → At linked.text (emit (Store width into r)) from
+        → At linked (emit (Store width into r)) from
         → CanTouch (may_write w) target size
         → start + byte_count width ≤ size
         → effective into s ≡ target + start

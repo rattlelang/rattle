@@ -1,0 +1,62 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Instructions of one word, on registers alone.
+
+from Prim.Native.Nat use bit_or, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Instructions use Alu, Cmp, JumpIndirect, Mov, Reg as Direct, Register
+from Rattle.assembler.specs.Machine use negate, wrap
+from RattleArm64.Arithmetic use inverted
+from RattleArm64.Follows use Executes
+from RattleArm64.Proofs.Conditions use flags_compared
+from RattleArm64.Proofs.Frame use
+    arrives, carried as code_of, ends, goes_on, sets_flags, starts, writes
+from native.Bits use zero-bit_or
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+pub next-eq : (pc from to : ℕ) → pc ≡ from → to ≡ from + 4 → to < 2 ^ 47 → (pc + 4) % 2 ^ 64 ≡ to
+next-eq pc from to at ends fits = omega
+
+pub mov_register : (r from : Register) → Executes (Mov r (Direct from))
+mov_register r source image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    let has = code_of [ _ ] refl code in
+    let way = starts image rights shown code.is_multiple in
+    let a = registers.x (number source) % 2 ^ 64 in
+    let same : bit_or 0 (a * 2 ^ 0 % 2 ^ 64) % 2 ^ 64 ≡ s.register source =
+      omega (zero-bit_or (a * 2 ^ 0 % 2 ^ 64), way.matches.register source) in
+    let next : (registers.pc + 4) % 2 ^ 64 ≡ to =
+      next-eq _ from to shown.is_at has.1 code.in_user_space in
+    ends at.image has_code _ 0 way has.0 tt refl refl tt
+      (arrives (writes way.it r _ _ _ way.matches same) next)
+
+subtracts : (a b : ℕ)
+    → a < 2 ^ 64
+    → b < 2 ^ 64
+    → (a + inverted 64 (b * 2 ^ 0 % 2 ^ 64) + 1) % 2 ^ 64 % 2 ^ 64 ≡ wrap (a + negate (b + 0))
+subtracts a b a_is b_is = omega
+
+pub cmp_register : (r with : Register) → Executes (Alu Cmp r (Direct with))
+cmp_register r with image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    let has = code_of [ _ ] refl code in
+    let way = starts image rights shown code.is_multiple in
+    let next : (registers.pc + 4) % 2 ^ 64 ≡ to =
+      next-eq _ from to shown.is_at has.1 code.in_user_space in
+    let b_is : registers.x (number with) % 2 ^ 64 * 2 ^ 0 % 2 ^ 64 ≡ s.register with =
+      omega (way.matches.register with) in
+    ends at.image has_code _ 0 way has.0 tt refl refl tt (
+      arrives
+        (goes_on _ _ (
+          sets_flags way.it _ _ way.matches
+            (flags_compared (way.matches.register r) b_is omega omega)))
+        next)
+
+pub jump_indirect : (r : Register) → Executes (JumpIndirect r)
+jump_indirect r image at rights from to registers s has_code code shown bytes can allows is_plain =
+    let has = code_of [ _ ] refl code in
+    let way = starts image rights shown code.is_multiple in
+    ends at.image has_code _ 0 way has.0 tt refl refl tt
+      (arrives (goes_on way.it _ way.matches) (way.matches.register r))

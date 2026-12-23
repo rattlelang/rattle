@@ -5,7 +5,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
 from Prim.Native.String use String
-from Rattle.assembler.specs.Follows use Chip, Follows, HasCode, core_of
+from Rattle.assembler.specs.Follows use Chip, Follows, FollowsEach, HasCode, core_of, each_follows
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Running use Abi, Runner
 from Rattle.base.specs.Item use item_id
@@ -145,7 +145,8 @@ pub record HasTables (declarations : Declarations) (image : Image) (start : ℕ)
 -- One thread of an executable, which is loaded at `linked.start`.
 pub record Host (linked : Linked) : Type 1 where
   pub chip : Chip
-  pub follows : Follows chip
+  pub follows : FollowsEach chip
+  pub is_for : linked.translation ≡ chip.translation
   pub places : Places
   pub setting : Setting
   pub has_code : HasCode setting.image linked
@@ -173,7 +174,8 @@ abbrev pub runner_of : {linked : Linked} → Host linked → Runner linked
 runner_of {linked} host = record {
   chip = host.chip;
   abi = mini_abi host.chip linked.start host.places;
-  follows = host.follows;
+  follows = each_follows host.follows;
+  is_for = host.is_for;
   setting = host.setting;
   has_code = host.has_code;
 }

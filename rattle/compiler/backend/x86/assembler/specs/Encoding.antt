@@ -22,8 +22,10 @@ from RattleIntegers.Integer use ℤ
 from RattleLemmas.Tests use if◌then◌else◌
 from RattleLemmas.Widths use FitsSigned, of_ℤ, w32
 from native.Bool use eqb, leb, ltb
-from std.Bool use Bool, not, ◌&&◌, ◌||◌
+from native.List use length
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
 from std.List use [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
 
 -- ## Operands
 
@@ -374,3 +376,31 @@ encode Ret = head 0 0xC3 0 0
 encode Ud2 = head 0 0x0F0B 0 0
 encode Syscall = head 0 0x0F05 0 0
 encode Pause = 0xF3 ∷ head 0 0x90 0 0
+
+-- ## Processors
+
+-- The code that stands for each instruction on a processor.
+pub record Translation : Type 0 where
+  -- One that makes an atomic access may need other code than a plain one.
+  pub bytes_of : (is_atomic : Bool) → Instruction → Bytes
+  -- And whether it has such code.
+  pub can_be_at : (is_atomic : Bool) (address : ℕ) → Instruction → Bool
+  -- Jumps are all of one size, for tables of them.
+  pub jump_size : ℕ
+  pub is_short : jump_size < 128
+  pub has_jump_size : (address distance : ℕ)
+      → can_be_at false address (Relative Jump distance) ≡ true
+      → length (bytes_of false (Relative Jump distance)) ≡ jump_size
+
+pub has_five_bytes : (distance : ℕ) → length (encode (Relative Jump distance)) ≡ 5
+unfolding encode head little_endian opcode_bytes relative_opcode rex_prefix
+has_five_bytes _ = refl
+
+abbrev pub on_x86 : Translation
+on_x86 = record {
+  bytes_of = λ _. encode;
+  can_be_at = λ _ _ _. true;
+  jump_size = 5;
+  is_short = omega;
+  has_jump_size = λ _ distance _. has_five_bytes distance;
+}

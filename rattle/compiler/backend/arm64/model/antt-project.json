@@ -1,0 +1,16 @@
+{
+  "name": "RattleArm64",
+  "mounts": {
+    "Rattle.arm64": "../../../../build/trial-mounts/arm64",
+    "Rattle.arm64.crate": "../../../../build/trial-mounts/arm64_proofs",
+    "Rattle.assembler": "../../../../build/trial-mounts/assembler",
+    "Rattle.object": "../../../../build/trial-mounts/object",
+    "RattleLemmas": "../../../lemmas",
+    "RattleFunction": "../../refinement/function",
+    "RattleIntegers": "../../../../logic/semantics/integers",
+    "RattleLanguage": "../../../../logic/semantics/language",
+    "native": "../../../../antt/lib/native",
+    "std": "../../../../antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

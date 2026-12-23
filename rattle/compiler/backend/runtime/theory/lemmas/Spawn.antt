@@ -6,7 +6,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use
     Binds, Fragment, Is, Label, Placement, RefersToLabel, label_address, ◌▹◌
-from Rattle.assembler.specs.Follows use AllPass, HasCode
+from Rattle.assembler.specs.Follows use AllPass, HasX86Code
 from Rattle.assembler.specs.Lemmas.Bytes use load-stored
 from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
 from Rattle.assembler.specs.Machine use Core, exchanged, load, set_register
@@ -44,14 +44,14 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 -- The code here ends the thread, and touches no memory.
 pub record Exits (image : Image) (pc : ℕ) : Type 0 where
   pub at : Placement
-  pub has_code : HasCode image at.image
+  pub has_code : HasX86Code image at.image
   pub to : ℕ
   pub code : (Is (Mov Rdi (Imm (pos 0))) ▹ Calls 60) at pc to
 
 -- The code here jumps to that.
 pub record JumpsOut (image : Image) (pc : ℕ) (s : Core) : Type 0 where
   pub at : Placement
-  pub has_code : HasCode image at.image
+  pub has_code : HasX86Code image at.image
   pub label : Label
   pub to : ℕ
   pub code : RefersToLabel (JumpIf Equal) label at pc to

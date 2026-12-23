@@ -54,7 +54,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) (w : World
 
     pub copies_up :
         (size ≡ 0) ⊎ (target ≤ source) ⊎ (source + size ≤ target)
-        → At linked.text all_up from
+        → At linked all_up from
         → Writes s target size old (past all_up from)
         → From goal w from s
     unfolding all_up bytes_up
@@ -75,7 +75,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) (w : World
         × (s.register Rsi ≡ source + size)
         × (s.register Rdx ≡ size)
       → source ≤ target
-      → At linked.text all_down from
+      → At linked all_down from
       → Writes s target size (λ i. s.bytes (source + i) % 256) (past all_down from)
       → From goal w from s
   unfolding all_down
@@ -96,7 +96,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) (w : World
       → CanTouch (may_write w) target size
       → CanTouch (may_read w) source size
       → (s.register Rdi ≡ target) × (s.register Rsi ≡ source) × (s.register Rdx ≡ size)
-      → At linked.text either_way from
+      → At linked either_way from
       → Writes s target size (λ i. s.bytes (source + i) % 256) (past either_way from)
       → From goal w from s
   unfolding either_way ◌++◌
@@ -139,7 +139,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) (w : World
   pub fills : (s : Core) (target size from : ℕ)
       → CanTouch (may_write w) target size
       → (s.register Rdi ≡ target) × (s.register Rdx ≡ size)
-      → At linked.text filling from
+      → At linked filling from
       → Writes s target size (λ _. s.register Rax % 256) (past filling from)
       → From goal w from s
   unfolding filling all_filled
@@ -223,7 +223,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) (w : World
       → CanTouch (may_write w) source (size * suc count)
       → CanTouch (may_read w) source (size * suc count)
       → s.register Rsi ≡ source
-      → At linked.text (spreading size (suc count)) from
+      → At linked (spreading size (suc count)) from
       → Spreads s source size (suc count) (past (spreading size (suc count)) from)
       → From goal w from s
   unfolding spreading all_up bytes_up

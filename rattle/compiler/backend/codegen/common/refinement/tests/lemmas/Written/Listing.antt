@@ -8,6 +8,7 @@ from Rattle.assembler.specs.Assembler use
     Draft, Fragment, Is, IsPlaced, IsValid, Placement, RefersToSymbol, draft, field_for
 from Rattle.assembler.specs.Encoding use InRange, encode, relative, relative_opcode
 from Rattle.assembler.specs.Lemmas.Joins use appends_code, valid_with_code, with_code
+from Rattle.assembler.specs.Lemmas.Lengths use on_x86_is
 from Rattle.assembler.specs.Lemmas.Running use symbol_is_low
 from Rattle.assembler.specs.Lemmas.Symbols use field_is_last, lead, refers
 from Rattle.assembler.specs.Loaded use IsLoaded
@@ -56,7 +57,7 @@ joins first second are_whole is_short linked address loaded =
       labels_agree = λ _ _ found. absurd cc;
       is_short = is_short;
     } in
-    let appends = appends_code second (is_valid first are_whole.0) are_whole.1 in
+    let appends = appends_code second (is_valid first are_whole.0) are_whole.1 tt in
     ((appends.keeps at placed).is_loaded, appends.adds at placed)
 
 -- ## Lines
@@ -105,9 +106,9 @@ mod _ (at : Placement) where
       → IsLoaded at.image from (code_for line)
       → Means line at from to
   means (does _) _ _ ends loaded =
-      λ in_range. record { has_text = loaded.has_text; ends = ends; in_range = in_range }
+      λ in_range. on_x86_is loaded.is_here in_range loaded.has_text ends
   means (names op it) from to ends loaded =
-      refers at (at.image.address it) (symbol_is_low at.image it) op
+      refers at loaded.is_here (at.image.address it) (symbol_is_low at.image it) op
         (loaded.detours (from + lead op)) from to (from + lead op)
         (omega only (ends, ends_with_field op, loaded.is_inside)) loaded.has_text
         (loaded.reaches 0 (reference op it) (omega only) (field_is_near op))

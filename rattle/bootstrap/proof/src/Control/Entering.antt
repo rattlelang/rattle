@@ -129,7 +129,7 @@ mod _ {linked : Linked} (host : Host linked) (site : CallSite)
   overflow_is_low target found = omega only (host.places_fit _ target found)
 
   pub stub_runs :
-      Placed.At linked.text (stub host.places offset) (linked.start + offset)
+      Placed.At linked (stub host.places offset) (linked.start + offset)
       → Reaches (the_processor (runner_of host)) host.setting goal.Holds start
   unfolding stub
   stub_runs code =
@@ -208,7 +208,7 @@ mod _ {linked : Linked} (host : Host linked) (site : CallSite)
     receiving found = or_invalid (bind found λ it. some (command_code host.places it))
 
     has_command : (found : Option Command) {from : ℕ}
-        → Placed.At linked.text (receiving found) from
+        → Placed.At linked (receiving found) from
         → (command : Command) × (found ≡ some command)
     has_command (some command) _ = (command, refl)
     has_command none never = absurd (not_invalid never)
@@ -221,7 +221,7 @@ mod _ {linked : Linked} (host : Host linked) (site : CallSite)
           → let count = length planned.f.parameters in
             let last = receiving (receive_all planned.plan count) in
             have_types planned.context site.arguments planned.f.parameters ≡ true
-            → Placed.At linked.text (spill_registers count ++ last) from
+            → Placed.At linked (spill_registers count ++ last) from
             → IsOpen this 0 s
             → ((t : Core)
                 → Ready this (outermost this) (get_elem? site.arguments) start.memory t
@@ -236,7 +236,7 @@ mod _ {linked : Linked} (host : Host linked) (site : CallSite)
           runs_spills this count from s (first_of code) opened λ t now. assume_valid λ valid.
             let (can_run, frame) = receives_all this typed t now valid.well_formed command found in
             run_command command (is_laid_out this now)
-              (subst (λ it. Placed.At linked.text it middle) same (rest_of code)) now.registers
+              (subst (λ it. Placed.At linked it middle) same (rest_of code)) now.registers
               now.has_image can_run
               λ u registers agrees.
                 same_address (past-join _ _ from ∙ ap (λ it. past it middle) same) (
@@ -252,7 +252,7 @@ mod _ {linked : Linked} (host : Host linked) (site : CallSite)
 
   pub prologue_runs : (planned : Planned host site start is_entry)
       → let code = prologue host.places planned.plan (length planned.f.parameters) offset in
-        Placed.At linked.text code (linked.start + offset)
+        Placed.At linked code (linked.start + offset)
         → ((entered : Entered host site start is_entry planned) (h : Heap) (s : Core)
             → let this = activation_of host site start is_entry planned entered in
               Ready this (outermost this) (get_elem? site.arguments) h.memory s

@@ -133,12 +133,13 @@ pub record HasLinkedTables (linking : Linking) (linked : Linked) (setting : Sett
       → linking.IsConstant (to_function origin callee)
       → IsConstantDescriptor linked setting.image (origin - 8) callee
 
-mod _ {linked : Linked} (chip : Chip) (follows : Follows chip) (linking : Linking)
-    (setting : Setting) (has_code : HasCode setting.image linked)
+mod _ {linked : Linked} (chip : Chip) (follows : Follows chip)
+    (is_for : linked.translation ≡ chip.translation) (linking : Linking) (setting : Setting)
+    (has_code : HasCode setting.image linked)
     (given : HasLinkedTables linking linked setting)
     (shared : HasSharedWords linking.executable setting.image linking.growth)
     (same : linking.executable.byte ≡ setting.image.bytes)
-    (w : World (table_runner linked chip follows linking setting has_code)) (bytes : ℕ → ℕ)
+    (w : World (table_runner linked chip follows is_for linking setting has_code)) (bytes : ℕ → ℕ)
     (address n : ℕ) (valid : IsValidWorld w bytes)
     (is_filled : w.tables.view.word address ≡ some n) where
   pub reads_word :

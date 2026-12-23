@@ -1,0 +1,43 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the assembler's specs need to know of the processor that it writes for. The assembler for ARM64
+-- has its own version of this module.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.assembler.specs.Encoding use Translation, number, on_x86
+from Rattle.assembler.specs.Instructions use LoadAddress, RelativeOp
+from Rattle.object.types use
+    Address, Near, relocation-Field as Field, relocation-Relocation as Relocation,
+    symbol-Symbol as Symbol
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub on_here : Translation
+on_here = on_x86
+
+-- Code has to be shorter than this.
+abbrev pub SIZE_LIMIT : ℕ
+SIZE_LIMIT = 2 ^ 31
+
+-- No instruction takes more bytes than this.
+abbrev pub MAX_BYTES : ℕ
+MAX_BYTES = 15
+
+-- Pieces of code have this many bytes.
+abbrev pub CanAdd : ℕ → Type 0
+CanAdd _ = Unit
+
+-- A label can be this far from the start.
+abbrev pub CanBind : ℕ → Type 0
+CanBind offset = offset < 2 ^ 31
+
+-- Code of this size can be at `base`, with these references.
+abbrev pub IsHere :
+    Translation → (address : Symbol → ℕ) → (base size : ℕ) → List (Relocation Symbol) → Type 0
+IsHere translation _ _ _ _ = translation ≡ on_here
+
+-- What holds the distance to an address that isn't known yet.
+abbrev pub field_for : RelativeOp → Field
+field_for (LoadAddress r) = Address (number r)
+field_for _ = Near

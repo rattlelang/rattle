@@ -230,12 +230,12 @@ impl<'a> Codegen<'a> {
             Intrinsic::WithAddr => self.emit(Mov(Rax, Reg(Rsi))),
 
             // x86 already orders a load as an acquire, and a store as a release.
-            Intrinsic::AtomicLoad(_, ty) => self.emit(Load(
+            Intrinsic::AtomicLoad(_, ty) => self.emit_atomic(Load(
                 Rax,
                 self.atomic_scalar(ty)?.width(),
                 at(Rdi, 0),
             )),
-            Intrinsic::AtomicStore(Ordering::AcquireRelease, ty) => self.emit(Store(
+            Intrinsic::AtomicStore(Ordering::AcquireRelease, ty) => self.emit_atomic(Store(
                 self.atomic_scalar(ty)?.width(),
                 at(Rdi, 0),
                 Rsi,
@@ -253,7 +253,7 @@ impl<'a> Codegen<'a> {
             Intrinsic::CompareExchange(_, ty) => self.update(LockedOp::CompareSwap, ty, Rdx)?,
             Intrinsic::Fence => {
                 self.emit(Mov(Rax, Imm(0)));
-                self.emit(Locked(LockedOp::Add, Width::Bits8, TABLES, Rax));
+                self.emit_atomic(Locked(LockedOp::Add, Width::Bits8, TABLES, Rax));
             }
 
             Intrinsic::MapPages => self.call_runtime(Runtime::MapPages),
@@ -329,7 +329,7 @@ impl<'a> Codegen<'a> {
         }
     {
         self.emit(Mov(Rax, Reg(Rsi)));
-        self.emit(Locked(op, self.atomic_scalar(ty)?.width(), at(Rdi, 0), operand));
+        self.emit_atomic(Locked(op, self.atomic_scalar(ty)?.width(), at(Rdi, 0), operand));
         Ok(())
     }
 }
@@ -358,11 +358,11 @@ fn retry_loop(
     let word = at(Rdi, 0);
 
     pass.load_scalar(Rdi, pointer)?;
-    pass.emit(Load(Rax, width, word));
+    pass.emit_atomic(Load(Rax, width, word));
 
     pass.bind_label(retry);
     pass.prepare_try(op, scalar, pointer, value)?;
-    pass.emit(Locked(LockedOp::CompareSwap, width, word, Rdx));
+    pass.emit_atomic(Locked(LockedOp::CompareSwap, width, word, Rdx));
     pass.asm
         .jump(RelativeOp::JumpIf(Condition::NotEqual), to_retry);
     Ok(())

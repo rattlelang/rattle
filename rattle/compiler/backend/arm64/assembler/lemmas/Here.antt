@@ -1,0 +1,94 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `IsHere` gives for parts of the code. The assembler for x86-64 has its own version of this module.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌
+from Rattle.assembler.specs.Assembler use shifted
+from Rattle.assembler.specs.Encoding use Translation
+from Rattle.assembler.specs.Here use AllReach, CanAdd, IsHere, on_here
+from Rattle.object.specs.Code use AreInside, width
+from Rattle.object.specs.Lemmas.Stubs use sizes
+from Rattle.object.types use relocation-Relocation as Relocation, symbol-Symbol as Symbol
+from RattleLemmas.Quantifiers use All
+from native.List use length
+from native.Nat use add_assoc
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+mod _ {address : Symbol → ℕ} {base : ℕ} where
+  reach_apart : (first rest : List (Relocation Symbol))
+      → AllReach address base (first ++ rest)
+      → AllReach address base first × AllReach address base rest
+  reach_apart [] _ all = (λ _ _ is_index. absurd omega, all)
+  reach_apart (r ∷ first) rest all =
+      let later = reach_apart first rest λ k default is_index. all (suc k) default omega in
+      (reach_all later.0, later.1)
+    where
+      reach_all : AllReach address base first → AllReach address base (r ∷ first)
+      reach_all _ zero _ _ = all 0 r omega
+      reach_all rest (suc k) default is_index = rest k default omega
+
+  reach_shifted : (start : ℕ) (relocations : List (Relocation Symbol))
+      → AllReach address base (map (shifted start) relocations)
+      → AllReach address (base + start) relocations
+  reach_shifted _ [] _ _ _ is_index = absurd omega
+  reach_shifted start (r ∷ _) all zero _ _ = rw (add_assoc base start r.offset) (all 0 r omega)
+  reach_shifted start (_ ∷ rest) all (suc k) default is_index =
+      reach_shifted start rest (λ j other is_later. all (suc j) other omega) k default omega
+
+mod _ {translation : Translation} {address : Symbol → ℕ} {base : ℕ} where
+  -- The first bytes with the first references, and all bytes with the others.
+  pub here_apart : (before more : ℕ) (first rest : List (Relocation Symbol))
+      → IsHere translation address base (before + more) (first ++ rest)
+      → CanAdd more
+      → IsHere translation address base before first
+        × IsHere translation address base (before + more) rest
+  here_apart before more first rest here can_add =
+      let reaches = reach_apart {address = address} first rest here.reaches in
+      (record {
+        is_arm64 = here.is_arm64;
+        can_start = here.can_start;
+        is_whole = omega only (here.is_whole, can_add);
+        reaches = reaches.0;
+      },
+        record {
+          is_arm64 = here.is_arm64;
+          can_start = here.can_start;
+          is_whole = here.is_whole;
+          reaches = reaches.1;
+        })
+
+  -- Code that was added at the end, by itself.
+  pub here_added : (before more : ℕ) (relocations : List (Relocation Symbol))
+      → IsHere translation address base (before + more) (map (shifted before) relocations)
+      → CanAdd more
+      → IsHere translation address (base + before) more relocations
+  here_added before more relocations here can_add = record {
+    is_arm64 = here.is_arm64;
+    can_start = omega only (here.can_start, here.is_whole, can_add);
+    is_whole = can_add;
+    reaches = reach_shifted {address = address} before relocations here.reaches;
+  }
+
+  pub nothing_here : (size : ℕ) (relocations : List (Relocation Symbol))
+      → IsHere translation address base size relocations
+      → IsHere translation address base 0 []
+  nothing_here _ _ here = record {
+    is_arm64 = here.is_arm64;
+    can_start = here.can_start;
+    is_whole = refl;
+    reaches = λ _ _ is_index. absurd omega;
+  }
+
+-- Empty code can be anywhere that code can start.
+pub empty_here : (relocations : List (Relocation Symbol))
+    → AreInside relocations 0
+    → IsHere on_here (λ _. 0) 0 0 relocations
+empty_here [] _ = record {
+  is_arm64 = refl;
+  can_start = refl;
+  is_whole = refl;
+  reaches = λ _ _ is_index. absurd omega;
+}
+empty_here (r ∷ _) inside = absurd (omega only (inside 0 r omega, sizes r.field))

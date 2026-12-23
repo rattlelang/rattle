@@ -22,7 +22,7 @@ from RattleTrees.Tree use Tree, ◌>>=◌
 
 mod _ {linked : Linked} (this : Activation linked) where
   abbrev pub IsAt : Code → (from : ℕ) → Type 0
-  IsAt = Placed.At linked.text
+  IsAt = Placed.At linked
 
   abbrev pub statement_tree : Statement → Locals → Tree (Op ⊕ Call) Flow
   statement_tree = run_statement this.context (local_types this.f)

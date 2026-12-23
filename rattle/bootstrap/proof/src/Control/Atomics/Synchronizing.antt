@@ -26,6 +26,7 @@ from RattleMiniProof.Activation.Trees use world_on
 from RattleMiniProof.Host use runner_of
 from RattleMiniProof.Invariant use Activation, Described, Heap, IsFrame, Scope
 from RattleMiniProof.Machine.Placed use At, emitted, past, unlabeled
+from std.Bool use true
 from std.Path use subst, subst⁻¹, ◌≡◌
 
 mod _ {linked : Linked} {this : Activation linked} (goal : Goal (runner_of this.host))
@@ -47,7 +48,7 @@ mod _ {linked : Linked} {this : Activation linked} (goal : Goal (runner_of this.
 
 mod _ {linked : Linked} {this : Activation linked} {goal : Goal (runner_of this.host)} (h : Heap)
     {from : ℕ} {s : Core} {scope : Scope this} {locals : Locals} {i : Instruction}
-    (frame : IsFrame this scope locals h.memory s.bytes) (code : At linked.text (emit i) from) where
+    (frame : IsFrame this scope locals h.memory s.bytes) (code : At linked (emit i) from) where
   pub go_atomic : (thread : Thread) (access : Access)
       → Suits (atomic access) i
       → IsAtomic this.host.setting h.memory thread access
@@ -73,7 +74,7 @@ mod _ {linked : Linked} {this : Activation linked} {goal : Goal (runner_of this.
                   (well_formed : IsWellFormed this.host.setting memory bytes).
                 this.host.follows.executes this.host.setting.image (unlabeled linked)
                   (atomic access) i from (past (emit i) from) registers (record s { bytes = bytes })
-                  this.host.has_code (emitted i code)
+                  this.host.is_for this.host.has_code (emitted {is_atomic = true} i code)
                   (record {
                     is_at = shows.is_at;
                     register = shows.register;

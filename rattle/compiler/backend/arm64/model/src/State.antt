@@ -1,0 +1,69 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What an ARM64 instruction reads and writes. This file is trusted.
+--
+-- Letters and numbers are parts of Arm's Architecture Reference Manual for A-profile (DDI 0487), from
+-- memory. Its chapters C6.2 and C7.2 list the instructions by name, so we name those.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+from Rattle.arm64.specs.Data use bits_of
+from Rattle.arm64.types use Reg, Width
+from RattleFunction.Processor use Cpu
+from native.Bool use eqb
+from std.Bool use Bool, cond
+
+-- PSTATE's condition flags: negative, zero, carry, overflow. C5.2, NZCV.
+pub record Flags : Type 0 where
+  pub n : Bool
+  pub z : Bool
+  pub c : Bool
+  pub v : Bool
+
+-- B1.2. A register holds its number modulo 2 ^ 64, or 2 ^ 128 for a vector, since every read below
+-- takes it so.
+pub record Registers : Type 0 where
+  pub x : (number : ℕ) → ℕ  -- x0 to x30
+  pub sp : ℕ
+  pub pc : ℕ
+  pub flags : Flags
+  pub v : (number : ℕ) → ℕ  -- v0 to v31
+
+-- The registers, and each byte of memory.
+abbrev pub State : Type 0
+State = Cpu Registers
+
+abbrev pub updated : (ℕ → ℕ) → (place new : ℕ) → ℕ → ℕ
+updated old place new other = cond (eqb other place) new (old other)
+
+-- ## Registers
+
+-- What a register field reads: C1.2.5. Number 31 is zero or the stack pointer, which our decoder tells
+-- apart. The W registers are the low halves.
+abbrev pub read : Width → Reg → Registers → ℕ
+read width (Reg.X n) r = r.x n % 2 ^ bits_of width
+read width Reg.Sp r = r.sp % 2 ^ bits_of width
+read _ Reg.Zr _ = 0
+
+-- A write to a W register clears the high half. A write to register zero is lost.
+abbrev pub write : Width → Reg → (word : ℕ) → Registers → Registers
+write width (Reg.X n) word r = record r { x = updated r.x n (word % 2 ^ bits_of width) }
+write width Reg.Sp word r = record r { sp = word % 2 ^ bits_of width }
+write _ Reg.Zr _ r = r
+
+abbrev pub read_vector : (number : ℕ) → Registers → ℕ
+read_vector n r = r.v n % 2 ^ 128
+
+abbrev pub write_vector : (number word : ℕ) → Registers → Registers
+write_vector n word r = record r { v = updated r.v n (word % 2 ^ 128) }
+
+-- ## Memory, little-endian: B2
+
+unfoldable pub load : (count address : ℕ) (bytes : ℕ → ℕ) → ℕ
+load zero _ _ = 0
+load (suc count) address bytes = bytes address % 256 + 256 * load count (address + 1) bytes
+
+unfoldable pub store : (count address word : ℕ) (bytes : ℕ → ℕ) → ℕ → ℕ
+store zero _ _ bytes place = bytes place
+store (suc count) address word bytes place =
+    cond (eqb place address) (word % 256) (store count (address + 1) (word / 256) bytes place)

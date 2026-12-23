@@ -3,10 +3,10 @@
 
 -- Code that is in memory.
 
+from Rattle.assembler.specs.Lemmas.Lengths use on_x86_is
 from Prim.Native.Nat use Ordering, compare, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.assembler.specs.Assembler use Is, Placement, RefersTo
-from Rattle.assembler.specs.Encoding use
-    InRange, SourceInRange, encode, head, opcode_bytes, relative_opcode, rex_prefix
+from Rattle.assembler.specs.Assembler use Is, IsCode, Placement, RefersTo
+from Rattle.assembler.specs.Encoding use InRange, SourceInRange, encode, head, on_x86, opcode_bytes, relative_opcode, rex_prefix
 from Rattle.assembler.specs.Instructions use
     Alu, Condition, EqualWide, Imm, Imul, Instruction, Jump, JumpIf, Lea, LeaWide, Load, LoadWide,
     Locked, Mem, Mov, MovAbs, Reg, Relative, RelativeOp, Rorx, ShiftImm, Source, Store, StoreWide
@@ -26,9 +26,10 @@ from std.List use List, [], append-nil, append_assoc, ◌++◌ as append
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-pub record At (text : Text) (code : Code) (from : ℕ) : Type 0 where
+pub record At (linked : Linked) (code : Code) (from : ℕ) : Type 0 where
+  pub is_x86 : linked.translation ≡ on_x86
   pub is_valid : is_valid code ≡ true
-  pub has_text : HasText text from (bytes_of code)
+  pub has_text : HasText linked.text from (bytes_of code)
 
 -- Where this code ends.
 abbrev pub past : Code → (from : ℕ) → ℕ
@@ -159,45 +160,47 @@ mod _ {text : Text} {from : ℕ} where
             (get_or-append_right a b 0 (length a + i) (omega only) ∙ ap (λ k. get_or b k 0) back);
   }
 
-  pub split : (a b : Code) → At text (a ++ b) from → At text a from × At text b (past a from)
+mod _ {linked : Linked} {from : ℕ} where
+  pub split : (a b : Code) → At linked (a ++ b) from → At linked a from × At linked b (past a from)
   unfolding ◌++◌
   split a b at =
       let (first, second) = (joins a b).are_valid at.is_valid in
-      let whole = subst (HasText text from) (joins a b).bytes at.has_text in
-      (record { is_valid = first; has_text = text_before _ _ whole },
+      let whole = subst (HasText linked.text from) (joins a b).bytes at.has_text in
+      (record { is_x86 = at.is_x86; is_valid = first; has_text = text_before _ _ whole },
         record {
+          is_x86 = at.is_x86;
           is_valid = second;
           has_text =
-              subst (λ n. HasText text (from + n) (bytes_of b)) (has_size a first)
+              subst (λ n. HasText linked.text (from + n) (bytes_of b)) (has_size a first)
                 (text_after _ _ whole);
         })
 
-  pub first_of : {a b : Code} → At text (a ++ b) from → At text a from
+  pub first_of : {a b : Code} → At linked (a ++ b) from → At linked a from
   first_of {a} {b} at = (split a b at).0
 
-  pub rest_of : {a b : Code} → At text (a ++ b) from → At text b (past a from)
+  pub rest_of : {a b : Code} → At linked (a ++ b) from → At linked b (past a from)
   rest_of {a} {b} at = (split a b at).1
 
-  pub not_invalid : ¬ At text invalid from
+  pub not_invalid : ¬ At linked invalid from
   unfolding is_valid
   not_invalid at = cc only at.is_valid
 
   -- The test passed, so this is just the code.
   pub was_given : (test : Bool) (code : Code)
-      → At text (given test code) from
+      → At linked (given test code) from
       → (test ≡ true) × (given test code ≡ code)
   unfolding given
   was_given true _ _ = (refl, refl)
   was_given false _ at = absurd (not_invalid at)
 
-  pub given_code : (test : Bool) (code : Code) → At text (given test code) from → At text code from
-  given_code test code at = subst (λ it. At text it from) (was_given test code at).1 at
+  pub given_code : (test : Bool) (code : Code) → At linked (given test code) from → At linked code from
+  given_code test code at = subst (λ it. At linked it from) (was_given test code at).1 at
 
-  pub ends_low : {code : Code} → At text code from → IsUserAddress (past code from)
+  pub ends_low : {code : Code} → At linked code from → IsUserAddress (past code from)
   ends_low {code} at = omega only (at.has_text.in_user_space, has_size code at.is_valid)
 
-  pub moved_to : {code : Code} {other : ℕ} → from ≡ other → At text code from → At text code other
-  moved_to {code} = subst (At text code)
+  pub moved_to : {code : Code} {other : ℕ} → from ≡ other → At linked code from → At linked code other
+  moved_to {code} = subst (At linked code)
 
 i32_fits : (n : ℤ) → is_i32 n ≡ true → FitsSigned w32 n
 i32_fits (pos _) holds = record { fits = grind_qf only holds }
@@ -226,10 +229,10 @@ in_range (EqualWide a) = i32_fits a.offset
 in_range (Relative _ _) = λ holds. grind_qf only holds
 in_range _ = λ _. tt
 
-mod _ {text : Text} {from : ℕ} (i : Instruction) (at : At text (emit i) from) where
+mod _ {linked : Linked} {from : ℕ} (i : Instruction) (at : At linked (emit i) from) where
   spelled : (code : Code)
       → Encodes i code
-      → At text code from
+      → At linked code from
       → (fits i ≡ true) × (bytes_of code ≡ encode i)
   unfolding bytes_before is_valid
   spelled (of_size size (bytes_in n)) it _ =
@@ -243,17 +246,17 @@ mod _ {text : Text} {from : ℕ} (i : Instruction) (at : At text (emit i) from) 
   pub emit_size : size_of (emit i) ≡ length (encode i)
   emit_size = sym (has_size _ at.is_valid) ∙ ap length (spelled _ (emit_encodes i) at).1
 
-  emit_text : HasText text from (encode i)
-  emit_text = subst (HasText text from) (spelled _ (emit_encodes i) at).1 at.has_text
+  emit_text : HasText linked.text from (encode i)
+  emit_text = subst (HasText linked.text from) (spelled _ (emit_encodes i) at).1 at.has_text
 
 mod _ {at : Placement} {from : ℕ} where
   pub emitted :
-      (i : Instruction) → At at.image.text (emit i) from → Is i at from (past (emit i) from)
-  emitted i code = record {
-    has_text = emit_text i code;
-    ends = ap (from +◌) (emit_size i code);
-    in_range = in_range i (emit_fits i code);
-  }
+      {is_atomic : Bool} (i : Instruction)
+      → At at.image (emit i) from
+      → IsCode is_atomic i at from (past (emit i) from)
+  emitted i code =
+      on_x86_is code.is_x86 (in_range i (emit_fits i code)) (emit_text i code)
+        (ap (from +◌) (emit_size i code))
 
   lands_ahead :
       (end distance : ℕ) → end < 2 ^ 47 → distance < 2 ^ 31 → displace end distance ≡ end + distance
@@ -279,7 +282,7 @@ mod _ {at : Placement} {from : ℕ} where
 
   relative : (op : RelativeOp) (test : Bool) (distance size : ℕ)
       → length (encode (Relative op distance)) ≡ size
-      → At at.image.text (given test (emit (Relative op distance))) from
+      → At at.image (given test (emit (Relative op distance))) from
       → (test ≡ true)
         × (size_of (given test (emit (Relative op distance))) ≡ size)
         × Is (Relative op distance) at from (from + size)
@@ -293,7 +296,7 @@ mod _ {at : Placement} {from : ℕ} where
         omega only (sized, ends_low own))
 
   pub jumps : (distance : ℕ)
-      → At at.image.text (jump distance) from
+      → At at.image (jump distance) from
       → (size_of (jump distance) ≡ jump_size)
         × RefersTo Jump (from + jump_size + distance) at from (from + jump_size)
   unfolding jump
@@ -302,7 +305,7 @@ mod _ {at : Placement} {from : ℕ} where
       (sized, (distance, is, lands_ahead _ distance low (grind_qf only near)))
 
   pub jumps_if : (c : Condition) (distance : ℕ)
-      → At at.image.text (jump_if c distance) from
+      → At at.image (jump_if c distance) from
       → (size_of (jump_if c distance) ≡ jump_if_size)
         × RefersTo (JumpIf c) (from + jump_if_size + distance) at from (from + jump_if_size)
   unfolding jump_if
@@ -312,7 +315,7 @@ mod _ {at : Placement} {from : ℕ} where
       (sized, (distance, is, lands_ahead _ distance low (grind_qf only near)))
 
   pub jumps_back : (distance : ℕ)
-      → At at.image.text (jump_back distance) from
+      → At at.image (jump_back distance) from
       → distance ≤ from + jump_size
       → (size_of (jump_back distance) ≡ jump_size)
         × RefersTo Jump (from + jump_size - distance) at from (from + jump_size)

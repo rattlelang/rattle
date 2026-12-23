@@ -3,17 +3,17 @@
 
 -- Each byte of relocated code.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Lemmas.Detours use width-through
 from Rattle.assembler.specs.Loaded use Detours, Linked, routed
 from Rattle.o3_bytes.specs.Lines use byte_of
 from Rattle.object.specs.Code use
-    distance, fill, is_close, little_endian, overwrite, relocate, width
+    distance, fill, is_close, little_endian, move_word, overwrite, relocate, width
 from Rattle.object.specs.Lemmas.Relocate use
     length-fill, length-little_endian, length-overwrite, patch
 from Rattle.object.types use
-    Address, AddressOrStub, relocation-Field as Field, relocation-Relocation as Relocation,
-    symbol-Symbol as Symbol
+    Address, AddressOrStub, Moves, relocation-Field as Field,
+    relocation-Relocation as Relocation, symbol-Symbol as Symbol
 from native.List use elements, get_elem?, get_or, length, lengths
 from std.Bool use cond, false, true
 from std.List use List, [], map, ◌∷◌
@@ -88,6 +88,13 @@ mod _ (i : ℕ) (Holds : ℕ → Type 0) where
                 (overwrite_keeps offset 0xE9 bytes (omega only fits)
                   (λ inside. holds (omega only inside) _ _) held)
         ]
+  fill_keeps Moves offset place target bytes fits holds = λ held.
+      let low = move_word 0xD2800011 (distance (place + 16) target % 2 ^ 16) in
+      overwrite_keeps (offset + 4) _ (overwrite offset low bytes)
+        (omega only (fits, length-overwrite offset low bytes (omega only fits)))
+        (λ inside. holds (omega only inside) _ _)
+        (overwrite_keeps offset low bytes (omega only fits)
+          (λ inside. holds (omega only inside) _ _) held)
   fill_keeps _ offset _ _ bytes fits holds =
       overwrite_keeps offset _ bytes fits λ inside. holds inside _ _
 

@@ -3,7 +3,7 @@
 
 -- No object defines the two symbols on Linux's stack or refers to one, so they may have any address.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.base.specs.Item use input_bytes_id, input_pointers_id
 from Rattle.link.specs.Link use
     AllTargets, CanLink, Defines, IsDefined, IsPlaceable, MayUse, declared_symbols, definitions_of,
@@ -12,7 +12,8 @@ from Rattle.link.specs.Loading use HasBytes, read_only
 from Rattle.link.specs.Memory use
     HasItem, HasProgram, bytes_at, initial_bytes, pointer_entries, pointer_entry, rights_of
 from Rattle.link.specs.Placement use AreTogether, FitsEachCopy, IsInRange
-from Rattle.object.specs.Code use distance, fill, is_near, overwrite, relocate, width
+from Rattle.object.specs.Code use
+    distance, fill, is_near, move_word, overwrite, relocate, width
 from Rattle.object.specs.Contents use align_of, pointers_of, relocations_of, size_of
 from Rattle.object.specs.Lemmas.Relocate use length-little_endian
 from Rattle.object.specs.Object use Declaration, Definition, Object, symbol_of
@@ -121,6 +122,13 @@ fill_grows (Fields.AddressOrStub gap) offset place target bytes = inr (refl,
     grind_qf only (overwrite_grows (offset + 3) (distance (place + 7) target) bytes,
       overwrite_grows offset 0xE9 bytes,
       overwrite_grows (offset + 1) gap (overwrite offset 0xE9 bytes)))
+fill_grows Fields.Moves offset place target bytes =
+    let value = distance (place + 16) target in
+    let low = move_word 0xD2800011 (value % 2 ^ 16) in
+    inr (refl,
+      omega only (overwrite_grows offset low bytes,
+        overwrite_grows (offset + 4) (move_word 0xF2A00011 (value / 2 ^ 16))
+          (overwrite offset low bytes)))
 fill_grows _ offset _ _ bytes = inl (overwrite_grows offset _ bytes)
 
 mod _ (address : Symbol → ℕ) (base : ℕ) where

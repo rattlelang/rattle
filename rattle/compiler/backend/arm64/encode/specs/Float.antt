@@ -1,0 +1,258 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Floating point, and the registers that hold it.
+
+from Rattle.arm64.specs.Fields use
+    bit, cond_bits, float_bits, float_one_bits, float_two_bits, fused_bits, near_bits, or_sp,
+    or_zero, reg, rounding_bits, sp_ok, to_cond, to_float, to_float_one_op, to_float_two_op,
+    to_fused_op, to_near, to_rounding, to_vector_access, to_width, vector_bits, width_bits, zero_ok
+from Rattle.arm64.specs.Memory use fits, pair_near, to_pair_near, unwrapped, wrapped
+from Rattle.arm64.types use
+    Cond, Float, FloatOneOp, FloatTwoOp, FusedOp, Inst, Near, Reg, Rounding, VectorAccess, Vreg,
+    Width
+from RattleGenerated.Prelude use
+    Bool, cond, eqb, ltb, not, ℕ, ℤ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌||◌
+
+abbrev pub two_vregs_ok : Vreg → Vreg → Bool
+two_vregs_ok rd rn = ltb rd.n 32 && ltb rn.n 32
+
+abbrev pub three_vregs_ok : Vreg → Vreg → Vreg → Bool
+three_vregs_ok rd rn rm = ltb rd.n 32 && ltb rn.n 32 && ltb rm.n 32
+
+abbrev pub mixed_ok : Reg → Vreg → Bool
+mixed_ok general float = zero_ok general && ltb float.n 32
+
+abbrev pub float_two_word : FloatTwoOp → Float → Vreg → Vreg → Vreg → ℕ
+float_two_word op float rd rn rm =
+    (241 * 2 ^ 21)
+    + (float_bits float * 2 ^ 22)
+    + (rm.n * 2 ^ 16)
+    + (float_two_bits op * 2 ^ 12)
+    + (2 * 2 ^ 10)
+    + (rn.n * 2 ^ 5)
+    + rd.n
+
+abbrev pub to_float_two : ℕ → Inst
+to_float_two word =
+    Inst.FloatTwo (to_float_two_op ((word / 2 ^ 12) % 16)) (to_float ((word / 2 ^ 22) % 4))
+      (record { n = word % 32 }) (record { n = (word / 2 ^ 5) % 32 })
+      (record { n = (word / 2 ^ 16) % 32 })
+
+abbrev pub float_one_word : FloatOneOp → Float → Vreg → Vreg → ℕ
+float_one_word op float rd rn =
+    (241 * 2 ^ 21)
+    + (float_bits float * 2 ^ 22)
+    + (float_one_bits op * 2 ^ 15)
+    + (16 * 2 ^ 10)
+    + (rn.n * 2 ^ 5)
+    + rd.n
+
+abbrev pub to_float_one : ℕ → Inst
+to_float_one word =
+    Inst.FloatOne (to_float_one_op ((word / 2 ^ 15) % 64)) (to_float ((word / 2 ^ 22) % 4))
+      (record { n = word % 32 }) (record { n = (word / 2 ^ 5) % 32 })
+
+-- The format of the result stands where another operation has its number: 4 for `f32` and 5 for `f64`.
+abbrev pub float_convert_word : Float → Vreg → Vreg → ℕ
+float_convert_word from rd rn =
+    (241 * 2 ^ 21)
+    + (float_bits from * 2 ^ 22)
+    + ((5 - (float_bits from)) * 2 ^ 15)
+    + (16 * 2 ^ 10)
+    + (rn.n * 2 ^ 5)
+    + rd.n
+
+abbrev pub to_float_convert : ℕ → Inst
+to_float_convert word =
+    Inst.FloatConvert (to_float ((word / 2 ^ 22) % 4)) (record { n = word % 32 })
+      (record { n = (word / 2 ^ 5) % 32 })
+
+abbrev pub float_compare_word : Float → Vreg → Vreg → ℕ
+float_compare_word float rn rm =
+    (241 * 2 ^ 21) + (float_bits float * 2 ^ 22) + (rm.n * 2 ^ 16) + (8 * 2 ^ 10) + (rn.n * 2 ^ 5)
+
+abbrev pub to_float_compare : ℕ → Inst
+to_float_compare word =
+    Inst.FloatCompare (to_float ((word / 2 ^ 22) % 4)) (record { n = (word / 2 ^ 5) % 32 })
+      (record { n = (word / 2 ^ 16) % 32 })
+
+abbrev pub float_select_word : Float → Vreg → Vreg → Vreg → Cond → ℕ
+float_select_word float rd rn rm cond =
+    (241 * 2 ^ 21)
+    + (float_bits float * 2 ^ 22)
+    + (rm.n * 2 ^ 16)
+    + (cond_bits cond * 2 ^ 12)
+    + (3 * 2 ^ 10)
+    + (rn.n * 2 ^ 5)
+    + rd.n
+
+abbrev pub to_float_select : ℕ → Inst
+to_float_select word =
+    Inst.FloatSelect (to_float ((word / 2 ^ 22) % 4)) (record { n = word % 32 })
+      (record { n = (word / 2 ^ 5) % 32 }) (record { n = (word / 2 ^ 16) % 32 })
+      (to_cond ((word / 2 ^ 12) % 16))
+
+abbrev pub float_fused_ok : Vreg → Vreg → Vreg → Vreg → Bool
+float_fused_ok rd rn rm ra = ltb rd.n 32 && ltb rn.n 32 && ltb rm.n 32 && ltb ra.n 32
+
+-- The operation's lowest bit, which negates the product, stands apart from the other.
+abbrev pub float_fused_word : FusedOp → Float → Vreg → Vreg → Vreg → Vreg → ℕ
+float_fused_word op float rd rn rm ra =
+    (31 * 2 ^ 24)
+    + (float_bits float * 2 ^ 22)
+    + ((fused_bits op / 2) * 2 ^ 21)
+    + (rm.n * 2 ^ 16)
+    + ((fused_bits op % 2) * 2 ^ 15)
+    + (ra.n * 2 ^ 10)
+    + (rn.n * 2 ^ 5)
+    + rd.n
+
+abbrev pub to_float_fused : ℕ → Inst
+to_float_fused word =
+    Inst.FloatFused (to_fused_op (((word / 2 ^ 21) % 2) * 2 + (word / 2 ^ 15) % 2))
+      (to_float ((word / 2 ^ 22) % 4)) (record { n = word % 32 })
+      (record { n = (word / 2 ^ 5) % 32 }) (record { n = (word / 2 ^ 16) % 32 })
+      (record { n = (word / 2 ^ 10) % 32 })
+
+abbrev pub float_to_int_word : Rounding → Bool → Width → Float → Reg → Vreg → ℕ
+float_to_int_word rounding signed width float rd rn =
+    (width_bits width * 2 ^ 31)
+    + (241 * 2 ^ 21)
+    + (float_bits float * 2 ^ 22)
+    + (rounding_bits rounding * 2 ^ 19)
+    + ((1 - (bit signed)) * 2 ^ 16)
+    + (rn.n * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_float_to_int : ℕ → Inst
+to_float_to_int word =
+    Inst.FloatToInt (to_rounding ((word / 2 ^ 19) % 4)) (eqb ((word / 2 ^ 16) % 2) 0)
+      (to_width (word / 2 ^ 31)) (to_float ((word / 2 ^ 22) % 4)) (or_zero (word % 32))
+      (record { n = (word / 2 ^ 5) % 32 })
+
+abbrev pub int_to_float_word : Bool → Width → Float → Vreg → Reg → ℕ
+int_to_float_word signed width float rd rn =
+    (width_bits width * 2 ^ 31)
+    + (241 * 2 ^ 21)
+    + (float_bits float * 2 ^ 22)
+    + ((3 - (bit signed)) * 2 ^ 16)
+    + (reg rn * 2 ^ 5)
+    + rd.n
+
+abbrev pub to_int_to_float : ℕ → Inst
+to_int_to_float word =
+    Inst.IntToFloat (eqb ((word / 2 ^ 16) % 2) 0) (to_width (word / 2 ^ 31))
+      (to_float ((word / 2 ^ 22) % 4)) (record { n = word % 32 }) (or_zero ((word / 2 ^ 5) % 32))
+
+abbrev pub float_to_bits_word : Width → Reg → Vreg → ℕ
+float_to_bits_word width rd rn =
+    (width_bits width * 2 ^ 31)
+    + (241 * 2 ^ 21)
+    + (width_bits width * 2 ^ 22)
+    + (6 * 2 ^ 16)
+    + (rn.n * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_float_to_bits : ℕ → Inst
+to_float_to_bits word =
+    Inst.FloatToBits (to_width (word / 2 ^ 31)) (or_zero (word % 32))
+      (record { n = (word / 2 ^ 5) % 32 })
+
+abbrev pub bits_to_float_word : Width → Vreg → Reg → ℕ
+bits_to_float_word width rd rn =
+    (width_bits width * 2 ^ 31)
+    + (241 * 2 ^ 21)
+    + (width_bits width * 2 ^ 22)
+    + (7 * 2 ^ 16)
+    + (reg rn * 2 ^ 5)
+    + rd.n
+
+abbrev pub to_bits_to_float : ℕ → Inst
+to_bits_to_float word =
+    Inst.BitsToFloat (to_width (word / 2 ^ 31)) (record { n = word % 32 })
+      (or_zero ((word / 2 ^ 5) % 32))
+
+abbrev pub count_ones_word : Vreg → Vreg → ℕ
+count_ones_word rd rn = 237000704 + (rn.n * 2 ^ 5) + rd.n
+
+abbrev pub sum_bytes_word : Vreg → Vreg → ℕ
+sum_bytes_word rd rn = 238139392 + (rn.n * 2 ^ 5) + rd.n
+
+abbrev pub to_bytes : ℕ → Inst
+to_bytes word =
+    cond (eqb ((word / 2 ^ 16) % 32) 0)
+      (Inst.CountOnes (record { n = word % 32 }) (record { n = (word / 2 ^ 5) % 32 }))
+      (Inst.SumBytes (record { n = word % 32 }) (record { n = (word / 2 ^ 5) % 32 }))
+
+-- The bytes that an access moves. Those of 16 have the numbers that those of 1 leave free.
+abbrev pub vector_unit : VectorAccess → ℕ
+vector_unit access =
+    let number = vector_bits access in
+    cond (ltb number 2) 1
+      (cond (ltb number 4) 16 (cond (ltb number 8) 2 (cond (ltb number 12) 4 8)))
+
+abbrev pub vector_memory_ok : VectorAccess → Vreg → Reg → ℕ → Bool
+vector_memory_ok access rt rn offset =
+    ltb rt.n 32
+    && sp_ok rn
+    && eqb (offset % vector_unit access) 0
+    && ltb (offset / (vector_unit access)) 4096
+
+abbrev pub vector_memory_word : VectorAccess → Vreg → Reg → ℕ → ℕ
+vector_memory_word access rt rn offset =
+    ((vector_bits access / 4) * 2 ^ 30)
+    + (61 * 2 ^ 24)
+    + ((vector_bits access % 4) * 2 ^ 22)
+    + ((offset / (vector_unit access)) * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + rt.n
+
+abbrev pub to_vector_memory : ℕ → Inst
+to_vector_memory word =
+    let access = to_vector_access ((word / 2 ^ 30) * 4 + (word / 2 ^ 22) % 4) in
+    Inst.VectorMemory access (record { n = word % 32 }) (or_sp ((word / 2 ^ 5) % 32))
+      (((word / 2 ^ 10) % 4096) * (vector_unit access))
+
+abbrev pub vector_near_ok : Vreg → Reg → ℤ → Bool
+vector_near_ok rt rn offset = ltb rt.n 32 && sp_ok rn && fits offset 512
+
+abbrev pub vector_memory_near_word : Near → VectorAccess → Vreg → Reg → ℤ → ℕ
+vector_memory_near_word near access rt rn offset =
+    ((vector_bits access / 4) * 2 ^ 30)
+    + (60 * 2 ^ 24)
+    + ((vector_bits access % 4) * 2 ^ 22)
+    + ((wrapped offset 512) * 2 ^ 12)
+    + (near_bits near * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + rt.n
+
+abbrev pub to_vector_memory_near : ℕ → Inst
+to_vector_memory_near word =
+    Inst.VectorMemoryNear (to_near ((word / 2 ^ 10) % 4))
+      (to_vector_access ((word / 2 ^ 30) * 4 + (word / 2 ^ 22) % 4)) (record { n = word % 32 })
+      (or_sp ((word / 2 ^ 5) % 32)) (unwrapped ((word / 2 ^ 12) % 512) 512)
+
+abbrev pub vector_pair_ok : Bool → Vreg → Vreg → Reg → ℤ → Bool
+vector_pair_ok load rt other rn offset =
+    two_vregs_ok rt other
+    && sp_ok rn
+    && (not load || not (eqb rt.n other.n))
+    && fits offset 2048
+    && eqb ((wrapped offset 2048) % 16) 0
+
+abbrev pub vector_pair_word : Bool → Near → Vreg → Vreg → Reg → ℤ → ℕ
+vector_pair_word load near rt other rn offset =
+    (43 * 2 ^ 26)
+    + (pair_near near * 2 ^ 23)
+    + (bit load * 2 ^ 22)
+    + (((wrapped offset 2048) / 16) * 2 ^ 15)
+    + (other.n * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + rt.n
+
+abbrev pub to_vector_pair : ℕ → Inst
+to_vector_pair word =
+    Inst.VectorPair (eqb ((word / 2 ^ 22) % 2) 1) (to_pair_near ((word / 2 ^ 23) % 4))
+      (record { n = word % 32 }) (record { n = (word / 2 ^ 10) % 32 }) (or_sp ((word / 2 ^ 5) % 32))
+      (unwrapped (((word / 2 ^ 15) % 128) * 16) 2048)

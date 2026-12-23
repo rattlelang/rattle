@@ -5,7 +5,8 @@
 
 ghost { from Rattle.encoding.specs.Format use ◌>>=◌ };
 ghost {
-  from Rattle.object.specs.Code use field_value, fill, has_near, is_close, is_near, overwrite, width
+  from Rattle.object.specs.Code use
+    field_value, fill, has_near, is_close, is_near, move_word, overwrite, width
 };
 ghost { from Rattle.object.specs.Formats.Relocation use format as format_of_Relocation };
 ghost { from Rattle.object.specs.Formats.RelocationField use format as format_of_Field };
@@ -14,6 +15,9 @@ use crate::Symbol;
 use encoding::{DecodeError, DecodeErrorKind, Decoder, Encode, Encoder};
 
 const JUMP: u32 = 0xE9;
+const BRANCH: u64 = 0x1400_0000;
+const MOVE_LOW: u32 = 0xD280_0011;
+const MOVE_HIGH: u32 = 0xF2A0_0011;
 
 /// Which part of the distance to its target a relocation holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -36,6 +40,11 @@ pub enum Field {
     WordLow,
     /// The high half of that distance. It comes right after the `WordLow`.
     WordHigh,
+    /// A whole `b` of ARM64, whose distance counts from its own start.
+    Branch,
+    /// Four instructions of ARM64 that put an address in a register. The first two move the distance from
+    /// their end into `x17`, 16 bits at a time.
+    Moves,
 }
 
 impl Field {
@@ -46,11 +55,13 @@ impl Field {
     {
         match self {
             Field::Address(_) | Field::AddressOrStub(_) => 7,
+            Field::Moves => 16,
             _ => 4,
         }
     }
 
-    /// What its last four bytes hold if it is at the address `place`, unless it goes to a stub.
+    /// What its last four bytes hold if it is at the address `place`, unless it goes to a stub. For
+    /// `Moves` it is the distance that they hold in parts.
     #[inline]
     pub fn value(self, place: u64, target: u64) -> u32
         ensures { result ≡ field_value self place target }
@@ -64,6 +75,8 @@ impl Field {
             Field::FarHigh => distance.wrapping_add(10) / (1 << 31),
             Field::WordLow => distance,
             Field::WordHigh => distance.wrapping_add(4) / (1 << 32),
+            Field::Branch => BRANCH + distance / 4 % (1 << 26),
+            Field::Moves => distance.wrapping_sub(16),
         };
         (value % (1 << 32)) as u32
     }
@@ -91,6 +104,8 @@ impl Encode for Field {
                 7u8.encode(out);
                 gap.encode(out);
             }
+            Field::Branch => 8u8.encode(out),
+            Field::Moves => 9u8.encode(out),
         }
     }
 
@@ -104,6 +119,8 @@ impl Encode for Field {
             5 => Ok(Field::Address(u8::decode(input)?)),
             6 => Ok(Field::NearOrStub(u32::decode(input)?)),
             7 => Ok(Field::AddressOrStub(u32::decode(input)?)),
+            8 => Ok(Field::Branch),
+            9 => Ok(Field::Moves),
             _ => Err(input.error(DecodeErrorKind::InvalidValue)),
         }
     }
@@ -153,7 +170,8 @@ impl<Target: Copy> Relocation<Target> {
         self.offset() as u64 + self.field().width() as u64
     }
 
-    /// Whether it only reaches a target within 2 GiB.
+    /// Whether it only reaches a target within 2 GiB, and can have a stub. The fields of ARM64 have none,
+    /// so their linker checks how far they go.
     pub fn is_near(&self) -> bool
         ensures { result ≡ is_near self.now.field }
     {
@@ -228,8 +246,20 @@ fn fill(bytes: &mut [u8], field: Field, offset: usize, place: u64, target: u64)
                 overwrite(bytes, offset + 1, gap);
             }
         }
+        Field::Moves => {
+            overwrite(bytes, offset, move_word(MOVE_LOW, value % (1 << 16)));
+            overwrite(bytes, offset + 4, move_word(MOVE_HIGH, value / (1 << 16)));
+        }
         _ => overwrite(bytes, offset, value),
     }
+}
+
+/// A `movz` or `movk` with these 16 bits.
+fn move_word(instruction: u32, part: u32) -> u32
+    requires { (instruction ≤ 0xF2A00011) × (part < 2 ^ 16) }
+    ensures { result ≡ move_word instruction part }
+{
+    instruction + part * 32
 }
 
 fn is_close(place: u64, width: u64, target: u64) -> bool

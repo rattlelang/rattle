@@ -74,7 +74,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
     Computes chain n code =
         (r : Register) (depth from : ℕ) (s : Core)
         → Suits chain r
-        → At linked.text (code r depth) from
+        → At linked (code r depth) from
         → IsAt station.frame station.stack bytes s
         → Runs (code r depth) from s
             λ t. (t.register r ≡ n) × Changed station.stack depth (changes chain r) s t

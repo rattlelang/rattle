@@ -4,7 +4,7 @@
 -- `compiler/backend/abi/tables` gives what the backends assume of it.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.assembler.specs.Follows use AllPass, Chip, Follows, HasCode
+from Rattle.assembler.specs.Follows use AllPass, Chip, FollowsEach, HasCode, each_follows
 from Rattle.assembler.specs.Lemmas.Running use
     AfterReserves, From, Goal, IsValidWorld, Runner, World, already, assume_valid, may_read
 from Rattle.assembler.specs.Loaded use Linked
@@ -220,8 +220,9 @@ any_of_both _ _ [] never = never
 any_of_both first second (_ ∷ rest) holds =
     let more = any_of_both first second rest in grind_qf only (holds, more)
 
-mod _ (linked : Linked) (chip : Chip) (follows : Follows chip) (given_linking : Linking)
-    (setting : Setting) (has_code : HasCode setting.image linked)
+mod _ (linked : Linked) (chip : Chip) (follows : FollowsEach chip)
+    (is_for : linked.translation ≡ chip.translation) (given_linking : Linking) (setting : Setting)
+    (has_code : HasCode setting.image linked)
     (runtime : HasRuntime given_linking.executable linked setting)
     (same_bytes : given_linking.executable.byte ≡ setting.image.bytes)
     (given : HasLinkedTables (with_cache given_linking runtime.is_linked) linked setting) where
@@ -229,7 +230,7 @@ mod _ (linked : Linked) (chip : Chip) (follows : Follows chip) (given_linking : 
   linking = with_cache given_linking runtime.is_linked
 
   abbrev our_runner : Runner linked
-  our_runner = table_runner linked chip follows linking setting has_code
+  our_runner = table_runner linked chip (each_follows follows) is_for linking setting has_code
 
   abbrev used : ℕ
   used = stack_bytes
@@ -272,6 +273,7 @@ mod _ (linked : Linked) (chip : Chip) (follows : Follows chip) (given_linking : 
         host = record {
           chip = chip;
           follows = follows;
+          is_for = is_for;
           Passes = (abi_of chip linking).Passes;
           Returns = (abi_of chip linking).Returns;
           frame_top = (abi_of chip linking).frame_top;
@@ -319,8 +321,8 @@ mod _ (linked : Linked) (chip : Chip) (follows : Follows chip) (given_linking : 
           → Waits builds thread later
           → (builds ≡ true → AfterReserves IsRunningOut thread)
             × (WillStop later → WillStop thread))
-      → AnswersIf linked chip follows linking setting has_code Waits
-  answers_if _ allows goal w back s query routine word called running is_for builds later waits
+      → AnswersIf linked chip (each_follows follows) is_for linking setting has_code Waits
+  answers_if _ allows goal w back s query routine word called running is_routine builds later waits
         has_word may_ask rest =
       assume_valid λ valid.
         let it =
@@ -339,7 +341,7 @@ mod _ (linked : Linked) (chip : Chip) (follows : Follows chip) (given_linking : 
         Entering.calls_runtime it (routine_number routine) (name_for query) max_calls arguments
           (λ result after.
             IsAnswer linking.executable after.tables.view query (s.register Rsi) result)
-          (is_entered query routine is_for) (omega only, are_few) agree
+          (is_entered query routine is_routine) (omega only, are_few) agree
           (λ scratch_word.
             Routines.answers it.caller (record { tables = w.tables; scratch_word = scratch_word })
               (omega only) refl
@@ -356,15 +358,15 @@ mod _ (linked : Linked) (chip : Chip) (follows : Follows chip) (given_linking : 
                 λ a outside.
                   returned.keeps_bytes a (omega only (outside, called.has_room, is_reserved)))
 
-  pub has_table_runtime : HasTableRuntime linked chip follows linking setting has_code
+  pub has_table_runtime : HasTableRuntime linked chip (each_follows follows) is_for linking setting has_code
   unfolding count_variants tag_bytes tag_for variant_with
   has_table_runtime = record {
     data_agree = given.has_data;
     has_constant = λ w bytes origin callee valid is_constant.
         reads_constant_descriptor linking w bytes origin callee valid
           (given.has_descriptor origin callee is_constant);
-    has_word = reads_word chip follows linking setting has_code given shared same_bytes;
-    is_off_stack = word_is_off_stack chip follows linking setting has_code given shared same_bytes;
+    has_word = reads_word chip (each_follows follows) is_for linking setting has_code given shared same_bytes;
+    is_off_stack = word_is_off_stack chip (each_follows follows) is_for linking setting has_code given shared same_bytes;
     answers = answers_if WaitsToBuild λ _ _ _ waits. (waits.may_run_out, waits.may_abort);
     answers_early =
         answers_if WaitsForFrame

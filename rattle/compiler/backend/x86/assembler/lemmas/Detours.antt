@@ -4,6 +4,7 @@
 -- Loaded code, with and without stubs.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.assembler.specs.Here use IsHere
 from Rattle.assembler.specs.Loaded use
     Arrives, Detours, HasText, IsLoaded, Linked, linked_bytes, routed, through
 from Rattle.object.specs.Code use AreInside, Code, has_near, is_near, relocate, width
@@ -79,11 +80,13 @@ one_is_near (_ ∷ rest) (suc k) default is_index near =
 
 mod _ {image : Linked} {base : ℕ} (code : Code) where
   pub loaded_directly :
-      (image.start ≤ base) × (base + length code.bytes ≤ image.end)
+      IsHere image.translation image.address base (length code.bytes) code.relocations
+      → (image.start ≤ base) × (base + length code.bytes ≤ image.end)
       → HasText image.text base (relocate image.address base code.relocations code.bytes)
       → (has_near code.relocations ≡ true → image.end < image.start + 2 ^ 31)
       → IsLoaded image base code
-  loaded_directly is_inside has_text is_small = record {
+  loaded_directly is_here is_inside has_text is_small = record {
+    is_here = is_here;
     detours = λ _. none;
     is_inside = is_inside;
     has_text =

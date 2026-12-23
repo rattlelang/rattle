@@ -1,0 +1,40 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `IsHere` gives for parts of the code. The assembler for ARM64 has its own version of this module.
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.assembler.specs.Assembler use shifted
+from Rattle.assembler.specs.Encoding use Translation
+from Rattle.assembler.specs.Here use IsHere, CanAdd, on_here
+from Rattle.object.specs.Code use AreInside
+from Rattle.object.types use relocation-Relocation as Relocation, symbol-Symbol as Symbol
+from std.List use List, [], map, ◌++◌
+from std.Path use refl
+
+mod _ {translation : Translation} {address : Symbol → ℕ} {base : ℕ} where
+  -- The first bytes with the first references, and all bytes with the others.
+  pub here_apart : (before more : ℕ) (first rest : List (Relocation Symbol))
+      → IsHere translation address base (before + more) (first ++ rest)
+      → CanAdd more
+      → IsHere translation address base before first
+        × IsHere translation address base (before + more) rest
+  here_apart _ _ _ _ here _ = (here, here)
+
+  -- Code that was added at the end, by itself.
+  pub here_added : (before more : ℕ) (relocations : List (Relocation Symbol))
+      → IsHere translation address base (before + more) (map (shifted before) relocations)
+      → CanAdd more
+      → IsHere translation address (base + before) more relocations
+  here_added _ _ _ here _ = here
+
+  pub nothing_here : (size : ℕ) (relocations : List (Relocation Symbol))
+      → IsHere translation address base size relocations
+      → IsHere translation address base 0 []
+  nothing_here _ _ here = here
+
+-- Empty code can be anywhere that code can start.
+pub empty_here : (relocations : List (Relocation Symbol))
+    → AreInside relocations 0
+    → IsHere on_here (λ _. 0) 0 0 relocations
+empty_here _ _ = refl

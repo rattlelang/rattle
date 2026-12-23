@@ -103,7 +103,7 @@ mod _ {linked : Linked} (host : Host linked) (site : CallSite)
   abbrev Simulates : Type 1
   Simulates = Simulation processor host.setting start (IsExit processor host.setting site start)
 
-  stub_simulates : At linked.text (stub host.places offset) (linked.start + offset) → Simulates
+  stub_simulates : At linked (stub host.places offset) (linked.start + offset) → Simulates
   stub_simulates code = record {
     Invariant = λ now. start ≡ now;
     at_start = refl;
@@ -163,7 +163,7 @@ mod _ {linked : Linked} (host : Host linked) (site : CallSite)
 
     body_simulates : (result : Concrete)
         → concrete planned.context planned.f.result ≡ some result
-        → At linked.text (first_code ++ body_code result) (linked.start + offset)
+        → At linked (first_code ++ body_code result) (linked.start + offset)
         → Simulates
     body_simulates result has_result code = record {
       Invariant = IsRunning;
@@ -181,8 +181,8 @@ mod _ {linked : Linked} (host : Host linked) (site : CallSite)
                 λ entered h s ready.
                   let this = activation_of host site start is_entry planned entered in
                   let from = past first_code (linked.start + offset) in
-                  let body : At linked.text (body_code site.result_type) from =
-                    subst (λ it. At linked.text (body_code it) from)
+                  let body : At linked (body_code site.result_type) from =
+                    subst (λ it. At linked (body_code it) from)
                       (some-injective _ _ (sym has_result ∙ entered.has_result)) (rest_of code) in
                   let here : Position this = record {
                     scope = outermost this;
@@ -208,7 +208,7 @@ mod _ {linked : Linked} (host : Host linked) (site : CallSite)
 
   compiled_simulates :
       site.way ≡ 1
-      → At linked.text
+      → At linked
           (compiled host.setting.program.declarations host.places
             (host.setting.program.functions site.callee.id)
             site.callee offset)
@@ -223,7 +223,7 @@ mod _ {linked : Linked} (host : Host linked) (site : CallSite)
               (context_of host.setting.program.declarations f site.callee.generic_args)
               λ context. compiled_in host.setting.program.declarations host.places context f offset)
             ≡ found
-          → At linked.text (or_invalid found) (linked.start + offset)
+          → At linked (or_invalid found) (linked.start + offset)
           → Simulates
       by_code none _ never = absurd (not_invalid never)
       by_code (some code) found at =
@@ -257,12 +257,12 @@ mod _ {linked : Linked} (host : Host linked) (site : CallSite)
               is_planned = is_planned;
             })
             result has_result
-            (subst (λ it. At linked.text it (linked.start + offset))
+            (subst (λ it. At linked it (linked.start + offset))
               (sym (some-injective _ _ is_code)) at)
 
   own_entry_simulates :
       site.way ≡ 1
-      → At linked.text
+      → At linked
           (function_code host.setting.program.declarations host.places
             host.setting.program.functions site.callee offset)
           (linked.start + offset)
@@ -273,7 +273,7 @@ mod _ {linked : Linked} (host : Host linked) (site : CallSite)
           (host.setting.program.functions site.callee.id) site.callee offset))
     where
       by_test : (test : Bool)
-          → At linked.text
+          → At linked
               (elim test [
                 | true ↦
                     compiled host.setting.program.declarations host.places
@@ -291,7 +291,7 @@ pub simulates :
     (start : State (the_processor (runner_of host))) (offset : ℕ)
     → site.way ≡ 1
     → host.places (function_item site.callee) ≡ some offset
-    → At linked.text
+    → At linked
         (function_code host.setting.program.declarations host.places host.setting.program.functions
           site.callee offset)
         (linked.start + offset)

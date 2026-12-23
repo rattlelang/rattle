@@ -3,7 +3,7 @@
 
 //! The state of the pass, and what every part of it uses.
 
-ghost { from Rattle.assembler.specs.Assembler use Is, Nothing };
+ghost { from Rattle.assembler.specs.Assembler use Is, IsSynced, Nothing };
 ghost { from Rattle.assembler.specs.Labels use IsMade };
 ghost { from Rattle.assembler.types use instruction-Register as Register };
 ghost { from Rattle.limits.specs.TheConstants use MAX_OFFSET };
@@ -189,6 +189,14 @@ impl<'a> Codegen<'a> {
         ensures { Adds self.old self.new (Is instruction) }
     {
         self.asm.emit(instruction);
+    }
+
+    /// For an access that other threads may see.
+    #[inline(always)]
+    pub fn emit_atomic(&mut self, instruction: Instruction)
+        ensures { Adds self.old self.new (IsSynced instruction) }
+    {
+        self.asm.emit_atomic(instruction);
     }
 
     pub fn store(&mut self, to: Address, from: Register)

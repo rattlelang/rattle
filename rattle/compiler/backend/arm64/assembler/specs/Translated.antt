@@ -1,0 +1,88 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The bytes of `lower`'s words, as the assembler's `Translation`.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64.specs.Codec use encode
+from Rattle.arm64.types use Inst
+from Rattle.assembler.specs.Encoding use Translation
+from Rattle.assembler.specs.Instructions use Instruction, Jump, Relative
+from Rattle.assembler.specs.Lowering use also, jump, lower, lower_atomic
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- A word, if it is one, before the words of the rest.
+abbrev pub before : Option ℕ → Option (List ℕ) → Option (List ℕ)
+before (some word) (some rest) = cond (ltb word (2 ^ 32)) (some (word ∷ rest)) none
+before _ _ = none
+
+abbrev pub words_of : List Inst → Option (List ℕ)
+words_of [] = some []
+words_of (i ∷ rest) = before (encode i) (words_of rest)
+
+abbrev pub words_in : Option (List Inst) → Option (List ℕ)
+words_in none = none
+words_in (some insts) = words_of insts
+
+abbrev pub four_bytes : ℕ → List ℕ
+four_bytes word = [ word % 256, word / 256 % 256, word / 65536 % 256, word / 16777216 % 256 ]
+
+abbrev pub bytes_in : List ℕ → List ℕ
+bytes_in [] = []
+bytes_in (word ∷ rest) = four_bytes word ++ bytes_in rest
+
+abbrev pub bytes_if : Option (List ℕ) → List ℕ
+bytes_if none = []
+bytes_if (some words) = bytes_in words
+
+abbrev pub are_words : Option (List ℕ) → Bool
+are_words (some (_ ∷ _)) = true
+are_words _ = false
+
+-- An atomic access has words of its own: `ldar`, `stlr` and the like.
+abbrev pub words_for : (is_atomic : Bool) → Instruction → Option (List Inst)
+words_for true i = lower_atomic i
+words_for false i = lower i
+
+abbrev pub on_arm64_bytes : (is_atomic : Bool) → Instruction → List ℕ
+on_arm64_bytes is_atomic i = bytes_if (words_in (words_for is_atomic i))
+
+abbrev pub on_arm64_at : (is_atomic : Bool) (address : ℕ) → Instruction → Bool
+on_arm64_at is_atomic address i = eqb (address % 4) 0 && are_words (words_in (words_for is_atomic i))
+
+one_word : (word : Option ℕ)
+    → are_words (before word (some [])) ≡ true
+    → length (bytes_if (before word (some []))) ≡ 4
+one_word none never = absurd (grind_qf only never)
+one_word (some word) there = small (ltb word (2 ^ 32)) there
+  where
+    small : (is_small : Bool)
+        → are_words (cond is_small (some [ word ]) none) ≡ true
+        → length (bytes_if (cond is_small (some [ word ]) none)) ≡ 4
+    small true _ = refl
+    small false never = absurd (grind_qf only never)
+
+one_jump : (last : Option Inst)
+    → are_words (words_in (also [] last)) ≡ true
+    → length (bytes_if (words_in (also [] last))) ≡ 4
+one_jump none never = absurd (grind_qf only never)
+one_jump (some last) there = one_word (encode last) there
+
+pub has_jump_size : (address distance : ℕ)
+    → on_arm64_at false address (Relative Jump distance) ≡ true
+    → length (on_arm64_bytes false (Relative Jump distance)) ≡ 4
+has_jump_size address distance fits = one_jump (jump distance) (grind_qf only fits)
+
+abbrev pub on_arm64 : Translation
+on_arm64 = record {
+  bytes_of = on_arm64_bytes;
+  can_be_at = on_arm64_at;
+  jump_size = 4;
+  is_short = omega;
+  has_jump_size = has_jump_size;
+}

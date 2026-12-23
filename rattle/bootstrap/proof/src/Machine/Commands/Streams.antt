@@ -97,7 +97,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) (w : World
 
   mod _ (can_write : CanTouch (may_write w) target size) where
     run_turn : (way : Way) (width : Width) (count from : ℕ)
-        → At linked.text (turn way width) from
+        → At linked (turn way width) from
         → CanGo way (byte_count width)
         → count + byte_count width ≤ size
         → Then way (count + byte_count width) (past (turn way width) from)
@@ -220,7 +220,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) (w : World
     }
 
     run_turns : (way : Way) (width : Width) (from : ℕ)
-        → At linked.text (while_fits way width) from
+        → At linked (while_fits way width) from
         → CanGo way (byte_count width)
         → ((count : ℕ)
             → size < count + byte_count width
@@ -262,7 +262,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) (w : World
                 _ (after_test _ progress)))
 
     pub run_while_fits : (way : Way) (width : Width) (from : ℕ)
-        → At linked.text (while_fits way width) from
+        → At linked (while_fits way width) from
         → CanGo way (byte_count width)
         → ((count : ℕ)
             → size < count + byte_count width
@@ -297,7 +297,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) (w : World
         }
 
     pub run_bytes : (way : Way) (from : ℕ)
-        → At linked.text (while_fits way Bits8) from
+        → At linked (while_fits way Bits8) from
         → CanGo way 1
         → Finished (past (while_fits way Bits8) from)
         → (count : ℕ) → Then way count from
@@ -306,7 +306,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) (w : World
           λ count is_over t progress. rest t progress.keeps (finishes way count t is_over progress)
 
     pub run_all : (way : Way) (from : ℕ)
-        → At linked.text (while_fits way Bits64 ++ while_fits way Bits8) from
+        → At linked (while_fits way Bits64 ++ while_fits way Bits8) from
         → CanGo way 8
         → CanGo way 1
         → Finished (past (while_fits way Bits64 ++ while_fits way Bits8) from)

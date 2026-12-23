@@ -1,0 +1,640 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Atomic accesses: `ldar`, `stlr`, `swpal`, `ldaddal` and `casal`, at an address in x16.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64.types use AddOp, AtomicOp, FieldOp, Inst, MoveOp, Reg
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Follows use Allows, HasCode, Shows
+from Rattle.assembler.specs.Instructions use
+    Address, Bits16, Bits32, Bits64, Bits8, Instruction, Load, Locked, LockedOp, Mem, Mov, Rax,
+    Register, Store
+from Rattle.assembler.specs.Lemmas.Bytes use load-lt
+from Rattle.assembler.specs.Loaded use Linked, Text
+from Rattle.assembler.specs.Lowering use
+    add, address_to_first, constant, first, in_parts, last_of, lower_atomic, second, size_of,
+    update, w64, x
+from Rattle.assembler.specs.Machine use
+    Core, MayGive, bit_count, byte_count, destination, effective, exchanged, execute,
+    immediate_word, load, stored, unknown_flags
+from Rattle.assembler.types use instruction-Width as Small-Width
+from RattleArm64.Arithmetic use inverted, sum_flags
+from RattleArm64.Execute use access_of, is_aligned, run, size_count
+from RattleArm64.Follows use
+    Accessed, AtomicOutcome, CarriesAtomic, ExecutesAtomic, HasInsts, QuietSteps, arm, with_bytes
+from RattleArm64.Processor use Permits
+from RattleArm64.Proofs.Conditions use answers_exchanged
+from RattleArm64.Proofs.Fields use zero_low
+from RattleArm64.Proofs.Flow use store-eq
+from RattleArm64.Proofs.Frame use
+    Matches, arrives, changes_bytes, goes_on, sets_flags, shows, takes, writes
+from RattleArm64.Proofs.Integers use nothing_known
+from RattleArm64.Proofs.Paths use
+    Sets, from-le-to, immediate-lt, join, mine-eq, sets_again, sets_one, sets_scratch
+from RattleArm64.Proofs.Values use next-of, word-lt
+from RattleArm64.State use Registers, State, load as mine, store, updated
+use RattleFunction.Processor
+from RattleFunction.Processor use Access, Image, atomic, reads, updates
+from RattleLanguage.Bytes use Range, range
+from RattleLemmas.Proofs.Numbers use mod-mul
+from native.Bool use eqb, ltb
+from native.Nat use mod-eq_of_lt, mod-mod, one-le-pow, pow-suc
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use none, some, some-injective
+from std.Path use ap, fun_ext, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Steps that leave the memory alone
+
+-- As `Path`, for any memory and any rights.
+record Quietly (image : Image) (text : Text) (n value : ℕ) (before : Registers) (rest : List Inst)
+    (to : ℕ) : Type 0 where
+  it : Registers
+  count : ℕ
+  steps : QuietSteps count image before it
+  code : HasInsts text it.pc rest to
+  is_multiple : it.pc % 4 ≡ 0
+  sets : (bytes : ℕ → ℕ) → Sets n value (with_bytes before bytes) (with_bytes it bytes)
+
+abbrev set_to : Registers → (n word : ℕ) → Registers
+set_to r n word = record r { x = updated r.x n word; pc = (r.pc + 4) % 2 ^ 64 }
+
+mod _ (image : Image) (linked : Linked) (has_code : HasCode image linked) (to : ℕ)
+    (is_low : to < 2 ^ 47) where
+  quiet_step : (i : Inst) (before after : Registers) (rest : List Inst)
+      → HasInsts linked.text before.pc (i ∷ rest) to
+      → before.pc % 4 ≡ 0
+      → access_of i before ≡ none
+      → is_aligned i before ≡ true
+      → ((bytes : ℕ → ℕ) → run i (with_bytes before bytes) ≡ some (with_bytes after bytes))
+      → QuietSteps 1 image before after
+  quiet_step i before after rest has multiple quiet aligned runs rights bytes = (_,
+      takes linked has_code i has.0 refl multiple (subst⁻¹ (Permits rights) quiet tt) aligned
+        (runs bytes),
+      refl)
+
+  abbrev one : (i : Inst) (before : Registers) (rest : List Inst) (n word value : ℕ)
+      → HasInsts linked.text before.pc (i ∷ rest) to
+      → before.pc % 4 ≡ 0
+      → access_of i before ≡ none
+      → is_aligned i before ≡ true
+      → ((bytes : ℕ → ℕ)
+          → run i (with_bytes before bytes) ≡ some (with_bytes (set_to before n word) bytes))
+      → word ≡ value
+      → Quietly image linked.text n value before rest to
+  one i before rest n word value has multiple quiet aligned runs is =
+      let next : before.pc + 4 ≡ (before.pc + 4) % 2 ^ 64 =
+        omega (from-le-to linked.text _ rest to has.1) in
+      record {
+        it = set_to before n word;
+        count = 1;
+        steps = quiet_step i before _ rest has multiple quiet aligned runs;
+        code = subst (λ pc. HasInsts linked.text pc rest to) next has.1;
+        is_multiple = omega;
+        sets = λ bytes. sets_one (with_bytes before bytes) n word _ value is;
+      }
+
+  again :
+      {n one two : ℕ} {before : Registers} {middle rest : List Inst}
+      (path : Quietly image linked.text n one before middle to)
+      → Quietly image linked.text n two path.it rest to
+      → Quietly image linked.text n two before rest to
+  again path more = record {
+    it = more.it;
+    count = more.count + path.count;
+    steps = λ rights bytes.
+        join path.count more.count (path.steps rights bytes) (more.steps rights bytes);
+    code = more.code;
+    is_multiple = more.is_multiple;
+    sets = λ bytes. sets_again (path.sets bytes) (more.sets bytes);
+  }
+
+  keeps_on :
+      (n shift one' two value : ℕ) {before : Registers} {rest : List Inst}
+      (path : Quietly image linked.text n one' before
+        (Inst.Move MoveOp.Movk w64 (Reg.X n) value shift ∷ rest)
+        to)
+      → (one' % 2 ^ 64 / 2 ^ (shift + 16) * 2 ^ (shift + 16)
+            + value * 2 ^ shift
+            + one' % 2 ^ 64 % 2 ^ shift)
+          % 2 ^ 64
+        ≡ two
+      → Quietly image linked.text n two before rest to
+  keeps_on n shift one' two value {rest = rest} path is = again path (
+      one _ path.it rest n _ two path.code path.is_multiple refl refl (λ _. refl)
+        (rw (path.sets λ _. 0).there is))
+
+  makes_constant : (n value : ℕ) (before : Registers) (rest : List Inst)
+      → value < 2 ^ 64
+      → HasInsts linked.text before.pc (constant (Reg.X n) value ++ rest) to
+      → before.pc % 4 ≡ 0
+      → Quietly image linked.text n value before rest to
+  makes_constant n value before rest is_word has multiple =
+      by_test (ltb value 65536) (ltb (2 ^ 64 - 1 - value) 65536) refl refl has
+    where
+      by_test : (is_small is_high : Bool)
+          → ltb value 65536 ≡ is_small
+          → ltb (2 ^ 64 - 1 - value) 65536 ≡ is_high
+          → HasInsts linked.text before.pc
+              (cond is_small [ Inst.Move MoveOp.Movz w64 (Reg.X n) value 0 ] (
+                  cond is_high
+                    [ Inst.Move MoveOp.Movn w64 (Reg.X n) (2 ^ 64 - 1 - value) 0 ]
+                    (in_parts (Reg.X n) value))
+                ++ rest)
+              to
+          → Quietly image linked.text n value before rest to
+      by_test true _ small _ has =
+          one _ before rest n _ value has multiple refl refl (λ _. refl) omega
+      by_test false true _ high has =
+          one _ before rest n _ value has multiple refl refl (λ _. refl) omega
+      by_test false false _ _ has =
+          let a = one _ before _ n _ (value % 2 ^ 16) has multiple refl refl (λ _. refl) omega in
+          let b = keeps_on n 16 _ (value % 2 ^ 32) _ a omega in
+          let c = keeps_on n 32 _ (value % 2 ^ 48) _ b omega in keeps_on n 48 _ value _ c omega
+
+-- ## The address
+
+-- The registers show what they did, and x16 has the address.
+record Ready (image : Image) (text : Text) (registers : Registers) (s : Core) (place : ℕ)
+    (rest : List Inst) (to : ℕ) : Type 0 where
+  it : Registers
+  count : ℕ
+  steps : QuietSteps count image registers it
+  code : HasInsts text it.pc rest to
+  is_multiple : it.pc % 4 ≡ 0
+  matches_now : (bytes : ℕ → ℕ) → Matches (with_bytes it bytes) it.pc (record s { bytes = bytes })
+  has_place : it.x 16 % 2 ^ 64 ≡ place
+
+mod _ (image : Image) (linked : Linked) (has_code : HasCode image linked) (to : ℕ)
+    (is_low : to < 2 ^ 47) where
+  addresses : (a : Address) (count : ℕ) (registers before : Registers) (s : Core) (rest : List Inst)
+      → immediate_word a.offset < 2 ^ 64
+      → QuietSteps count image registers before
+      → ((bytes : ℕ → ℕ) → Matches (with_bytes before bytes) before.pc (record s { bytes = bytes }))
+      → HasInsts linked.text before.pc (address_to_first a ++ rest) to
+      → before.pc % 4 ≡ 0
+      → Ready image linked.text registers s (effective a s) rest to
+  addresses a count registers before s rest fits steps m has multiple =
+      let word = add AddOp.Add first (x a.base) second in
+      let offset =
+        makes_constant image linked has_code to is_low 17 (immediate_word a.offset) before
+          (word ∷ rest) fits
+          (subst (λ insts. HasInsts linked.text before.pc insts to)
+            (append_assoc (constant second (immediate_word a.offset)) [ word ] rest) has)
+          multiple in
+      let there = offset.sets λ _. 0 in
+      let m' = λ (bytes : ℕ → ℕ). sets_scratch (m bytes) omega (offset.sets bytes) in
+      let whole =
+        one image linked has_code to is_low word offset.it rest 16 _ (effective a s) offset.code
+          offset.is_multiple refl refl (λ _. refl)
+          (rw there.there (omega ((m' λ _. 0).register a.base, fits))) in
+      record {
+        it = whole.it;
+        count = whole.count + (offset.count + count);
+        steps = λ rights bytes.
+            join (offset.count + count) whole.count
+              (join count offset.count (steps rights bytes) (offset.steps rights bytes))
+              (whole.steps rights bytes);
+        code = whole.code;
+        is_multiple = whole.is_multiple;
+        matches_now = λ bytes. sets_scratch (m' bytes) omega (whole.sets bytes);
+        has_place = rw (whole.sets λ _. 0).there omega;
+      }
+
+-- ## The access
+
+same_size : (w : Small-Width) → size_count (size_of w) ≡ byte_count w
+same_size Bits8 = refl
+same_size Bits16 = refl
+same_size Bits32 = refl
+same_size Bits64 = refl
+
+-- The access that the small machine has is the one that the word makes.
+may_access : {access : Access} {base place : ℕ} (made : Range → Access) (w : Small-Width)
+    → base ≡ place
+    → Allows (atomic access) (some (made (range place (byte_count w))))
+    → Permits (atomic access) (some (made (range base (size_count (size_of w)))))
+may_access {access} made w is allows = allowed (
+    subst⁻¹ (λ part. Allows (atomic access) (some (made part))) (λ i. range (is i) (same_size w i))
+      allows)
+  where
+    allowed : {part : Range}
+        → Allows (atomic access) (some (made part))
+        → Permits (atomic access) (some (made part))
+    allowed allows = allows
+
+fits_unit : {base place : ℕ} (w : Small-Width)
+    → base ≡ place
+    → place % byte_count w ≡ 0
+    → cond (eqb (base % size_count (size_of w)) 0) true false ≡ true
+fits_unit {base} w is fits =
+    let same : base % size_count (size_of w) ≡ 0 = (λ i. is i % same_size w i) ∙ fits in
+    grind_qf only same
+
+loads_same : {base place : ℕ} (w : Small-Width) (bytes : ℕ → ℕ)
+    → base ≡ place
+    → mine (size_count (size_of w)) base bytes ≡ load (byte_count w) place bytes
+loads_same {base} {place} w bytes is =
+    (λ i. mine (same_size w i) (is i) bytes) ∙ mine-eq (byte_count w) place bytes
+
+loads_is : {base place : ℕ} (w : Small-Width) (bytes : ℕ → ℕ)
+    → base ≡ place
+    → mine (size_count (size_of w)) base bytes % 2 ^ 64 ≡ load (byte_count w) place bytes
+loads_is {base} {place} w bytes is =
+    ap (λ n. n % 2 ^ 64) (loads_same w bytes is)
+    ∙ mod-eq_of_lt (word-lt w (load-lt (byte_count w) place bytes))
+
+-- ## What the memory holds afterwards
+
+-- The low byte, and the rest, of a number of a few bytes.
+bytes_of : (a count : ℕ) → a % 256 ^ suc count ≡ a / 256 % 256 ^ count * 256 + a % 256
+bytes_of a count =
+    ap (λ n. a % n) (pow-suc 256 count) ∙ mod-mul a (one-le-pow count 256 omega) omega
+
+-- A store keeps only the low bytes of its word.
+stored-low : (count address one two : ℕ) (bytes : ℕ → ℕ)
+    → one % 256 ^ count ≡ two % 256 ^ count
+    → stored count address one bytes ≡ stored count address two bytes
+unfolding stored
+stored-low count address one two bytes is = fun_ext λ a. each count address one two a is
+  where
+    each : (count address one two a : ℕ)
+        → one % 256 ^ count ≡ two % 256 ^ count
+        → stored count address one bytes a ≡ stored count address two bytes a
+    each zero address one two a is = refl
+    each (suc count) address one two a is =
+        let k = 256 ^ count in
+        let same : one / 256 % k * 256 + one % 256 ≡ two / 256 % k * 256 + two % 256 =
+          sym (bytes_of one count) ∙ is ∙ bytes_of two count in
+        let low : one % 256 ≡ two % 256 = omega only same in
+        let high : one / 256 % k ≡ two / 256 % k = omega only same in
+        λ i.
+          cond (eqb a address) (low i) (each count (address + 1) (one / 256) (two / 256) a high i)
+
+stores_is : {base place : ℕ} (w : Small-Width) (ours theirs : ℕ) (bytes : ℕ → ℕ)
+    → base ≡ place
+    → ours % 256 ^ byte_count w ≡ theirs % 256 ^ byte_count w
+    → store (size_count (size_of w)) base ours bytes ≡ stored (byte_count w) place theirs bytes
+stores_is {base} {place} w ours theirs bytes is same =
+    (λ i. store (same_size w i) (is i) ours bytes)
+    ∙ store-eq (byte_count w) place ours ours bytes refl
+    ∙ stored-low (byte_count w) place ours theirs bytes same
+
+adds_low : (w : Small-Width) (old operand : ℕ)
+    → (old + operand % 256 ^ size_count (size_of w))
+        % 2 ^ (8 * size_count (size_of w))
+        % 256 ^ byte_count w
+      ≡ (old + operand) % 256 ^ byte_count w
+adds_low Bits8 old operand = omega
+adds_low Bits16 old operand = omega
+adds_low Bits32 old operand = omega
+adds_low Bits64 old operand = omega
+
+low_bits : (w : Small-Width) (a : ℕ) → a % 2 ^ bit_count w ≡ a % 256 ^ byte_count w
+low_bits Bits8 a = refl
+low_bits Bits16 a = refl
+low_bits Bits32 a = refl
+low_bits Bits64 a = refl
+
+equal_words : (a b : ℕ)
+    → a < 2 ^ 64
+    → b < 2 ^ 64
+    → (sum_flags 64 a (inverted 64 (b * 2 ^ 0 % 2 ^ 64)) 1).z ≡ eqb a b
+equal_words a b a_is b_is = grind_qf
+
+mod _ {image : Image} (linked : Linked) (has_code : HasCode image linked) {to : ℕ}
+    (is_low : to < 2 ^ 47) where
+  -- The access is the last word.
+  accessed :
+      {access : Access} {i : Instruction} {own : Core} {it : Registers} (word : Inst) (result : ℕ)
+      (after : State)
+      → HasInsts linked.text it.pc [ word ] to
+      → it.pc % 4 ≡ 0
+      → Permits (atomic access) (access_of word it)
+      → is_aligned word it ≡ true
+      → run word (with_bytes it own.bytes) ≡ some after
+      → MayGive i own result
+      → destination i to own ≡ to
+      → ((next : ℕ) → (it.pc + 4) % 2 ^ 64 ≡ next → Matches after next (execute i to result own))
+      → Accessed image access i to it own
+  accessed {i = i} {own} word result after has multiple permitted aligned runs gives lands m =
+      let now = m (destination i to own) (next-of refl has.1 is_low ∙ sym lands) in
+      record {
+        result = result;
+        may_give = gives;
+        after = after;
+        takes = takes linked has_code word has.0 refl multiple permitted aligned runs;
+        bytes = now.bytes;
+        more = 0;
+        last = after.registers;
+        steps = λ _ _. refl;
+        shows = shows now;
+      }
+
+  mod _ {access : Access} {registers : Registers} {s : Core} (r : Register) (w : Small-Width)
+      (a : Address) where
+    abbrev place : ℕ
+    place = effective a s
+
+    abbrev Now : List Inst → Type 0
+    Now rest = Ready image linked.text registers s place rest to
+
+    abbrev Goes : Instruction → Type 0
+    Goes i = AtomicOutcome image access i to registers s
+
+    loads_atomic : Now [ Inst.LoadAcquire (size_of w) false (x r) first ] → Goes (Load r w a)
+    loads_atomic ready = record {
+      count = ready.count;
+      ready = ready.it;
+      steps = ready.steps;
+      accesses = λ bytes _ _ allows.
+          accessed (Inst.LoadAcquire (size_of w) false (x r) first) 0 _ ready.code ready.is_multiple
+            (may_access reads w ready.has_place allows) (fits_unit w ready.has_place allows.1) refl
+            tt refl
+            λ next at.
+              arrives
+                (writes (with_bytes ready.it bytes) r _ _ _ (ready.matches_now bytes)
+                  (loads_is w bytes ready.has_place))
+                at;
+    }
+
+    stores_atomic : Now [ Inst.StoreRelease (size_of w) (x r) first ] → Goes (Store w a r)
+    stores_atomic ready = record {
+      count = ready.count;
+      ready = ready.it;
+      steps = ready.steps;
+      accesses = λ bytes _ _ allows.
+          accessed (Inst.StoreRelease (size_of w) (x r) first) 0 _ ready.code ready.is_multiple
+            (may_access RattleFunction.Processor.writes w ready.has_place allows)
+            (fits_unit w ready.has_place allows.1) refl tt refl
+            λ next at.
+              arrives
+                (goes_on _ _ (
+                  changes_bytes (with_bytes ready.it bytes) _ _ (ready.matches_now bytes) (
+                    stores_is w _ _ bytes ready.has_place
+                      λ i. (ready.matches_now bytes).register r i % 256 ^ byte_count w)))
+                at;
+    }
+
+    -- What memory held goes to `r`, and the flags mean nothing.
+    swaps :
+        Now [ Inst.Atomic AtomicOp.Swap (size_of w) (x r) (x r) first ]
+        → Goes (Locked LockedOp.Swap w a r)
+    swaps ready = record {
+      count = ready.count;
+      ready = ready.it;
+      steps = ready.steps;
+      accesses = λ bytes _ _ allows.
+          let m = ready.matches_now bytes in
+          accessed (Inst.Atomic AtomicOp.Swap (size_of w) (x r) (x r) first)
+            (load (byte_count w) place bytes) _ ready.code ready.is_multiple
+            (may_access updates w ready.has_place allows) (fits_unit w ready.has_place allows.1)
+            refl (mod-eq_of_lt (load-lt (byte_count w) place bytes)) refl
+            λ next at.
+              arrives
+                (sets_flags _ ready.it.flags unknown_flags
+                  (writes _ r _ _ _
+                    (changes_bytes (with_bytes ready.it bytes) _ _ m (
+                      stores_is w _ _ bytes ready.has_place (
+                        (λ i. m.register r i % 256 ^ same_size w i % 256 ^ byte_count w)
+                        ∙ mod-mod (s.register r) (256 ^ byte_count w))))
+                    (loads_is w bytes ready.has_place))
+                  (nothing_known ready.it))
+                at;
+    }
+
+    adds :
+        Now [ Inst.Atomic AtomicOp.Add (size_of w) (x r) (x r) first ]
+        → Goes (Locked LockedOp.Add w a r)
+    adds ready = record {
+      count = ready.count;
+      ready = ready.it;
+      steps = ready.steps;
+      accesses = λ bytes _ _ allows.
+          let m = ready.matches_now bytes in
+          accessed (Inst.Atomic AtomicOp.Add (size_of w) (x r) (x r) first)
+            (load (byte_count w) place bytes) _ ready.code ready.is_multiple
+            (may_access updates w ready.has_place allows) (fits_unit w ready.has_place allows.1)
+            refl (mod-eq_of_lt (load-lt (byte_count w) place bytes)) refl
+            λ next at.
+              arrives
+                (sets_flags _ ready.it.flags unknown_flags
+                  (writes _ r _ _ _
+                    (changes_bytes (with_bytes ready.it bytes) _ _ m (
+                      stores_is w _ _ bytes ready.has_place (
+                        adds_low w _ _ ∙ λ i.
+                        (loads_same w bytes ready.has_place i + m.register r i)
+                        % 256 ^ byte_count w)))
+                    (loads_is w bytes ready.has_place))
+                  (nothing_known ready.it))
+                at;
+    }
+
+    -- Before `casal`, x17 gets the low bytes of rax.
+    record Expecting (rest : List Inst) : Type 0 where
+      now : Now rest
+      expected : now.it.x 17 % 2 ^ 64 ≡ s.register Rax % 256 ^ byte_count w
+
+    expects : (rest : List Inst)
+        → Now (Inst.Field FieldOp.Ubfm w64 second (x Rax) 0 (last_of w) ∷ rest)
+        → Expecting rest
+    expects rest ready =
+        let kept =
+          one image linked has_code to is_low
+            (Inst.Field FieldOp.Ubfm w64 second (x Rax) 0 (last_of w)) ready.it rest 17 _ _
+            ready.code ready.is_multiple refl refl (λ _. refl) refl in
+        record {
+          now = record {
+            it = kept.it;
+            count = kept.count + ready.count;
+            steps = λ rights bytes.
+                join ready.count kept.count (ready.steps rights bytes) (kept.steps rights bytes);
+            code = kept.code;
+            is_multiple = kept.is_multiple;
+            matches_now = λ bytes. sets_scratch (ready.matches_now bytes) omega (kept.sets bytes);
+            has_place = ready.has_place;
+          };
+          expected = mod-mod _ (2 ^ 64) ∙ zero_low _ w omega ∙ low_bits w _ ∙ λ i.
+              (ready.matches_now λ _. 0).register Rax i % 256 ^ byte_count w;
+        }
+
+    compares_and_swaps :
+        Now [ Inst.Field FieldOp.Ubfm w64 second (x Rax) 0 (last_of w),
+          Inst.CompareSwap (size_of w) (x Rax) (x r) first, add AddOp.Subs Reg.Zr (x Rax) second ]
+        → Goes (Locked LockedOp.CompareSwap w a r)
+    compares_and_swaps before =
+        let last = add AddOp.Subs Reg.Zr (x Rax) second in
+        let word = Inst.CompareSwap (size_of w) (x Rax) (x r) first in
+        let expecting = expects [ word, last ] before in
+        let ready = expecting.now in
+        record {
+          count = ready.count;
+          ready = ready.it;
+          steps = ready.steps;
+          accesses = λ bytes _ _ allows.
+              let m = ready.matches_now bytes in
+              let base = ready.it.x 16 % 2 ^ 64 in
+              let old = mine (size_count (size_of w)) base bytes in
+              let there = load (byte_count w) place bytes in
+              let expected = s.register Rax % 256 ^ byte_count w in
+              let old_is : old ≡ there = loads_same w bytes ready.has_place in
+              let is_same : eqb old (ready.it.x 0 % 2 ^ 64 % 256 ^ size_count (size_of w))
+                  ≡ eqb there expected =
+                λ i. eqb (old_is i) (m.register Rax i % 256 ^ same_size w i) in
+              let kept : cond (eqb old (ready.it.x 0 % 2 ^ 64 % 256 ^ size_count (size_of w)))
+                    (ready.it.x (number r) % 2 ^ 64) old
+                  ≡ cond (eqb there expected) (s.register r) there =
+                λ i. cond (is_same i) (m.register r i) (old_is i) in
+              let swapped =
+                writes _ Rax old there ((ready.it.pc + 4) % 2 ^ 64)
+                  (changes_bytes (with_bytes ready.it bytes) _ _ m
+                    (stores_is w _ _ bytes ready.has_place λ i. kept i % 256 ^ byte_count w))
+                  (loads_is w bytes ready.has_place) in
+              let next : ready.it.pc + 4 ≡ (ready.it.pc + 4) % 2 ^ 64 =
+                omega (ready.code.1.1, is_low) in
+              let after = set_to ready.it 0 (old % 2 ^ 64) in
+              let a = after.x 0 % 2 ^ 64 in
+              let b = after.x 17 % 2 ^ 64 in
+              let flags = sum_flags 64 a (inverted 64 (b * 2 ^ 0 % 2 ^ 64)) 1 in
+              let left_is : a ≡ there = mod-mod old (2 ^ 64) ∙ loads_is w bytes ready.has_place in
+              let equal : flags.z ≡ eqb there expected =
+                equal_words a b omega omega ∙ λ i. eqb (left_is i) (expecting.expected i) in
+              let now =
+                arrives {next = to}
+                  (goes_on _ ((after.pc + 4) % 2 ^ 64) (
+                    sets_flags _ flags (exchanged (eqb there expected)) swapped
+                      (answers_exchanged flags _ equal)))
+                  (omega only (next, ready.code.1.1, is_low)) in
+              record {
+                result = there;
+                may_give = mod-eq_of_lt (load-lt (byte_count w) place bytes);
+                after = _;
+                takes =
+                    takes linked has_code word ready.code.0 refl ready.is_multiple
+                      (may_access updates w ready.has_place allows)
+                      (fits_unit w ready.has_place allows.1) refl;
+                bytes = swapped.bytes;
+                more = 1;
+                last = _;
+                steps =
+                    quiet_step image linked has_code to is_low last after _ []
+                      (subst (λ pc. HasInsts linked.text pc [ last ] to) next ready.code.1)
+                      (omega only (next, ready.is_multiple)) refl refl λ _. refl;
+                shows = shows now;
+              };
+        }
+
+-- ## Every atomic access
+
+shown_now : {registers : Registers} {from : ℕ} {s : Core}
+    → Shows arm registers from s
+    → (bytes : ℕ → ℕ)
+    → Matches (with_bytes registers bytes) registers.pc (record s { bytes = bytes })
+shown_now shown bytes = record {
+  is_at = refl;
+  register = λ r. ap (λ f. f r) shown.register;
+  xmm = λ x. ap (λ f. f x) shown.xmm;
+  wide = shown.wide;
+  flags = shown.flags;
+  bytes = refl;
+}
+
+mod _ (image : Image) (at : Placement) (access : Access) (from to : ℕ) (registers : Registers)
+    (s : Core) (has_code : HasCode image at.image) (shown : Shows arm registers from s)
+    (is_low : to < 2 ^ 47) (multiple : from % 4 ≡ 0) where
+  -- A load or a store, from its first word.
+  plainly : (a : Address) (rest : List Inst)
+      → immediate_word a.offset < 2 ^ 64
+      → HasInsts at.image.text from (address_to_first a ++ rest) to
+      → Ready image at.image.text registers s (effective a s) rest to
+  plainly a rest fits has =
+      addresses image at.image has_code to is_low a 0 registers registers s rest fits (λ _ _. refl)
+        (shown_now shown)
+        (subst (λ pc. HasInsts at.image.text pc (address_to_first a ++ rest) to) (sym shown.is_at)
+          has)
+        (rw shown.is_at multiple)
+
+  -- A locked instruction, which starts with a barrier.
+  behind_barrier : (a : Address) (rest : List Inst)
+      → immediate_word a.offset < 2 ^ 64
+      → HasInsts at.image.text from (Inst.Barrier ∷ address_to_first a ++ rest) to
+      → Ready image at.image.text registers s (effective a s) rest to
+  behind_barrier a rest fits has =
+      let here =
+        subst (λ pc. HasInsts at.image.text pc (Inst.Barrier ∷ address_to_first a ++ rest) to)
+          (sym shown.is_at) has in
+      let next : registers.pc + 4 ≡ (registers.pc + 4) % 2 ^ 64 =
+        omega (from-le-to at.image.text _ (address_to_first a ++ rest) to here.1, is_low) in
+      let at_multiple : registers.pc % 4 ≡ 0 = rw shown.is_at multiple in
+      let after = record registers { pc = (registers.pc + 4) % 2 ^ 64 } in
+      addresses image at.image has_code to is_low a 1 registers after s rest fits
+        (quiet_step image at.image has_code to is_low Inst.Barrier registers after _ here
+          at_multiple refl refl λ _. refl)
+        (λ bytes. goes_on _ _ (shown_now shown bytes))
+        (subst (λ pc. HasInsts at.image.text pc (address_to_first a ++ rest) to) next here.1)
+        (omega only (next, at_multiple))
+
+abbrev its_words : {i : Instruction} {at : Placement} {from to : ℕ} (insts : List Inst)
+    → lower_atomic i ≡ some insts
+    → CarriesAtomic i at from to
+    → HasInsts at.image.text from insts to
+its_words {at = at} {from} {to} insts is code =
+    subst (λ l. HasInsts at.image.text from l to) (some-injective _ _ (sym code.are ∙ is))
+      code.has_insts
+
+-- `Mov` from memory is a load of 8 bytes.
+as_move :
+    {image : Image} {access : Access} {to : ℕ} {registers : Registers} {s : Core} (r : Register)
+    (a : Address)
+    → AtomicOutcome image access (Load r Bits64 a) to registers s
+    → AtomicOutcome image access (Mov r (Mem a)) to registers s
+as_move r a it = record {
+  count = it.count;
+  ready = it.ready;
+  steps = it.steps;
+  accesses = λ bytes are_bytes _ allows.
+      let done = it.accesses bytes are_bytes tt allows in
+      record {
+        result = done.result;
+        may_give = tt;
+        after = done.after;
+        takes = done.takes;
+        bytes = done.bytes;
+        more = done.more;
+        last = done.last;
+        steps = done.steps;
+        shows = done.shows;
+      };
+}
+
+pub executes_atomic : (i : Instruction) → ExecutesAtomic i
+executes_atomic (Load r w a) image at access from to registers s has_code code shown suits =
+    loads_atomic at.image has_code code.in_user_space r w a (
+      plainly image at access from to registers s has_code shown code.in_user_space code.is_multiple
+        a _ (immediate-lt a.offset code.in_range) (its_words _ refl code))
+executes_atomic (Mov r (Mem a)) image at access from to registers s has_code code shown suits =
+    as_move r a (
+      loads_atomic at.image has_code code.in_user_space r Bits64 a (
+        plainly image at access from to registers s has_code shown code.in_user_space
+          code.is_multiple a _ (immediate-lt a.offset code.in_range) (its_words _ refl code)))
+executes_atomic (Store w a r) image at access from to registers s has_code code shown suits =
+    stores_atomic at.image has_code code.in_user_space r w a (
+      plainly image at access from to registers s has_code shown code.in_user_space code.is_multiple
+        a _ (immediate-lt a.offset code.in_range) (its_words _ refl code))
+executes_atomic (Locked op w a r) image at access from to registers s has_code code shown suits =
+    by_op op (
+      behind_barrier image at access from to registers s has_code shown code.in_user_space
+        code.is_multiple a (update op w r) (immediate-lt a.offset code.in_range)
+        (its_words _ refl code))
+  where
+    by_op : (op : LockedOp)
+        → Ready image at.image.text registers s (effective a s) (update op w r) to
+        → AtomicOutcome image access (Locked op w a r) to registers s
+    by_op LockedOp.Swap = swaps at.image has_code code.in_user_space r w a
+    by_op LockedOp.Add = adds at.image has_code code.in_user_space r w a
+    by_op LockedOp.CompareSwap = compares_and_swaps at.image has_code code.in_user_space r w a
+-- `lower_atomic` refuses the rest, so no code carries them.
+executes_atomic _ image at access from to registers s has_code code shown suits =
+    absurd (grind_qf only code.are)

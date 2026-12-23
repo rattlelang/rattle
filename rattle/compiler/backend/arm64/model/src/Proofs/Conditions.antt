@@ -1,0 +1,84 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `subs` and `adds` leave in the flags answers each condition as the small machine does.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.arm64.types use Cond
+from Rattle.assembler.specs.Instructions use
+    Above, AboveOrEqual, Below, BelowOrEqual, Condition, Equal, Greater, GreaterOrEqual, Less,
+    LessOrEqual, NoParity, NotEqual, Parity
+from Rattle.assembler.specs.Machine use borrowed, carried, compared, exchanged, is_known, test
+from RattleArm64.Arithmetic use holds, inverted, sum_flags
+from RattleArm64.Follows use answers
+from std.Bool use Bool, not, true
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+-- Flags after `subs` of `b` from `a`.
+abbrev pub taken : (a b : ℕ) → RattleArm64.State.Flags
+taken a b = sum_flags 64 a (inverted 64 b) 1
+
+pub answers_compared : (a b : ℕ)
+    → a < 2 ^ 64
+    → b < 2 ^ 64
+    → (c : Condition) → is_known c (compared a b) ≡ true
+    → answers c (taken a b) ≡ test c (compared a b)
+answers_compared a b a_is b_is Equal _ = grind_qf
+answers_compared a b a_is b_is NotEqual _ = grind_qf
+answers_compared a b a_is b_is Below _ = grind_qf
+answers_compared a b a_is b_is AboveOrEqual _ = grind_qf
+answers_compared a b a_is b_is Above _ = grind_qf
+answers_compared a b a_is b_is BelowOrEqual _ = grind_qf
+answers_compared a b a_is b_is Less _ = grind_qf
+answers_compared a b a_is b_is GreaterOrEqual _ = grind_qf
+answers_compared a b a_is b_is Greater _ = grind_qf
+answers_compared a b a_is b_is LessOrEqual _ = grind_qf
+answers_compared a b a_is b_is Parity known = absurd (cc only known)
+answers_compared a b a_is b_is NoParity known = absurd (cc only known)
+
+-- C clear is a borrow, or what stands for a carry.
+pub answers_carried : (flags : RattleArm64.State.Flags) (carry : Bool)
+    → not flags.c ≡ carry
+    → (c : Condition) → is_known c (carried carry) ≡ true
+    → answers c flags ≡ test c (carried carry)
+answers_carried flags carry is Below _ = is
+answers_carried flags carry is AboveOrEqual _ = grind_qf
+answers_carried flags carry is _ known = absurd (cc only known)
+
+-- Z says whether an `and` or an `or` gave zero.
+pub answers_exchanged : (flags : RattleArm64.State.Flags) (same : Bool)
+    → flags.z ≡ same
+    → (c : Condition) → is_known c (exchanged same) ≡ true
+    → answers c flags ≡ test c (exchanged same)
+answers_exchanged flags same is Equal _ = is
+answers_exchanged flags same is NotEqual _ = grind_qf
+answers_exchanged flags same is _ known = absurd (cc only known)
+
+-- C clear is a borrow, and N and V tell the signed order.
+pub answers_borrowed : (flags : RattleArm64.State.Flags) (carry less : Bool)
+    → not flags.c ≡ carry
+    → holds Cond.Lt flags ≡ less
+    → (c : Condition) → is_known c (borrowed carry less) ≡ true
+    → answers c flags ≡ test c (borrowed carry less)
+answers_borrowed flags carry less is _ Below _ = is
+answers_borrowed flags carry less is _ AboveOrEqual _ = grind_qf
+answers_borrowed flags carry less _ is Less _ = is
+answers_borrowed flags carry less _ is GreaterOrEqual _ = grind_qf
+answers_borrowed flags carry less _ _ _ known = absurd (cc only known)
+
+pub flags_compared : {a b left right : ℕ}
+    → a ≡ left
+    → b ≡ right
+    → a < 2 ^ 64
+    → b < 2 ^ 64
+    → (c : Condition) → is_known c (compared left right) ≡ true
+    → answers c (taken a b) ≡ test c (compared left right)
+flags_compared {a} {b} {left} {right} is_left is_right a_is b_is c known =
+    answers_compared a b a_is b_is c (known_too c known) ∙ λ i.
+    test c (compared (is_left i) (is_right i))
+  where
+    known_too :
+        (c : Condition) → is_known c (compared left right) ≡ true → is_known c (compared a b) ≡ true
+    known_too Parity known = known
+    known_too NoParity known = known
+    known_too _ _ = refl

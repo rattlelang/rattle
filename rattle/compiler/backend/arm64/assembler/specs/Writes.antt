@@ -1,0 +1,18 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the functions that choose instructions leave in their list.
+
+from Prim.Native.Nat use ℕ
+from Rattle.arm64.types use Inst
+from std.List use List, ◌++◌
+from std.Option use Option, none, some
+
+-- The list after these were added, or as it was if there are none.
+abbrev pub then_given : List Inst → Option (List Inst) → List Inst
+then_given old none = old
+then_given old (some more) = old ++ more
+
+-- No instruction takes more bytes than this.
+abbrev pub MAX_BYTES : ℕ
+MAX_BYTES = 128

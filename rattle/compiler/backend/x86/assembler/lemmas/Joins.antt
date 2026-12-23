@@ -6,6 +6,8 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
 from Rattle.assembler.specs.Assembler use
     Appends, Contains, Draft, Fragment, IsValid, Meets, Placement, Separately, shifted
+from Rattle.assembler.specs.Here use IsHere, CanAdd
+from Rattle.assembler.specs.Lemmas.Here use here_added
 from Rattle.assembler.specs.Lemmas.Appends use
     grows, length-text, link, resolved-append, text, text-append, valid_with_bytes, weaken
 from Rattle.assembler.specs.Lemmas.Detours use length-linked_bytes
@@ -17,7 +19,7 @@ from RattleLemmas.Quantifiers use All
 from native.List use length, length-append
 from native.Nat use add_assoc
 from std.List use List, [], map, map-append, ◌++◌, ◌∷◌
-from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, subst⁻¹, ◌∙◌, ◌≡◌
 
 mod _ (image : Linked) (detours : Detours) (base : ℕ) where
   relocate-shifted : (relocations : List (Relocation Symbol)) (front back : List ℕ)
@@ -95,17 +97,33 @@ mod _ {draft : Draft} (more : Code) (valid : IsValid draft)
             relocate-shifted at.image detours at.base more.relocations (text at detours draft)
               more.bytes)))
 
-  pub appends_code : Appends draft (with_code draft more) (Contains more)
-  appends_code =
+  pub appends_code :
+      CanAdd (length more.bytes) → Appends draft (with_code draft more) (Contains more)
+  appends_code can_add =
       let start = length draft.code.bytes in
       let grown =
         grows (map (shifted start) more.relocations) later_text valid valid_with_code refl refl
-          text-with_code in
+          text-with_code
+          (λ at detours.
+            subst⁻¹ CanAdd (length-linked_bytes detours (at.base + start) at.image more inside)
+              can_add) in
       record {
         keeps = grown.keeps;
         adds = λ at placed.
             let code = grown.adds at placed in
+            let Here = λ (before size : ℕ).
+              IsHere at.image.translation at.image.address at.base (before + size)
+                (map (shifted start) more.relocations) in
+            let same : code.before ≡ start = omega only code.starts in
             record {
+              is_here =
+                  here_added {address = at.image.address} {base = at.base} start
+                    (length more.bytes) more.relocations
+                    (subst (Here start)
+                      (length-linked_bytes code.detours (at.base + start) at.image more inside)
+                      (subst (λ before. Here before (length (later_text at code.detours))) same
+                        code.is_here))
+                    can_add;
               detours = code.detours;
               is_inside = omega only (code.is_inside, code.ends,
                   length-linked_bytes code.detours (at.base + start) at.image more inside);

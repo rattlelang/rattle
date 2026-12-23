@@ -7,7 +7,7 @@ from Prim use grind_qf, omega
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use
     Fragment, Placement, RefersToSymbol, from_far, from_near, ◌▹◌
-from Rattle.assembler.specs.Follows use AllPass, Chip, Follows, HasCode
+from Rattle.assembler.specs.Follows use AllPass, Chip, FollowsEach, HasCode, each_follows
 from Rattle.assembler.specs.Lemmas.Bytes use load-stored
 from Rattle.assembler.specs.Lemmas.Running use ends_low, starts_low
 from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
@@ -140,9 +140,10 @@ calls_start site id {to} writable s code has_room may_write =
       rest = record { middle = code.rest.middle; first = code.rest.first; rest = refl };
     })
 
-mod _ {linked : Linked} {chip : Chip} (follows : Follows chip) (linking : Linking)
+mod _ {linked : Linked} {chip : Chip} (each : FollowsEach chip)
+    (is_for : linked.translation ≡ chip.translation) (linking : Linking)
     (setting : Setting) (has_code : HasCode setting.image linked)
-    (runtime : HasTableRuntime linked chip follows linking setting has_code) (abi : Abi chip)
+    (runtime : HasTableRuntime linked chip (each_follows each) is_for linking setting has_code) (abi : Abi chip)
     {host : Host (processor_of chip abi)} (can : CanRunTables host setting.stack setting)
     (Then : Range → Cpu chip.Registers → Type 0)
     (is_loaded : HasCode host.image linked
@@ -153,7 +154,7 @@ mod _ {linked : Linked} {chip : Chip} (follows : Follows chip) (linking : Linkin
       × (stack.reserve ≡ reserved_stack setting.program))
     (at : Placement) (is_ours : at.image ≡ linked) where
   abbrev Holds : Tables → (bytes : ℕ → ℕ) → Type 0
-  Holds = HasTables (table_runner linked chip follows linking setting has_code)
+  Holds = HasTables (table_runner linked chip (each_follows each) is_for linking setting has_code)
 
   abbrev IsSafe : (pc : ℕ) → Core → Type 0
   IsSafe = At chip (Prepares host Then (some setting.stack))
@@ -184,7 +185,7 @@ mod _ {linked : Linked} {chip : Chip} (follows : Follows chip) (linking : Linkin
       → IsStartup linking.executable linked id
       → Starts [ id ] from to
   starts_one id {to} code it tables s on_stack holds rest =
-      let site : Site = record { image = host.image; at = at; has_code = rw is_ours is_loaded.0 } in
+      let site : Site = record { image = host.image; at = at; has_code = rw is_ours (record { has_code = is_loaded.0; is_x86 = is_for ∙ each.is_x86 }) } in
       let has_room : (setting.stack.start + reserved_stack setting.program + 16 ≤ s.register Rsp)
           × (s.register Rsp ≡ end_of setting.stack)
           × IsUserAddress (s.register Rsp) =
@@ -193,7 +194,7 @@ mod _ {linked : Linked} {chip : Chip} (follows : Follows chip) (linking : Linkin
         each = λ _ above below. grind_qf only (above, below, has_room);
         is_low = omega only has_room;
       }) in
-      before_run follows host.image is_loaded.1 (in_range setting.stack) (in_range setting.stack)
+      before_run each host.image is_loaded.1 (in_range setting.stack) (in_range setting.stack)
         (lets_read (rights_with host (some setting.stack)))
         (lets_write (rights_with host (some setting.stack))) (λ _ inside. grind_qf only inside)
         (λ _ inside. grind_qf only inside) (Prepares host Then (some setting.stack))
@@ -201,7 +202,7 @@ mod _ {linked : Linked} {chip : Chip} (follows : Follows chip) (linking : Linkin
         λ pc u there pushed.
           let calling = subst (λ own. IsCalling own id to s pc u) is_ours there in
           subst⁻¹ (λ address. IsSafe address u) calling.is_at.0
-            (starts_item follows linking setting has_code runtime abi can Then id to tables u it
+            (starts_item (each_follows each) is_for linking setting has_code runtime abi can Then id to tables u it
               calling.has_item
               (record {
                 has_room = omega only (has_room, calling.has_pushed.0);

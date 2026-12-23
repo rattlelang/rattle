@@ -5,7 +5,7 @@
 
 from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Fragment, HasFragment, Label, Placement
-from Rattle.assembler.specs.Follows use AllPass, Chip, Follows, HasCode, core_of
+from Rattle.assembler.specs.Follows use AllPass, Chip, FollowsEach, HasX86Code, core_of
 from Rattle.assembler.specs.Lemmas.Bytes use load_cong
 use Rattle.assembler.specs.Lemmas.Running
 from Rattle.assembler.specs.Lemmas.Running use processor_of
@@ -112,9 +112,9 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
 
   -- What the start code needs of the executable as Linux loaded it.
   pub record CanStart (registers : chip.Registers) : Type 0 where
-    pub follows : Follows chip
+    pub follows : FollowsEach chip
     pub is_linux : IsLinux chip abi host.kernel host.image
-    pub has_code : HasCode host.image linked
+    pub has_code : HasX86Code host.image linked
     pub has_bytes : (address n : ℕ) → host.image.bytes address ≡ some n → n < 256
     pub are_bytes : AreBytes loaded
     pub has_clock : Bool
@@ -217,7 +217,7 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
     at_overflow :
         (given : Option Range) (pc : ℕ) (s : Core) → IsOverflow site pc → At chip (Safe given) pc s
     at_overflow _ _ _ is_overflow registers shows = gives_up (
-        can.is_linux.overflows registers _ linked can.has_code can.overflow
+        can.is_linux.overflows registers _ linked can.has_code.has_code can.overflow
           (shows.is_at ∙ is_overflow))
 
     abbrev rsp : ℕ
@@ -251,7 +251,7 @@ mod _ (chip : Chip) (abi : Running.Abi chip) (host : Host (processor_of chip abi
             (λ address inside. (has_action address (grind_qf only inside)).1)
             (can.is_linux.ignores waiting pc action linked request.call shows.is_at
               (subst⁻¹ (Names (ignore_words action)) shows.register request.names)
-              (has_action action omega).0 can.has_code can.action)
+              (has_action action omega).0 can.has_code.has_code can.action)
             λ after resumes.
               let (is_next, _, keeps) =
                 can.is_linux.resumes waiting after pc _ request.call shows.is_at resumes in

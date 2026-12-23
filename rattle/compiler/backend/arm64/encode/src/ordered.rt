@@ -1,0 +1,177 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Accesses that order the others around them, by which threads share memory.
+
+use crate::fields::{
+    atomic_bits, bit, or_sp, or_zero, reg, size_bits, sp_ok, to_atomic_op, to_size, zero_ok,
+};
+use crate::{AtomicOp, Inst, Reg, Size};
+
+pub(crate) fn ordered_ok(rt: Reg, rn: Reg) -> bool
+    ensures { result ≡ specs.ordered_ok rt rn }
+{
+    zero_ok(rt) && sp_ok(rn)
+}
+
+/// The status can't be what is stored, not even if both are zero, and can't be the base. Neither has a
+/// defined result.
+pub(crate) fn status_ok(status: Reg, rt: Reg, rn: Reg) -> bool
+    ensures { result ≡ specs.status_ok status rt rn }
+{
+    zero_ok(status)
+        && ordered_ok(rt, rn)
+        && reg(status) != reg(rt)
+        && (reg(status) != reg(rn) || reg(status) == 31)
+}
+
+pub(crate) fn atomic_ok(rs: Reg, rt: Reg, rn: Reg) -> bool
+    ensures { result ≡ specs.atomic_ok rs rt rn }
+{
+    zero_ok(rs) && ordered_ok(rt, rn)
+}
+
+pub(crate) fn load_acquire_word(size: Size, exclusive: bool, rt: Reg, rn: Reg) -> u32
+    requires { specs.ordered_ok rt rn ≡ true }
+    ensures { result ≡ specs.load_acquire_word size exclusive rt rn }
+{
+    (size_bits(size) << 30)
+        + (66 << 21)
+        + (1 - bit(exclusive) << 23)
+        + (31 << 16)
+        + (63 << 10)
+        + (reg(rn) << 5)
+        + reg(rt)
+}
+
+pub(crate) fn to_load_acquire(word: u32) -> Inst
+    ensures { result ≡ specs.to_load_acquire word }
+{
+    Inst::LoadAcquire {
+        size: to_size(word >> 30),
+        exclusive: (word >> 23) % 2 == 0,
+        rt: or_zero(word % 32),
+        rn: or_sp((word >> 5) % 32),
+    }
+}
+
+pub(crate) fn store_release_word(size: Size, rt: Reg, rn: Reg) -> u32
+    requires { specs.ordered_ok rt rn ≡ true }
+    ensures { result ≡ specs.store_release_word size rt rn }
+{
+    (size_bits(size) << 30) + (68 << 21) + (31 << 16) + (63 << 10) + (reg(rn) << 5) + reg(rt)
+}
+
+pub(crate) fn to_store_release(word: u32) -> Inst
+    ensures { result ≡ specs.to_store_release word }
+{
+    Inst::StoreRelease {
+        size: to_size(word >> 30),
+        rt: or_zero(word % 32),
+        rn: or_sp((word >> 5) % 32),
+    }
+}
+
+pub(crate) fn store_exclusive_word(size: Size, status: Reg, rt: Reg, rn: Reg) -> u32
+    requires { specs.status_ok status rt rn ≡ true }
+    ensures { result ≡ specs.store_exclusive_word size status rt rn }
+{
+    (size_bits(size) << 30)
+        + (64 << 21)
+        + (reg(status) << 16)
+        + (63 << 10)
+        + (reg(rn) << 5)
+        + reg(rt)
+}
+
+pub(crate) fn to_store_exclusive(word: u32) -> Inst
+    ensures { result ≡ specs.to_store_exclusive word }
+{
+    Inst::StoreExclusive {
+        size: to_size(word >> 30),
+        status: or_zero((word >> 16) % 32),
+        rt: or_zero(word % 32),
+        rn: or_sp((word >> 5) % 32),
+    }
+}
+
+pub(crate) fn atomic_word(op: AtomicOp, size: Size, rs: Reg, rt: Reg, rn: Reg) -> u32
+    requires { specs.atomic_ok rs rt rn ≡ true }
+    ensures { result ≡ specs.atomic_word op size rs rt rn }
+{
+    (size_bits(size) << 30)
+        + (455 << 21)
+        + (reg(rs) << 16)
+        + (atomic_bits(op) << 12)
+        + (reg(rn) << 5)
+        + reg(rt)
+}
+
+pub(crate) fn to_atomic(word: u32) -> Inst
+    ensures { result ≡ specs.to_atomic word }
+{
+    Inst::Atomic {
+        op: to_atomic_op((word >> 12) % 16),
+        size: to_size(word >> 30),
+        rs: or_zero((word >> 16) % 32),
+        rt: or_zero(word % 32),
+        rn: or_sp((word >> 5) % 32),
+    }
+}
+
+pub(crate) fn compare_swap_word(size: Size, rs: Reg, rt: Reg, rn: Reg) -> u32
+    requires { specs.atomic_ok rs rt rn ≡ true }
+    ensures { result ≡ specs.compare_swap_word size rs rt rn }
+{
+    (size_bits(size) << 30) + (71 << 21) + (reg(rs) << 16) + (63 << 10) + (reg(rn) << 5) + reg(rt)
+}
+
+pub(crate) fn to_compare_swap(word: u32) -> Inst
+    ensures { result ≡ specs.to_compare_swap word }
+{
+    Inst::CompareSwap {
+        size: to_size(word >> 30),
+        rs: or_zero((word >> 16) % 32),
+        rt: or_zero(word % 32),
+        rn: or_sp((word >> 5) % 32),
+    }
+}
+
+/// Each of the two names an even register, for itself and the next.
+pub(crate) fn even_ok(rs: Reg, rt: Reg, rn: Reg) -> bool
+    ensures { result ≡ specs.even_ok rs rt rn }
+{
+    atomic_ok(rs, rt, rn) && reg(rs) % 2 == 0 && reg(rt) % 2 == 0
+}
+
+pub(crate) fn compare_swap_pair_word(rs: Reg, rt: Reg, rn: Reg) -> u32
+    requires { specs.even_ok rs rt rn ≡ true }
+    ensures { result ≡ specs.compare_swap_pair_word rs rt rn }
+{
+    (579 << 21) + (reg(rs) << 16) + (63 << 10) + (reg(rn) << 5) + reg(rt)
+}
+
+pub(crate) fn to_compare_swap_pair(word: u32) -> Inst
+    ensures { result ≡ specs.to_compare_swap_pair word }
+{
+    Inst::CompareSwapPair {
+        rs: or_zero((word >> 16) % 32),
+        rt: or_zero(word % 32),
+        rn: or_sp((word >> 5) % 32),
+    }
+}
+
+pub(crate) fn thread_pointer_word(rd: Reg) -> u32
+    requires { specs.zero_ok rd ≡ true }
+    ensures { result ≡ specs.thread_pointer_word rd }
+{
+    0xD53B_D060 + reg(rd)
+}
+
+pub(crate) fn to_thread_pointer(word: u32) -> Inst
+    ensures { result ≡ specs.to_thread_pointer word }
+{
+    Inst::ThreadPointer {
+        rd: or_zero(word % 32),
+    }
+}

@@ -88,7 +88,7 @@ unfolding compared
 is_empty _ _ _ = refl
 
 mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World runner} {top : ℕ}
-    (code : At linked.text (until_zero Rcx comparison_step) top) where
+    (code : At linked (until_zero Rcx comparison_step) top) where
   abbrev end : ℕ
   end = past (until_zero Rcx comparison_step) top
 
@@ -257,7 +257,7 @@ equal_words left right actual are_bytes same i inside =
       ap (λ n. word_bytes n i) same, are_bytes (left + i), are_bytes (right + i))
 
 mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World runner} {top : ℕ}
-    (code : At linked.text skip_equal_words top) where
+    (code : At linked skip_equal_words top) where
   abbrev after_words : ℕ
   after_words = past skip_equal_words top
 
@@ -400,7 +400,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
 mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World runner} {from : ℕ}
     (s : Core) where
   pub compares : (bytes : ℕ → ℕ)
-      → At linked.text comparison from
+      → At linked comparison from
       → let (left, right, count) : ℕ × ℕ × ℕ = (s.register Rax, s.register Rsi, s.register Rcx) in
         AllIn (may_read w) left count
         → AllIn (may_read w) right count

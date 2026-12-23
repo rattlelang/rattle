@@ -236,7 +236,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
         (omega only (below_it, is_at, inside, station.has_room))
 
   pub spills : (depth : ℕ)
-      → At linked.text (spill depth) from
+      → At linked (spill depth) from
       → Runs goal {w = w} (spill depth) from s λ t.
         (8 * depth + 8 ≤ temporary_bytes)
         × (read 8 (slot station.stack depth) t.bytes ≡ s.register Rax)
@@ -260,7 +260,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
               })))
 
   pub reloads : (r : Register) (depth : ℕ)
-      → At linked.text (reload r depth) from
+      → At linked (reload r depth) from
       → 8 * depth + 8 ≤ temporary_bytes
       → Runs goal {w = w}
           (reload r depth)
@@ -286,7 +286,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
   -- Computes a word, and keeps it in a temporary.
   pub saves : {chain : Bool} {n : ℕ} (code : Target)
       → Computes goal station bytes chain n code
-      → (depth from : ℕ) (s : Core) → At linked.text (code Rax depth ++ spill depth) from
+      → (depth from : ℕ) (s : Core) → At linked (code Rax depth ++ spill depth) from
       → IsAt station.frame station.stack bytes s
       → Runs goal {w = w} (code Rax depth ++ spill depth) from s λ t.
         (8 * depth + 8 ≤ temporary_bytes)
@@ -304,7 +304,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
   pub operands_run : {first_is_chain : Bool} {a b : ℕ} (first second : Target) (chain : Bool)
       → Computes goal station bytes first_is_chain a first
       → Computes goal station bytes chain b second
-      → (depth from : ℕ) (s : Core) → At linked.text (operands first second chain depth) from
+      → (depth from : ℕ) (s : Core) → At linked (operands first second chain depth) from
       → IsAt station.frame station.stack bytes s
       → Runs goal {w = w} (operands first second chain depth) from s λ t.
         (t.register Rax ≡ a) × (t.register Rcx ≡ b) × Changed station.stack depth is_working s t

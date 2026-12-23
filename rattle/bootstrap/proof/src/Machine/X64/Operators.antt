@@ -46,7 +46,7 @@ fails_if_zero _ _ _ _ found = absurd (cc only found)
 mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World runner} {from : ℕ}
     (s : Core) where
   pub unary_runs : (op : Unary) (r : Register)
-      → At linked.text (emit (unary_instruction op r)) from
+      → At linked (emit (unary_instruction op r)) from
       → Runs goal {w = w}
           (emit (unary_instruction op r))
           from s
@@ -68,7 +68,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
 
   flag_runs : (c : Condition) (r : Register) (operand : Source)
       → is_known c (compared (s.register r) (source_word operand s)) ≡ true
-      → At linked.text (flag c r operand) from
+      → At linked (flag c r operand) from
       → MayAccess w (source_access operand s)
       → Runs goal {w = w}
           (flag c r operand)
@@ -93,7 +93,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
 
   abbrev Applies : Binary → Register → Source → (Register → Source → Code) → Type 0
   Applies op r operand code =
-      At linked.text (code r operand) from
+      At linked (code r operand) from
       → MayAccess w (source_access operand s)
       → Runs goal {w = w} (code r operand) from s
           (Sets r (apply op (s.register r) (source_word operand s)) s)
@@ -101,7 +101,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
   pub with_source_runs :
       (op : Binary) (code : Register → Source → Code) (r : Register) (operand : Source)
       → with_source op ≡ some code
-      → At linked.text (code r operand) from
+      → At linked (code r operand) from
       → MayAccess w (source_access operand s)
       → Runs goal {w = w}
           (code r operand)
@@ -141,7 +141,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
 
   abbrev Shifts : Binary → Register → (n : ℕ) → ShiftOp → Type 0
   Shifts op r n way =
-      At linked.text (emit (ShiftImm way r (n % 64))) from
+      At linked (emit (ShiftImm way r (n % 64))) from
       → Runs goal {w = w} (emit (ShiftImm way r (n % 64))) from s
           (Sets r (apply op (s.register r) n) s)
 
@@ -169,14 +169,14 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
     (at : IsAt station.frame station.stack bytes s) where
   abbrev Directly : Binary → Word → Register → (Register → Code) → Type 0
   Directly op b r code =
-      At linked.text (code r) from
+      At linked (code r) from
       → Runs goal {w = w} (code r) from s
           (Sets r (apply op (s.register r) (value station.frame bytes b)) s)
 
   pub direct_runs : (op : Binary) (b : Word) (code : Register → Code) (r : Register)
       → direct op b ≡ some code
       → CanCompute station.frame station.rights bytes b
-      → At linked.text (code r) from
+      → At linked (code r) from
       → Runs goal {w = w}
           (code r)
           from s
@@ -220,7 +220,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
   pub on_registers_runs : (op : Binary)
       → CanApply op (s.register Rcx)
       → s.register Rcx < 2 ^ 64
-      → At linked.text (on_registers op) from
+      → At linked (on_registers op) from
       → Runs goal {w = w}
           (on_registers op)
           from s

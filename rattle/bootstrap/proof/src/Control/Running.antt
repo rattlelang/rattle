@@ -52,7 +52,7 @@ was_kept it =
 pub jump_over_runs :
     {linked : Linked} {runner : Runner linked} {goal : Goal runner} {w : World runner} {s : Core}
     (distance from to : ℕ)
-    → At linked.text (jump_over distance) from
+    → At linked (jump_over distance) from
     → to ≡ past (jump_over distance) from + distance
     → IsUserAddress to
     → From goal w to s
@@ -126,7 +126,7 @@ mod _ {linked : Linked} {this : Activation linked} where
     -- `frame` only says where MIR's blocks are.
     pub run_command : (command : Command) {bytes : ℕ → ℕ}
         → IsLaidOut this scope h.memory bytes
-        → At linked.text (command_code this.host.places command) from
+        → At linked (command_code this.host.places command) from
         → HasRegisters this s
         → load 8 (frame_pointer this - image_depth) s.bytes ≡ linked.start
         → CanRun (the_frame this) (rights_in this h) s.bytes command
@@ -143,7 +143,7 @@ mod _ {linked : Linked} {this : Activation linked} where
               λ address is_not. now.has_bytes address (is_aside address is_not)
 
     pub run_owed : (command : Command) {changed : Locals}
-        → At linked.text (command_code this.host.places command) from
+        → At linked (command_code this.host.places command) from
         → IsOwed this scope command changed h s
         → ((t : Core)
             → Ready this scope changed h.memory t
@@ -173,7 +173,7 @@ mod _ {linked : Linked} {this : Activation linked} where
             λ address is_not. kept.bytes address (is_aside address is_not))
 
       pub run_word : (word : Word)
-          → At linked.text (word_code this.host.places word 0) from
+          → At linked (word_code this.host.places word 0) from
           → CanCompute (the_frame this) (rights_in this h) s.bytes word
           → ((t : Core)
               → t.register Rax ≡ value (the_frame this) s.bytes word
@@ -189,7 +189,7 @@ mod _ {linked : Linked} {this : Activation linked} where
 
       pub run_test : (test : Word) (distance : ℕ)
           → let code = jump_if_zero this.host.places test 0 distance in
-            At linked.text code from
+            At linked code from
             → IsUserAddress (past code from + distance)
             → CanCompute (the_frame this) (rights_in this h) s.bytes test
             → (value (the_frame this) s.bytes test ≡ 0
@@ -212,7 +212,7 @@ mod _ {linked : Linked} {this : Activation linked} where
 
       -- Code that names an item is valid only if the item has a place.
       pub has_place : (item : Item) {at : ℕ}
-          → At linked.text (word_code this.host.places (address_of item) 0) at
+          → At linked (word_code this.host.places (address_of item) 0) at
           → Host.IsAt linked.start this.host.places item
               (value (the_frame this) s.bytes (address_of item))
       unfolding into item_address value
@@ -220,7 +220,7 @@ mod _ {linked : Linked} {this : Activation linked} where
         where
           by_place : {at : ℕ} (found : Option ℕ)
               → this.host.places item ≡ found
-              → At linked.text
+              → At linked
                   (elim found [
                     | some offset ↦
                         given
@@ -234,7 +234,7 @@ mod _ {linked : Linked} {this : Activation linked} where
           by_place none _ never = absurd (not_invalid never)
 
       pub run_go_to : (item : Item)
-          → At linked.text (go_to this.host.places item) from
+          → At linked (go_to this.host.places item) from
           → ((address : ℕ) (t : Core)
               → Host.IsAt linked.start this.host.places item address
               → Reaching address t)

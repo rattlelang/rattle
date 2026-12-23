@@ -1,0 +1,103 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The lemmas about the generator's code, on ARM64: a run of one instruction, a call, and a whole function.
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Rattle.assembler.specs.Assembler use HasFragment, Is, Placement, RefersToAddress
+from Rattle.assembler.specs.Follows use AllPass, Allows, HasCode
+from Rattle.assembler.specs.Instructions use Call, Instruction, Rax, Rsp
+from Rattle.assembler.specs.Lemmas.Running use
+    From, Goal, World, after_an_instruction, rights_of, run_call, run_counted, the_processor
+from Rattle.assembler.specs.Loaded use IsUserAddress, Linked
+from Rattle.assembler.specs.Machine use
+    CanExecute, Core, MayGive, access_of, destination, execute, push, set_register
+from Rattle.assembler.specs.Running use Abi, Runner
+from Rattle.assembler.specs.Translated use on_arm64
+from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol
+from Rattle.x64_refinement.specs.Host use Host, runner_of
+from Rattle.x64_refinement.specs.Internal.Frame use Plan
+from Rattle.x64_refinement.specs.Internal.Memory.Routines use
+    CompareRoutine, CopyRoutine, FillRoutine, RemainderRoutine
+from Rattle.x64_refinement.specs.Internal.TableRuntime use HasTableRuntime
+from Rattle.x64_refinement.specs.Lemmas.Theorem use IsCompiledAs, compiled_implements
+from Rattle.x64_refinement.specs.Linking use IsLinked, Linking
+from RattleArm64.Follows use arm
+from RattleArm64.Proofs.Instance use arm_follows, arm_synchronizes
+from RattleFunction.Function use ImplementsOwn
+from RattleFunction.Operations use is_writable
+from RattleFunction.Processor use Setting
+from RattleLanguage.Bytes use range
+from RattleLanguage.Syntax use FunctionId
+from std.Path use ◌≡◌
+
+mod _ {linked : Linked} (is_arm64 : linked.translation ≡ on_arm64) (abi : Abi arm)
+    (setting : Setting) (has_code : HasCode setting.image linked) where
+  -- One thread of a program in ARM64's code. Nothing is assumed of the processor.
+  abbrev pub on_arm : Runner linked
+  on_arm = record {
+    chip = arm;
+    abi = abi;
+    follows = arm_follows;
+    is_for = is_arm64;
+    setting = setting;
+    has_code = has_code;
+  }
+
+mod _ {at : Placement} (is_arm64 : at.image.translation ≡ on_arm64) (abi : Abi arm)
+    (setting : Setting) (has_code : HasCode setting.image at.image) where
+  abbrev own : Runner at.image
+  own = on_arm is_arm64 abi setting has_code
+
+  mod _ {goal : Goal own} {w : World own} {from to : ℕ} {s : Core} where
+    pub arm_run_counted : {i : Instruction}
+        → Is i at from to
+        → CanExecute i to s
+        → Allows (rights_of w) (access_of i s)
+        → ((result : ℕ)
+            → MayGive i s result
+            → From (after_an_instruction goal) w (destination i to s) (execute i to result s))
+        → From goal w from s
+    arm_run_counted = run_counted
+
+    pub arm_run_call : {target : ℕ}
+        → RefersToAddress Call target at from to
+        → IsUserAddress target
+        → 8 ≤ s.register Rsp
+        → AllPass (is_writable setting w.memory w.touched) (range (s.register Rsp - 8) 8)
+        → ((junk : ℕ)
+            → From (after_an_instruction goal) w target (push to (set_register Rax junk s)))
+        → From goal w from s
+    arm_run_call = run_call
+
+-- The theorem about a whole function.
+mod _ {linked : Linked} (is_arm64 : linked.translation ≡ on_arm64)
+    (linking : Linking) (setting : Setting)
+    (is_linked : IsLinked linking linked setting)
+    (copies : HasFragment linked (linked.address (Symbol.Runtime Runtime.Copy)) CopyRoutine)
+    (fills : HasFragment linked (linked.address (Symbol.Runtime Runtime.Fill)) FillRoutine)
+    (compares : HasFragment linked (linked.address (Symbol.Runtime Runtime.Compare)) CompareRoutine)
+    (divides : HasFragment linked (linked.address (Symbol.Runtime Runtime.Remainder))
+      RemainderRoutine)
+    (tables : HasTableRuntime linked arm arm_follows is_arm64 linking setting is_linked.has_code)
+    where
+  abbrev pub arm_host : Host linked
+  arm_host = record {
+    chip = arm;
+    follows = arm_follows;
+    synchronizes = arm_synchronizes;
+    is_for = is_arm64;
+    linking = linking;
+    setting = setting;
+    is_linked = is_linked;
+    has_copy_routine = copies;
+    has_fill_routine = fills;
+    has_compare_routine = compares;
+    has_remainder_routine = divides;
+    has_table_runtime = tables;
+  }
+
+  pub arm_compiled_implements : (id : FunctionId) (plan : Plan)
+      → IsCompiledAs arm_host id plan
+      → ImplementsOwn (the_processor (runner_of arm_host)) setting id
+  arm_compiled_implements = compiled_implements arm_host

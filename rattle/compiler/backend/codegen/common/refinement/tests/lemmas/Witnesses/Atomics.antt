@@ -8,6 +8,7 @@ from Rattle.assembler.specs.Assembler use Is
 from Rattle.assembler.specs.Encoding use encode, head, opcode_bytes, rex_prefix
 from Rattle.assembler.specs.Follows use core_of
 from Rattle.assembler.specs.Lemmas.Bytes use load_cong
+from Rattle.assembler.specs.Lemmas.Lengths use on_x86_is
 from Rattle.assembler.specs.Lemmas.Running use the_processor
 from Rattle.assembler.specs.Loaded use HasText
 from Rattle.assembler.specs.Machine use load
@@ -157,16 +158,14 @@ mod _ {program : Program} {id : FunctionId} {loaded : Code}
                 (is_on_stack, it.image_is_low address n found, valid.0.has_image address n found),
               refl);
       } in
-      let is_there : Is Ret (placed it.linked) pc (pc + length (encode Ret)) = record {
-        has_text = subst⁻¹ (HasText it.linked.text pc) is_return text;
-        ends = refl;
-        in_range = tt;
-      } in
+      let is_there : Is Ret (placed it.linked) pc (pc + length (encode Ret)) =
+        on_x86_is it.x86.is_for tt (subst⁻¹ (HasText it.linked.text pc) is_return text) refl in
       let returns_to : load 8 rsp other.bytes ≡ 0 =
         load_cong 8 rsp rsp (λ _. 0) other.bytes (λ i inside. grind_qf only inside) ∙ no_word rsp in
       let (may_run, _) =
         it.x86.follows.executes it.x86.setting.image (placed it.linked) (plain readable λ _. false)
-          Ret pc _ now.cpu.registers (core_of chip other) it.x86.is_linked.has_code is_there
+          Ret pc _ now.cpu.registers (core_of chip other) it.x86.is_for
+          it.x86.is_linked.has_code is_there
           (record {
             is_at = refl;
             register = refl;

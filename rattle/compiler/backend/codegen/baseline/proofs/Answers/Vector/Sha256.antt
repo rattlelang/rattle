@@ -62,3 +62,6 @@ vector-sha256-round-returns known = grind (usual, appending)
 
 pub vector-sha256-sha256_rounds-returns : goal.vector-sha256-sha256_rounds-returns-goal
 vector-sha256-sha256_rounds-returns known = grind (usual, appending)
+
+pub vector-sha256-sha256_schedule-returns : goal.vector-sha256-sha256_schedule-returns-goal
+vector-sha256-sha256_schedule-returns known = grind (usual, appending)

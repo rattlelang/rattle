@@ -80,7 +80,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
     pub loads : (r : Register) (width : Width) (address : Address) (n : ℕ)
         → effective address s ≡ n
         → AllIn station.rights.may_read n (byte_count width)
-        → At linked.text (emit (Load r width address)) from
+        → At linked (emit (Load r width address)) from
         → Runs goal {w = w}
             (emit (Load r width address))
             from s
@@ -93,7 +93,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
             sets_as (sets r _ s.flags s) (ap (λ a. read (byte_count width) a s.bytes) is_at ∙ has)))
 
     pub finds_item : (r : Register) (item : Item)
-        → At linked.text (item_address station.frame.places r item) from
+        → At linked (item_address station.frame.places r item) from
         → Runs goal {w = w}
             (item_address station.frame.places r item)
             from s
@@ -149,7 +149,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
       → Computes goal station bytes chain a first
       → Computes goal station bytes (is_chain b) (value station.frame bytes b) second
       → CanCompute station.frame station.rights bytes b
-      → (depth from : ℕ) (s : Core) → At linked.text (comparing first second b depth) from
+      → (depth from : ℕ) (s : Core) → At linked (comparing first second b depth) from
       → IsAt station.frame station.stack bytes s
       → Runs goal {w = w} (comparing first second b depth) from s λ t.
         (t.flags ≡ compared a (value station.frame bytes b))
@@ -182,7 +182,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
   abbrev pub Tests : (n depth : ℕ) → Code × Condition → Type 0
   Tests n depth it =
       (from : ℕ) (s : Core)
-      → At linked.text it.0 from
+      → At linked it.0 from
       → IsAt station.frame station.stack bytes s
       → Runs goal {w = w} it.0 from s λ t.
         (is_known it.1 t.flags ≡ true)
@@ -196,7 +196,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
       → Computes goal station bytes chain n plain
       → IsAt station.frame station.stack bytes s
       → let code = skipping found plain depth distance in
-        At linked.text code from
+        At linked code from
         → IsUserAddress (past code from + distance)
         → (n ≡ 0
             → (t : Core) → Changed station.stack depth is_working s t
@@ -228,7 +228,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
       → Computes goal station bytes cb nb b
       → Computes goal station bytes cc nc c
       → Computes goal station bytes cd nd d
-      → (depth from : ℕ) (s : Core) → At linked.text (long_operands a b c d depth) from
+      → (depth from : ℕ) (s : Core) → At linked (long_operands a b c d depth) from
       → IsAt station.frame station.stack bytes s
       → Runs goal {w = w} (long_operands a b c d depth) from s λ t.
         (t.register Rax ≡ na)
@@ -303,7 +303,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
   takes_half : (half : Half) (low_word high_word : Register) (n from : ℕ) (s : Core)
       → s.register low_word ≡ n % 2 ^ 64
       → s.register high_word ≡ n / 2 ^ 64
-      → At linked.text (in_half half low_word high_word) from
+      → At linked (in_half half low_word high_word) from
       → Runs goal {w = w} (in_half half low_word high_word) from s (Sets Rax (half_of half n) s)
   takes_half low r _ _ _ s has _ code rest =
       step (Mov Rax (Reg r)) code tt tt refl (rest _ (sets_as (sets Rax _ s.flags s) has))
@@ -327,7 +327,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
       → (depth from : ℕ) (s : Core)
       → let code =
           long_operands a b c d depth ++ long_division ++ in_half half low_word high_word in
-        At linked.text code from
+        At linked code from
         → IsAt station.frame station.stack bytes s
         → Runs goal {w = w} code from s
             λ t. (t.register Rax ≡ half_of half n) × Changed station.stack depth is_working s t
@@ -357,7 +357,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
           ++ operands a c chain (depth + 1)
           ++ reload Rsi depth
           ++ comparison in
-        At linked.text code from
+        At linked code from
         → IsAt station.frame station.stack bytes s
         → Runs goal {w = w} code from s λ t.
           (t.register Rax ≡ Meaning.compared count left right bytes)

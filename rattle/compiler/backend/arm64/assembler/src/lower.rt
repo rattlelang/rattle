@@ -1,0 +1,767 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The ARM64 instructions that carry out each instruction of the small machine, as `specs/Lowering.antt`
+//! defines. There is a function here for each one there.
+
+ghost { from Rattle.arm64.types use Inst };
+ghost { use Rattle.assembler.specs.Encoding as encoding };
+ghost { use Rattle.assembler.specs.Lowering as spec };
+ghost {
+  from Rattle.assembler.specs.Instructions use
+    Alu, Bits, CallIndirect, Cmov, LoadAddress, Relative, Set
+};
+ghost { from Rattle.assembler.specs.Words use immediate_word, sign_extend };
+ghost { from Rattle.assembler.specs.Writes use then_given };
+ghost { from std.Logic use ◌⊎◌ };
+
+use crate::instruction::Instruction::*;
+use crate::instruction::Width::{Bits8, Bits16, Bits32, Bits64};
+use crate::instruction::{
+    Address, AluOp, BitsOp, Condition, Instruction, LockedOp, Register, RelativeOp, ShiftOp, Source,
+    Width as Small,
+};
+use arm64::{
+    Access, AddOp, AtomicOp, Cond, Extend, FieldOp, Inst, JumpOp, LogicOp, MoveOp, MulOp, Near, OneOp,
+    Reg, SelectOp, Shift as Turn, Size, TwoOp, Vreg, Width,
+};
+
+const FIRST: Reg = Reg::X { n: 16 };
+const SECOND: Reg = Reg::X { n: 17 };
+const COUNTER: Vreg = Vreg { n: 18 };
+const W64: Width = Width::W64;
+
+const RAX: Reg = Reg::X { n: 0 };
+const RCX: Reg = Reg::X { n: 1 };
+const RDX: Reg = Reg::X { n: 2 };
+const RSP: Reg = Reg::X { n: 4 };
+
+fn x(r: Register) -> Reg
+    ensures { result ≡ spec.x r }
+{
+    Reg::X { n: r as u32 }
+}
+
+// ## Constants
+
+fn part(n: u64, place: u32) -> u32
+    requires { place < 64 }
+    ensures { result ≡ spec.part n place }
+{
+    ((n >> place) % 65536) as u32
+}
+
+fn wide_move(op: MoveOp, rd: Reg, value: u32, shift: u32) -> Inst
+    ensures { result ≡ Inst.Move op spec.w64 rd value shift }
+{
+    Inst::Move {
+        op,
+        width: W64,
+        rd,
+        value,
+        shift,
+    }
+}
+
+fn in_parts(out: &mut Vec<Inst>, rd: Reg, n: u64)
+    ensures { out.new ≡ out.old ++ spec.in_parts rd n }
+{
+    out.push(wide_move(MoveOp::Movz, rd, part(n, 0), 0));
+    out.push(wide_move(MoveOp::Movk, rd, part(n, 16), 16));
+    out.push(wide_move(MoveOp::Movk, rd, part(n, 32), 32));
+    out.push(wide_move(MoveOp::Movk, rd, part(n, 48), 48));
+}
+
+fn constant(out: &mut Vec<Inst>, rd: Reg, n: u64)
+    ensures { out.new ≡ out.old ++ spec.constant rd n }
+{
+    if n < 65536 {
+        out.push(wide_move(MoveOp::Movz, rd, n as u32, 0));
+    } else if u64::MAX - n < 65536 {
+        out.push(wide_move(MoveOp::Movn, rd, (u64::MAX - n) as u32, 0));
+    } else {
+        in_parts(out, rd, n);
+    }
+}
+
+fn signed_word(n: i32) -> u64
+    ensures { result ≡ immediate_word n }
+{
+    sign_extended(n.cast_unsigned())
+}
+
+// ## Memory
+
+fn access_at(out: &mut Vec<Inst>, access: Access, rt: Reg, a: Address)
+    ensures { out.new ≡ out.old ++ spec.access_at access rt a }
+{
+    if a.offset >= -256 && a.offset < 256 {
+        out.push(Inst::MemoryNear {
+            near: Near::Offset,
+            access,
+            rt,
+            rn: x(a.base),
+            offset: a.offset,
+        });
+    } else {
+        constant(out, SECOND, signed_word(a.offset));
+        out.push(Inst::MemoryIndexed {
+            access,
+            rt,
+            rn: x(a.base),
+            rm: SECOND,
+            extend: Extend::Uxtx,
+            scaled: false,
+        });
+    }
+}
+
+fn load_of(width: Small) -> Access
+    ensures { result ≡ spec.load_of width }
+{
+    match width {
+        Bits8 => Access::Load8,
+        Bits16 => Access::Load16,
+        Bits32 => Access::Load32,
+        Bits64 => Access::Load64,
+    }
+}
+
+fn store_of(width: Small) -> Access
+    ensures { result ≡ spec.store_of width }
+{
+    match width {
+        Bits8 => Access::Store8,
+        Bits16 => Access::Store16,
+        Bits32 => Access::Store32,
+        Bits64 => Access::Store64,
+    }
+}
+
+/// Gives the register that has the operand.
+fn operand(out: &mut Vec<Inst>, from: Source) -> Reg
+    ensures before { out.new ≡ out.old ++ spec.fetch_operand from }
+    ensures value { result ≡ spec.operand from }
+{
+    match from {
+        Source::Reg(r) => x(r),
+        Source::Mem(a) => {
+            access_at(out, Access::Load64, SECOND, a);
+            SECOND
+        }
+        Source::Imm(n) => {
+            constant(out, SECOND, signed_word(n));
+            SECOND
+        }
+    }
+}
+
+// ## Arithmetic
+
+fn copy(rd: Reg, rm: Reg) -> Inst
+    ensures { result ≡ spec.copy rd rm }
+{
+    logic(LogicOp::Orr, rd, Reg::Zr, rm)
+}
+
+fn add(op: AddOp, rd: Reg, rn: Reg, rm: Reg) -> Inst
+    ensures { result ≡ spec.add op rd rn rm }
+{
+    Inst::AddReg {
+        op,
+        width: W64,
+        rd,
+        rn,
+        rm,
+        shift: Turn::Lsl,
+        amount: 0,
+    }
+}
+
+fn logic(op: LogicOp, rd: Reg, rn: Reg, rm: Reg) -> Inst
+    ensures { result ≡ spec.logic op rd rn rm }
+{
+    Inst::LogicReg {
+        op,
+        width: W64,
+        rd,
+        rn,
+        rm,
+        shift: Turn::Lsl,
+        amount: 0,
+    }
+}
+
+fn times(rd: Reg, rn: Reg, rm: Reg) -> Inst
+    ensures { result ≡ spec.times rd rn rm }
+{
+    Inst::Multiply {
+        op: MulOp::Madd,
+        width: W64,
+        rd,
+        rn,
+        rm,
+        ra: Reg::Zr,
+    }
+}
+
+fn select(op: SelectOp, rd: Reg, rn: Reg, rm: Reg, cond: Cond) -> Inst
+    ensures { result ≡ Inst.Select op spec.w64 rd rn rm cond }
+{
+    Inst::Select {
+        op,
+        width: W64,
+        rd,
+        rn,
+        rm,
+        cond,
+    }
+}
+
+fn field(op: FieldOp, rd: Reg, rn: Reg, turn: u32, last: u32) -> Inst
+    ensures { result ≡ Inst.Field op spec.w64 rd rn turn last }
+{
+    Inst::Field {
+        op,
+        width: W64,
+        rd,
+        rn,
+        turn,
+        last,
+    }
+}
+
+fn add_small(op: AddOp, rd: Reg, rn: Reg, value: u32) -> Inst
+    ensures { result ≡ Inst.AddImm op spec.w64 rd rn value false }
+{
+    Inst::AddImm {
+        op,
+        width: W64,
+        rd,
+        rn,
+        value,
+        high: false,
+    }
+}
+
+fn add_carry(op: AddOp, rd: Reg, rn: Reg, rm: Reg) -> Inst
+    ensures { result ≡ Inst.AddCarry op spec.w64 rd rn rm }
+{
+    Inst::AddCarry {
+        op,
+        width: W64,
+        rd,
+        rn,
+        rm,
+    }
+}
+
+fn turn_carry(out: &mut Vec<Inst>)
+    ensures { out.new ≡ out.old ++ spec.turn_carry }
+{
+    out.push(select(SelectOp::Csinc, FIRST, Reg::Zr, Reg::Zr, Cond::Cc));
+    out.push(add(AddOp::Subs, Reg::Zr, Reg::Zr, FIRST));
+}
+
+fn take_carry(out: &mut Vec<Inst>)
+    ensures { out.new ≡ out.old ++ spec.take_carry }
+{
+    out.push(select(SelectOp::Csinc, FIRST, Reg::Zr, Reg::Zr, Cond::Cs));
+    out.push(add_small(AddOp::Subs, Reg::Zr, FIRST, 1));
+}
+
+fn last_of(width: Small) -> u32
+    ensures { result ≡ spec.last_of width }
+{
+    match width {
+        Bits8 => 7,
+        Bits16 => 15,
+        Bits32 => 31,
+        Bits64 => 63,
+    }
+}
+
+fn alu(out: &mut Vec<Inst>, op: AluOp, r: Register, from: Source)
+    ensures { out.new ≡ then_given out.old (spec.lower (Alu op r from)) }
+{
+    let r = x(r);
+    let from = operand(out, from);
+    match op {
+        AluOp::Add => {
+            out.push(add(AddOp::Adds, r, r, from));
+            turn_carry(out);
+        }
+        AluOp::Sub => out.push(add(AddOp::Subs, r, r, from)),
+        AluOp::Cmp => out.push(add(AddOp::Subs, Reg::Zr, r, from)),
+        AluOp::And => out.push(logic(LogicOp::Ands, r, r, from)),
+        AluOp::Or => {
+            out.push(logic(LogicOp::Orr, r, r, from));
+            out.push(add(AddOp::Subs, Reg::Zr, r, Reg::Zr));
+        }
+        AluOp::Xor => out.push(logic(LogicOp::Eor, r, r, from)),
+        AluOp::Adc => {
+            take_carry(out);
+            out.push(add_carry(AddOp::Adds, r, r, from));
+            turn_carry(out);
+        }
+        AluOp::Sbb => out.push(add_carry(AddOp::Subs, r, r, from)),
+    }
+}
+
+fn shift_op(op: ShiftOp) -> TwoOp
+    ensures { result ≡ spec.shift_op op }
+{
+    match op {
+        ShiftOp::Shl => TwoOp::Lsl,
+        ShiftOp::Shr => TwoOp::Lsr,
+        ShiftOp::Sar => TwoOp::Asr,
+    }
+}
+
+fn shift_by(op: ShiftOp, r: Reg, count: u32) -> Inst
+    requires { count < 64 }
+    ensures { result ≡ spec.shift_by op r r count }
+{
+    match op {
+        ShiftOp::Shl => field(FieldOp::Ubfm, r, r, (64 - count) % 64, 63 - count),
+        ShiftOp::Shr => field(FieldOp::Ubfm, r, r, count, 63),
+        ShiftOp::Sar => field(FieldOp::Sbfm, r, r, count, 63),
+    }
+}
+
+fn two(op: TwoOp, rd: Reg, rn: Reg, rm: Reg) -> Inst
+    ensures { result ≡ Inst.Two op spec.w64 rd rn rm }
+{
+    Inst::Two {
+        op,
+        width: W64,
+        rd,
+        rn,
+        rm,
+    }
+}
+
+fn one(op: OneOp, rd: Reg, rn: Reg) -> Inst
+    ensures { result ≡ Inst.One op spec.w64 rd rn }
+{
+    Inst::One {
+        op,
+        width: W64,
+        rd,
+        rn,
+    }
+}
+
+fn bits(out: &mut Vec<Inst>, op: BitsOp, r: Register, from: Register)
+    ensures { out.new ≡ then_given out.old (spec.lower (Bits op r from)) }
+{
+    let r = x(r);
+    let from = x(from);
+    match op {
+        BitsOp::Popcnt => {
+            out.push(Inst::BitsToFloat {
+                width: W64,
+                rd: COUNTER,
+                rn: from,
+            });
+            out.push(Inst::CountOnes {
+                rd: COUNTER,
+                rn: COUNTER,
+            });
+            out.push(Inst::SumBytes {
+                rd: COUNTER,
+                rn: COUNTER,
+            });
+            out.push(Inst::FloatToBits {
+                width: W64,
+                rd: r,
+                rn: COUNTER,
+            });
+        }
+        BitsOp::Lzcnt => out.push(one(OneOp::Clz, r, from)),
+        BitsOp::Tzcnt => {
+            out.push(one(OneOp::Rbit, FIRST, from));
+            out.push(one(OneOp::Clz, r, FIRST));
+        }
+    }
+}
+
+// ## Division
+
+fn divide(out: &mut Vec<Inst>, op: TwoOp, by: Reg)
+    ensures { out.new ≡ out.old ++ spec.divide op by }
+{
+    out.push(two(op, FIRST, RAX, by));
+    out.push(Inst::Multiply {
+        op: MulOp::Msub,
+        width: W64,
+        rd: RDX,
+        rn: FIRST,
+        rm: by,
+        ra: RAX,
+    });
+    out.push(copy(RAX, FIRST));
+}
+
+fn divide_round(out: &mut Vec<Inst>)
+    ensures { out.new ≡ out.old ++ spec.divide_round }
+{
+    out.push(add(AddOp::Adds, RAX, RAX, RAX));
+    out.push(add_carry(AddOp::Adds, RDX, RDX, RDX));
+    out.push(branch_if(Cond::Cs, 12));
+    out.push(add(AddOp::Subs, Reg::Zr, RDX, SECOND));
+    out.push(branch_if(Cond::Cc, 12));
+    out.push(add(AddOp::Sub, RDX, RDX, SECOND));
+    out.push(add_small(AddOp::Add, RAX, RAX, 1));
+    out.push(add_small(AddOp::Sub, FIRST, FIRST, 1));
+    out.push(branch_unless_zero(FIRST, -32));
+}
+
+fn divide_long(out: &mut Vec<Inst>, by: Reg)
+    ensures { out.new ≡ out.old ++ spec.divide_long by }
+{
+    out.push(copy(SECOND, by));
+    out.push(branch_unless_zero(RDX, 20));
+    divide(out, TwoOp::Udiv, SECOND);
+    out.push(Inst::Branch {
+        link: false,
+        offset: 44,
+    });
+    out.push(wide_move(MoveOp::Movz, FIRST, 64, 0));
+    divide_round(out);
+}
+
+fn branch_unless_zero(rt: Reg, offset: i32) -> Inst
+    ensures { result ≡ Inst.BranchZero true spec.w64 rt offset }
+{
+    Inst::BranchZero {
+        nonzero: true,
+        width: W64,
+        rt,
+        offset,
+    }
+}
+
+fn branch_if(cond: Cond, offset: i32) -> Inst
+    ensures { result ≡ Inst.BranchIf cond offset }
+{
+    Inst::BranchIf { cond, offset }
+}
+
+// ## Atomic accesses
+
+fn size_of(width: Small) -> Size
+    ensures { result ≡ spec.size_of width }
+{
+    match width {
+        Bits8 => Size::B1,
+        Bits16 => Size::B2,
+        Bits32 => Size::B4,
+        Bits64 => Size::B8,
+    }
+}
+
+fn address_to_first(out: &mut Vec<Inst>, a: Address)
+    ensures { out.new ≡ out.old ++ spec.address_to_first a }
+{
+    constant(out, SECOND, signed_word(a.offset));
+    out.push(add(AddOp::Add, FIRST, x(a.base), SECOND));
+}
+
+fn atomic(op: AtomicOp, width: Small, r: Reg) -> Inst
+    ensures { result ≡ Inst.Atomic op (spec.size_of width) r r spec.first }
+{
+    Inst::Atomic {
+        op,
+        size: size_of(width),
+        rs: r,
+        rt: r,
+        rn: FIRST,
+    }
+}
+
+fn update(out: &mut Vec<Inst>, op: LockedOp, width: Small, r: Register)
+    ensures { out.new ≡ out.old ++ spec.update op width r }
+{
+    let r = x(r);
+    match op {
+        LockedOp::Swap => out.push(atomic(AtomicOp::Swap, width, r)),
+        LockedOp::Add => out.push(atomic(AtomicOp::Add, width, r)),
+        LockedOp::CompareSwap => {
+            out.push(field(FieldOp::Ubfm, SECOND, RAX, 0, last_of(width)));
+            out.push(Inst::CompareSwap {
+                size: size_of(width),
+                rs: RAX,
+                rt: r,
+                rn: FIRST,
+            });
+            out.push(add(AddOp::Subs, Reg::Zr, RAX, SECOND));
+        }
+    }
+}
+
+fn locked(out: &mut Vec<Inst>, op: LockedOp, width: Small, a: Address, r: Register)
+    ensures { out.new ≡ out.old ++ spec.locked op width a r }
+{
+    out.push(Inst::Barrier);
+    address_to_first(out, a);
+    update(out, op, width, r);
+}
+
+// ## Jumps
+
+fn jump(distance: u32) -> Option<Inst>
+    ensures { result ≡ spec.jump distance }
+{
+    let back = distance.cast_signed();
+    if back % 4 == 0 && back >= -(1 << 27) - 4 && back < (1 << 27) - 4 {
+        Some(Inst::Branch {
+            link: false,
+            offset: back + 4,
+        })
+    } else {
+        None
+    }
+}
+
+fn opposite(condition: Condition) -> Option<Cond>
+    ensures { result ≡ spec.opposite condition }
+{
+    match condition {
+        Condition::Equal => Some(Cond::Ne),
+        Condition::NotEqual => Some(Cond::Eq),
+        Condition::Below => Some(Cond::Cs),
+        Condition::AboveOrEqual => Some(Cond::Cc),
+        Condition::Above => Some(Cond::Ls),
+        Condition::BelowOrEqual => Some(Cond::Hi),
+        Condition::Less => Some(Cond::Ge),
+        Condition::GreaterOrEqual => Some(Cond::Lt),
+        Condition::Greater => Some(Cond::Le),
+        Condition::LessOrEqual => Some(Cond::Gt),
+        Condition::Parity | Condition::NoParity => None,
+    }
+}
+
+fn push_link(out: &mut Vec<Inst>)
+    ensures { out.new ≡ out.old ++ spec.push_link }
+{
+    out.push(Inst::Address {
+        rd: FIRST,
+        offset: 12,
+    });
+    out.push(Inst::MemoryNear {
+        near: Near::Pre,
+        access: Access::Store64,
+        rt: FIRST,
+        rn: RSP,
+        offset: -8,
+    });
+}
+
+fn load_address(out: &mut Vec<Inst>, r: Register, distance: u32)
+    ensures { out.new ≡ then_given out.old (spec.lower (Relative (LoadAddress r) distance)) }
+{
+    let distance = distance as u64;
+    out.push(wide_move(MoveOp::Movz, SECOND, part(distance, 0), 0));
+    out.push(wide_move(MoveOp::Movk, SECOND, part(distance, 16), 16));
+    out.push(Inst::Address {
+        rd: FIRST,
+        offset: 8,
+    });
+    out.push(Inst::AddExtended {
+        op: AddOp::Add,
+        width: W64,
+        rd: x(r),
+        rn: FIRST,
+        rm: SECOND,
+        extend: Extend::Sxtw,
+        amount: 0,
+    });
+}
+
+/// The instruction that goes this far from its end.
+pub fn relative(out: &mut Vec<Inst>, op: RelativeOp, distance: u32)
+    ensures { out.new ≡ then_given out.old (spec.lower (Relative op distance)) }
+{
+    if let RelativeOp::LoadAddress(r) = op {
+        load_address(out, r, distance);
+        return;
+    }
+    let Some(last) = jump(distance) else {
+        return;
+    };
+    match op {
+        RelativeOp::Call => push_link(out),
+        RelativeOp::JumpIf(condition) => {
+            let Some(test) = opposite(condition) else {
+                return;
+            };
+            out.push(branch_if(test, 8));
+        }
+        _ => {}
+    }
+    out.push(last);
+}
+
+fn call_indirect(out: &mut Vec<Inst>, r: Register)
+    ensures { out.new ≡ then_given out.old (spec.lower (CallIndirect r)) }
+{
+    let is_top = r as u32 == 4;
+    if is_top {
+        out.push(copy(SECOND, x(r)));
+    }
+    push_link(out);
+    let target = if is_top { SECOND } else { x(r) };
+    out.push(Inst::BranchReg {
+        op: JumpOp::Br,
+        rn: target,
+    });
+}
+
+fn set(out: &mut Vec<Inst>, condition: Condition, r: Register)
+    ensures { out.new ≡ then_given out.old (spec.lower (Set condition r)) }
+{
+    let Some(test) = opposite(condition) else {
+        return;
+    };
+    out.push(select(SelectOp::Csinc, FIRST, Reg::Zr, Reg::Zr, test));
+    out.push(field(FieldOp::Bfm, x(r), FIRST, 0, 7));
+}
+
+fn cmov(out: &mut Vec<Inst>, condition: Condition, r: Register, from: Register)
+    ensures { out.new ≡ then_given out.old (spec.lower (Cmov condition r from)) }
+{
+    let Some(test) = opposite(condition) else {
+        return;
+    };
+    out.push(select(SelectOp::Csel, x(r), x(r), x(from), test));
+}
+
+// ## All
+
+/// Adds the instructions for this one. If it has none, `out` stays as it is.
+pub fn lower(out: &mut Vec<Inst>, instruction: Instruction)
+    ensures value { out.new ≡ then_given out.old (spec.lower instruction) }
+    ensures in_range { encoding.InRange instruction }
+{
+    match instruction {
+        Mov(r, Source::Reg(from)) => out.push(copy(x(r), x(from))),
+        Mov(r, Source::Mem(a)) => access_at(out, Access::Load64, x(r), a),
+        Mov(r, Source::Imm(n)) => constant(out, x(r), signed_word(n)),
+        MovAbs(r, n) => constant(out, x(r), n),
+        Lea(r, a) => {
+            constant(out, SECOND, signed_word(a.offset));
+            out.push(add(AddOp::Add, x(r), x(a.base), SECOND));
+        }
+        LeaWide(r, n) => {
+            constant(out, SECOND, sign_extended(n));
+            out.push(add(AddOp::Add, x(r), x(r), SECOND));
+        }
+        Load(r, width, a) => access_at(out, load_of(width), x(r), a),
+        Store(width, a, r) => access_at(out, store_of(width), x(r), a),
+        ZeroExtend(r, width) => out.push(field(FieldOp::Ubfm, x(r), x(r), 0, last_of(width))),
+        SignExtend(r, width) => out.push(field(FieldOp::Sbfm, x(r), x(r), 0, last_of(width))),
+
+        Alu(op, r, from) => alu(out, op, r, from),
+        Imul(r, from) => {
+            let from = operand(out, from);
+            out.push(times(x(r), x(r), from));
+        }
+        Cqo => out.push(field(FieldOp::Sbfm, RDX, RAX, 63, 63)),
+        Mul(r) => {
+            out.push(times(FIRST, RAX, x(r)));
+            out.push(Inst::MultiplyHigh {
+                signed: false,
+                rd: RDX,
+                rn: RAX,
+                rm: x(r),
+            });
+            out.push(copy(RAX, FIRST));
+        }
+        Div(r) => divide_long(out, x(r)),
+        Idiv(r) => divide(out, TwoOp::Sdiv, x(r)),
+        Shift(op, r) => out.push(two(shift_op(op), x(r), x(r), RCX)),
+        ShiftImm(op, r, count) => out.push(shift_by(op, x(r), count as u32 % 64)),
+        Rorx(r, count) => out.push(Inst::Extract {
+            width: W64,
+            rd: x(r),
+            rn: x(r),
+            rm: x(r),
+            low: count as u32 % 64,
+        }),
+        Set(condition, r) => set(out, condition, r),
+        Cmov(condition, r, from) => cmov(out, condition, r, from),
+        Bits(op, r, from) => bits(out, op, r, from),
+        Locked(op, width, a, r) => locked(out, op, width, a, r),
+
+        Relative(op, distance) => relative(out, op, distance),
+        CallIndirect(r) => call_indirect(out, r),
+        JumpIndirect(r) => out.push(Inst::BranchReg {
+            op: JumpOp::Br,
+            rn: x(r),
+        }),
+        Ret => {
+            out.push(Inst::MemoryNear {
+                near: Near::Post,
+                access: Access::Load64,
+                rt: FIRST,
+                rn: RSP,
+                offset: 8,
+            });
+            out.push(Inst::BranchReg {
+                op: JumpOp::Ret,
+                rn: FIRST,
+            });
+        }
+        Ud2 => out.push(Inst::Break { code: 1 }),
+        Syscall => out.push(Inst::Break { code: 2 }),
+        Pause => out.push(Inst::Nop),
+        _ => {}
+    }
+}
+
+fn sign_extended(n: u32) -> u64
+    ensures { result ≡ sign_extend 32 n }
+{
+    if n < 1 << 31 {
+        n as u64
+    } else {
+        n as u64 + 0xFFFF_FFFF_0000_0000
+    }
+}
+
+/// The same for an access that other threads may see at the same time.
+pub fn lower_atomic(out: &mut Vec<Inst>, instruction: Instruction)
+    ensures value { out.new ≡ then_given out.old (spec.lower_atomic instruction) }
+    ensures in_range { (spec.lower_atomic instruction ≡ None) ⊎ encoding.InRange instruction }
+{
+    match instruction {
+        Load(r, width, a) => load_acquire(out, width, r, a),
+        Mov(r, Source::Mem(a)) => load_acquire(out, Bits64, r, a),
+        Store(width, a, r) => {
+            address_to_first(out, a);
+            out.push(Inst::StoreRelease {
+                size: size_of(width),
+                rt: x(r),
+                rn: FIRST,
+            });
+        }
+        Locked(op, width, a, r) => locked(out, op, width, a, r),
+        _ => {}
+    }
+}
+
+fn load_acquire(out: &mut Vec<Inst>, width: Small, r: Register, a: Address)
+    ensures {
+        out.new ≡ out.old ++ (spec.address_to_first a
+          ++ [ Inst.LoadAcquire (spec.size_of width) false (spec.x r) spec.first ])
+    }
+{
+    address_to_first(out, a);
+    out.push(Inst::LoadAcquire {
+        size: size_of(width),
+        exclusive: false,
+        rt: x(r),
+        rn: FIRST,
+    });
+}

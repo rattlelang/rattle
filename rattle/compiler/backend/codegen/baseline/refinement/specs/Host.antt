@@ -5,7 +5,7 @@
 
 from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.assembler.specs.Assembler use HasFragment
-from Rattle.assembler.specs.Follows use Chip, Follows
+from Rattle.assembler.specs.Follows use Chip, Follows, Synchronizes
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Running use Runner, the_processor
 from Rattle.object.types use symbol-Runtime as Runtime, symbol-Symbol as Symbol
@@ -32,6 +32,8 @@ from std.Path use ◌≡◌
 pub record Host (linked : Linked) : Type 1 where
   pub chip : Chip
   pub follows : Follows chip
+  pub synchronizes : Synchronizes chip
+  pub is_for : linked.translation ≡ chip.translation
   pub linking : Linking
   pub setting : Setting
   pub is_linked : IsLinked linking linked setting
@@ -43,7 +45,8 @@ pub record Host (linked : Linked) : Type 1 where
       HasFragment linked (linked.address (Symbol.Runtime Runtime.Compare)) CompareRoutine
   pub has_remainder_routine :
       HasFragment linked (linked.address (Symbol.Runtime Runtime.Remainder)) RemainderRoutine
-  pub has_table_runtime : HasTableRuntime linked chip follows linking setting is_linked.has_code
+  pub has_table_runtime :
+      HasTableRuntime linked chip follows is_for linking setting is_linked.has_code
 
 mod _ {linked : Linked} (host : Host linked) where
   abbrev pub runner_of : Runner linked
@@ -51,6 +54,7 @@ mod _ {linked : Linked} (host : Host linked) where
     chip = host.chip;
     abi = abi_of host.chip host.linking;
     follows = host.follows;
+    is_for = host.is_for;
     setting = host.setting;
     has_code = host.is_linked.has_code;
   }

@@ -1,0 +1,656 @@
+-- Copyright 2026 Anthropic PBC
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Assembler {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod ImplAssemblerFinishBefore
+from Prim.Native.Nat use ◌%◌
+use Rattle.assembler.crate.needs {𝓁} as goal
+from Rattle.assembler.specs.Assembler use
+    Is, IsSynced, RefersToLabel, RefersToSymbol, draft, label_offset, offset_or_zero
+from Rattle.assembler.specs.Instructions use Relative
+from Rattle.assembler.specs.Labels use AreAimed
+from Rattle.assembler.specs.Lemmas.Appends use
+    appends_label, appends_label_at, appends_nearest, finished_meets, too_long, valid_with_bytes
+from Rattle.assembler.specs.Lemmas.Joins use appends_code, valid_with_code
+from Rattle.assembler.specs.Lemmas.Labels use
+    aimed_with, closes_label, complete_are_bound, empty_is_complete, open_is_unbound, opens_label,
+    settles_bound_label
+from Rattle.assembler.specs.Lemmas.Steps use
+    IsStep, in_range_of, step_emits, step_jumps, step_past, step_refers, step_refused, written_by
+from Rattle.assembler.specs.Lowering use lower
+from Rattle.assembler.specs.Translated use words_for
+use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+use Rattle.goal_lemmas.specs.Loops as loops
+from Rattle.object.specs.Lemmas.Relocate use relocate-next
+from RattleLemmas.Proofs.Rules use bounds, common_steps, elements
+from native.List use length, length-append
+from native.Numerals use add-one
+from std.Bool use false, true
+from std.List use ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌≡◌
+
+pub assembler-impl-Assembler-append-invariant_of-self :
+    goal.assembler-impl-Assembler-append-invariant_of-self-goal
+assembler-impl-Assembler-append-invariant_of-self known =
+    let old = known.fields_of-self.is 1 in
+    let valid = known.invariant_of-self.invariant.0 in
+    let whole = known.invariant_of-self.invariant.2 in
+    let start_is = known.len-start.ensures.value in
+    let bytes_are = bridge.appended known.extend_from_slice.ensures.value in
+    let size = length-append known.fields_of-self.bytes known.args.code.now.bytes in
+    let is_whole : length (known.fields_of-self.bytes ++ known.args.code.now.bytes) % 4 ≡ 0 =
+      omega only (size, whole, known.requires) in
+    elim known.if-is_short.branch [
+      | inl way ↦ record {
+        invariant =
+            rw (way.self-relocations-is, bytes_are, known.bytes.ensures.value,
+                way.push_shifted.ensures.value, start_is, way.relocations.ensures.value)
+              (valid_with_code known.args.code.now valid way.relocations.ensures.are_inside,
+                known.invariant_of-self.invariant.1, is_whole);
+      }
+      | inr way ↦ record {
+        invariant =
+            rw (way.self-relocations-is, bytes_are, known.bytes.ensures.value)
+              (valid_with_bytes {draft = old} known.args.code.now.bytes valid,
+                known.invariant_of-self.invariant.1, is_whole);
+      }
+    ]
+
+pub assembler-impl-Assembler-append-returns-clause-appends :
+    goal.assembler-impl-Assembler-append-returns-clause-appends-goal
+assembler-impl-Assembler-append-returns-clause-appends known =
+    let old = known.fields_of-self.is 1 in
+    let valid = known.invariant_of-self.invariant.0 in
+    let whole = known.invariant_of-self.invariant.2 in
+    let start_is = known.len-start.ensures.value in
+    let bytes_are = bridge.appended known.extend_from_slice.ensures.value in
+    elim known.if-is_short.branch [
+      | inl way ↦
+          rw (known.end-self, known.fields_of-self.is, way.self-relocations-is, bytes_are,
+              known.bytes.ensures.value, way.push_shifted.ensures.value, start_is,
+              way.relocations.ensures.value)
+            (appends_code known.args.code.now valid way.relocations.ensures.are_inside
+              known.requires)
+      | inr way ↦
+          rw known.end-self (
+            too_long (rw known.len.ensures.value at known.is_short.ensures.long way.if-is_short.is))
+    ]
+
+pub assembler-impl-Assembler-bind-place-requires :
+    goal.assembler-impl-Assembler-bind-place-requires-goal
+assembler-impl-Assembler-bind-place-requires known =
+    rw (sym known.fields_of-unbound.is)
+      (open_is_unbound known.args.self.old known.args.unbound known.requires)
+
+pub assembler-impl-Assembler-copy_out-returns-clause-meets :
+    goal.assembler-impl-Assembler-copy_out-returns-clause-meets-goal
+assembler-impl-Assembler-copy_out-returns-clause-meets known =
+    rw (known.fields_of-self.is, known.new.ensures.value, known.with_jumps-bytes.ensures.value,
+        known.copied.ensures.value, known.copied-2.ensures.value, known.deref.ensures.value,
+        known.deref-2.ensures.value, known.deref-3.ensures.value, known.deref-4.ensures.value)
+      λ fragment.
+        finished_meets fragment known.invariant_of-self.invariant.0
+          (rw known.fields_of-self.is at known.requires.short)
+
+pub assembler-impl-Assembler-emit-invariant_of-self :
+    goal.assembler-impl-Assembler-emit-invariant_of-self-goal
+assembler-impl-Assembler-emit-invariant_of-self known =
+    let old = known.fields_of-self.is 1 in
+    let valid = known.invariant_of-self.invariant.0 in
+    let whole = known.invariant_of-self.invariant.2 in
+    let written =
+      written_by {insts = words_for false known.args.instruction} known.clear.ensures.empties
+        known.lower.ensures.value known.deref.ensures.value known.append.ensures.done
+        known.append.ensures.value in
+    let step : IsStep old
+        (draft known.if-not-append.self-bytes known.if-not-append.self-relocations
+          known.fields_of-self.jumps known.fields_of-self.labels)
+        (Is known.args.instruction) =
+      elim known.if-not-append.branch [
+        | inl way ↦
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (step_refused valid whole (rw way.if-not-append.is at written)
+                way.refuse.ensures.bytes way.refuse.ensures.short way.refuse.ensures.long)
+        | inr way ↦
+            let here = rw way.if-not-append.is at written in
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (step_emits valid whole false known.args.instruction here
+                known.lower.ensures.in_range)
+      ] in
+    record { invariant = (step.is_valid, known.invariant_of-self.invariant.1, step.is_whole) }
+
+pub assembler-impl-Assembler-emit-returns-clause-appends :
+    goal.assembler-impl-Assembler-emit-returns-clause-appends-goal
+assembler-impl-Assembler-emit-returns-clause-appends known =
+    let old = known.fields_of-self.is 1 in
+    let valid = known.invariant_of-self.invariant.0 in
+    let whole = known.invariant_of-self.invariant.2 in
+    let written =
+      written_by {insts = words_for false known.args.instruction} known.clear.ensures.empties
+        known.lower.ensures.value known.deref.ensures.value known.append.ensures.done
+        known.append.ensures.value in
+    let step : IsStep old
+        (draft known.if-not-append.self-bytes known.if-not-append.self-relocations
+          known.fields_of-self.jumps known.fields_of-self.labels)
+        (Is known.args.instruction) =
+      elim known.if-not-append.branch [
+        | inl way ↦
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (step_refused valid whole (rw way.if-not-append.is at written)
+                way.refuse.ensures.bytes way.refuse.ensures.short way.refuse.ensures.long)
+        | inr way ↦
+            let here = rw way.if-not-append.is at written in
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (step_emits valid whole false known.args.instruction here
+                known.lower.ensures.in_range)
+      ] in
+    rw (known.end-self, known.fields_of-self.is) step.appends
+
+pub assembler-impl-Assembler-emit-returns-clause-size :
+    goal.assembler-impl-Assembler-emit-returns-clause-size-goal
+assembler-impl-Assembler-emit-returns-clause-size known =
+    let old = known.fields_of-self.is 1 in
+    let valid = known.invariant_of-self.invariant.0 in
+    let whole = known.invariant_of-self.invariant.2 in
+    let written =
+      written_by {insts = words_for false known.args.instruction} known.clear.ensures.empties
+        known.lower.ensures.value known.deref.ensures.value known.append.ensures.done
+        known.append.ensures.value in
+    let step : IsStep old
+        (draft known.if-not-append.self-bytes known.if-not-append.self-relocations
+          known.fields_of-self.jumps known.fields_of-self.labels)
+        (Is known.args.instruction) =
+      elim known.if-not-append.branch [
+        | inl way ↦
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (step_refused valid whole (rw way.if-not-append.is at written)
+                way.refuse.ensures.bytes way.refuse.ensures.short way.refuse.ensures.long)
+        | inr way ↦
+            let here = rw way.if-not-append.is at written in
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (step_emits valid whole false known.args.instruction here
+                known.lower.ensures.in_range)
+      ] in
+    rw (known.end-self, known.fields_of-self.is) step.is_brief
+
+pub assembler-impl-Assembler-emit_atomic-invariant_of-self :
+    goal.assembler-impl-Assembler-emit_atomic-invariant_of-self-goal
+assembler-impl-Assembler-emit_atomic-invariant_of-self known =
+    let old = known.fields_of-self.is 1 in
+    let valid = known.invariant_of-self.invariant.0 in
+    let whole = known.invariant_of-self.invariant.2 in
+    let written =
+      written_by {insts = words_for true known.args.instruction} known.clear.ensures.empties
+        known.lower_atomic.ensures.value known.deref.ensures.value known.append.ensures.done
+        known.append.ensures.value in
+    let step : IsStep old
+        (draft known.if-not-append.self-bytes known.if-not-append.self-relocations
+          known.fields_of-self.jumps known.fields_of-self.labels)
+        (IsSynced known.args.instruction) =
+      elim known.if-not-append.branch [
+        | inl way ↦
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (step_refused valid whole (rw way.if-not-append.is at written)
+                way.refuse.ensures.bytes way.refuse.ensures.short way.refuse.ensures.long)
+        | inr way ↦
+            let here = rw way.if-not-append.is at written in
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (step_emits valid whole true known.args.instruction here
+                (in_range_of here known.lower_atomic.ensures.in_range))
+      ] in
+    record { invariant = (step.is_valid, known.invariant_of-self.invariant.1, step.is_whole) }
+
+pub assembler-impl-Assembler-emit_atomic-returns-clause-appends :
+    goal.assembler-impl-Assembler-emit_atomic-returns-clause-appends-goal
+assembler-impl-Assembler-emit_atomic-returns-clause-appends known =
+    let old = known.fields_of-self.is 1 in
+    let valid = known.invariant_of-self.invariant.0 in
+    let whole = known.invariant_of-self.invariant.2 in
+    let written =
+      written_by {insts = words_for true known.args.instruction} known.clear.ensures.empties
+        known.lower_atomic.ensures.value known.deref.ensures.value known.append.ensures.done
+        known.append.ensures.value in
+    let step : IsStep old
+        (draft known.if-not-append.self-bytes known.if-not-append.self-relocations
+          known.fields_of-self.jumps known.fields_of-self.labels)
+        (IsSynced known.args.instruction) =
+      elim known.if-not-append.branch [
+        | inl way ↦
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (step_refused valid whole (rw way.if-not-append.is at written)
+                way.refuse.ensures.bytes way.refuse.ensures.short way.refuse.ensures.long)
+        | inr way ↦
+            let here = rw way.if-not-append.is at written in
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (step_emits valid whole true known.args.instruction here
+                (in_range_of here known.lower_atomic.ensures.in_range))
+      ] in
+    rw (known.end-self, known.fields_of-self.is) step.appends
+
+pub assembler-impl-Assembler-emit_atomic-returns-clause-size :
+    goal.assembler-impl-Assembler-emit_atomic-returns-clause-size-goal
+assembler-impl-Assembler-emit_atomic-returns-clause-size known =
+    let old = known.fields_of-self.is 1 in
+    let valid = known.invariant_of-self.invariant.0 in
+    let whole = known.invariant_of-self.invariant.2 in
+    let written =
+      written_by {insts = words_for true known.args.instruction} known.clear.ensures.empties
+        known.lower_atomic.ensures.value known.deref.ensures.value known.append.ensures.done
+        known.append.ensures.value in
+    let step : IsStep old
+        (draft known.if-not-append.self-bytes known.if-not-append.self-relocations
+          known.fields_of-self.jumps known.fields_of-self.labels)
+        (IsSynced known.args.instruction) =
+      elim known.if-not-append.branch [
+        | inl way ↦
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (step_refused valid whole (rw way.if-not-append.is at written)
+                way.refuse.ensures.bytes way.refuse.ensures.short way.refuse.ensures.long)
+        | inr way ↦
+            let here = rw way.if-not-append.is at written in
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (step_emits valid whole true known.args.instruction here
+                (in_range_of here known.lower_atomic.ensures.in_range))
+      ] in
+    rw (known.end-self, known.fields_of-self.is) step.is_brief
+
+pub assembler-impl-Assembler-finish-returns-clause-whole :
+    goal.assembler-impl-Assembler-finish-returns-clause-whole-goal
+assembler-impl-Assembler-finish-returns-clause-whole known =
+    rw (known.finish_short.ensures.size, known.fields_of-self.is)
+      known.invariant_of-self.invariant.2
+
+pub assembler-impl-Assembler-finish_short-copy_out-requires-clause-bound :
+    goal.assembler-impl-Assembler-finish_short-copy_out-requires-clause-bound-goal
+assembler-impl-Assembler-finish_short-copy_out-requires-clause-bound known =
+    complete_are_bound known.args.self.now known.requires.complete
+      (subst AreAimed (sym known.fields_of-self.is) known.invariant_of-self.invariant.1)
+
+pub assembler-impl-Assembler-jump-invariant_of-self :
+    goal.assembler-impl-Assembler-jump-invariant_of-self-goal
+assembler-impl-Assembler-jump-invariant_of-self known =
+    let old = known.fields_of-self.is 1 in
+    let valid = known.invariant_of-self.invariant.0 in
+    let whole = known.invariant_of-self.invariant.2 in
+    let written =
+      written_by {insts = lower (Relative known.args.op 0)} known.clear.ensures.empties
+        known.relative.ensures.value known.deref.ensures.value known.append.ensures.done
+        known.append.ensures.value in
+    let step : IsStep old
+        (draft known.if-not-append.self-bytes known.if-not-append.self-relocations
+          known.if-not-append.self-jumps known.fields_of-self.labels)
+        (RefersToLabel known.args.op known.args.label) =
+      elim known.if-not-append.branch [
+        | inl way ↦
+            rw (way.self-bytes-is, way.self-relocations-is, way.self-jumps-is)
+              (step_refused valid whole (rw way.if-not-append.is at written)
+                way.refuse.ensures.bytes way.refuse.ensures.short way.refuse.ensures.long)
+        | inr way ↦
+            let here = rw way.if-not-append.is at written in
+            rw (way.self-bytes-is, way.self-relocations-is, way.self-jumps-is)
+              (elim way.if-is_short.branch [
+                | inl short ↦
+                    let is_end : short.len-then-is_short.result ≡ length known.borrow-append.new =
+                      short.len-then-is_short.ensures.value in
+                    rw (short.self-jumps-is, short.push.ensures.value,
+                        short.relocation_at.ensures.value, short.offset.is, is_end,
+                        short.width.ensures.value, short.field_for-field.ensures.value)
+                      (step_jumps valid whole known.args.op here known.args.label)
+                | inr long ↦ rw long.self-jumps-is (
+                    step_past valid whole known.args.op here
+                      (rw way.len.ensures.value at way.is_short.ensures.long long.if-is_short.is))
+              ])
+      ] in
+    let aimed : AreAimed (
+        draft known.if-not-append.self-bytes known.if-not-append.self-relocations
+          known.if-not-append.self-jumps known.fields_of-self.labels) =
+      elim known.if-not-append.branch [
+        | inl way ↦ rw way.self-jumps-is known.invariant_of-self.invariant.1
+        | inr way ↦ rw way.self-jumps-is (elim way.if-is_short.branch [
+          | inl short ↦
+              rw (short.self-jumps-is, short.push.ensures.value, short.relocation_at.ensures.value)
+                (aimed_with old _ known.invariant_of-self.invariant.1
+                  (rw known.fields_of-self.is at known.requires))
+          | inr long ↦ rw long.self-jumps-is known.invariant_of-self.invariant.1
+        ])
+      ] in
+    record { invariant = (step.is_valid, aimed, step.is_whole) }
+
+pub assembler-impl-Assembler-jump-returns-clause-appends :
+    goal.assembler-impl-Assembler-jump-returns-clause-appends-goal
+assembler-impl-Assembler-jump-returns-clause-appends known =
+    let old = known.fields_of-self.is 1 in
+    let valid = known.invariant_of-self.invariant.0 in
+    let whole = known.invariant_of-self.invariant.2 in
+    let written =
+      written_by {insts = lower (Relative known.args.op 0)} known.clear.ensures.empties
+        known.relative.ensures.value known.deref.ensures.value known.append.ensures.done
+        known.append.ensures.value in
+    let step : IsStep old
+        (draft known.if-not-append.self-bytes known.if-not-append.self-relocations
+          known.if-not-append.self-jumps known.fields_of-self.labels)
+        (RefersToLabel known.args.op known.args.label) =
+      elim known.if-not-append.branch [
+        | inl way ↦
+            rw (way.self-bytes-is, way.self-relocations-is, way.self-jumps-is)
+              (step_refused valid whole (rw way.if-not-append.is at written)
+                way.refuse.ensures.bytes way.refuse.ensures.short way.refuse.ensures.long)
+        | inr way ↦
+            let here = rw way.if-not-append.is at written in
+            rw (way.self-bytes-is, way.self-relocations-is, way.self-jumps-is)
+              (elim way.if-is_short.branch [
+                | inl short ↦
+                    let is_end : short.len-then-is_short.result ≡ length known.borrow-append.new =
+                      short.len-then-is_short.ensures.value in
+                    rw (short.self-jumps-is, short.push.ensures.value,
+                        short.relocation_at.ensures.value, short.offset.is, is_end,
+                        short.width.ensures.value, short.field_for-field.ensures.value)
+                      (step_jumps valid whole known.args.op here known.args.label)
+                | inr long ↦ rw long.self-jumps-is (
+                    step_past valid whole known.args.op here
+                      (rw way.len.ensures.value at way.is_short.ensures.long long.if-is_short.is))
+              ])
+      ] in
+    rw (known.end-self, known.fields_of-self.is) step.appends
+
+pub assembler-impl-Assembler-jump-returns-clause-size :
+    goal.assembler-impl-Assembler-jump-returns-clause-size-goal
+assembler-impl-Assembler-jump-returns-clause-size known =
+    let old = known.fields_of-self.is 1 in
+    let valid = known.invariant_of-self.invariant.0 in
+    let whole = known.invariant_of-self.invariant.2 in
+    let written =
+      written_by {insts = lower (Relative known.args.op 0)} known.clear.ensures.empties
+        known.relative.ensures.value known.deref.ensures.value known.append.ensures.done
+        known.append.ensures.value in
+    let step : IsStep old
+        (draft known.if-not-append.self-bytes known.if-not-append.self-relocations
+          known.if-not-append.self-jumps known.fields_of-self.labels)
+        (RefersToLabel known.args.op known.args.label) =
+      elim known.if-not-append.branch [
+        | inl way ↦
+            rw (way.self-bytes-is, way.self-relocations-is, way.self-jumps-is)
+              (step_refused valid whole (rw way.if-not-append.is at written)
+                way.refuse.ensures.bytes way.refuse.ensures.short way.refuse.ensures.long)
+        | inr way ↦
+            let here = rw way.if-not-append.is at written in
+            rw (way.self-bytes-is, way.self-relocations-is, way.self-jumps-is)
+              (elim way.if-is_short.branch [
+                | inl short ↦
+                    let is_end : short.len-then-is_short.result ≡ length known.borrow-append.new =
+                      short.len-then-is_short.ensures.value in
+                    rw (short.self-jumps-is, short.push.ensures.value,
+                        short.relocation_at.ensures.value, short.offset.is, is_end,
+                        short.width.ensures.value, short.field_for-field.ensures.value)
+                      (step_jumps valid whole known.args.op here known.args.label)
+                | inr long ↦ rw long.self-jumps-is (
+                    step_past valid whole known.args.op here
+                      (rw way.len.ensures.value at way.is_short.ensures.long long.if-is_short.is))
+              ])
+      ] in
+    rw (known.end-self, known.fields_of-self.is) step.is_brief
+
+pub assembler-impl-Assembler-label_here-invariant_of-self :
+    goal.assembler-impl-Assembler-label_here-invariant_of-self-goal
+assembler-impl-Assembler-label_here-invariant_of-self known = grind (usual, elements)
+
+pub assembler-impl-Assembler-label_here-returns-clause-appends :
+    goal.assembler-impl-Assembler-label_here-returns-clause-appends-goal
+assembler-impl-Assembler-label_here-returns-clause-appends known =
+    let is_last : known.len-index.result ≡ length known.fields_of-self.labels = omega in
+    rw known.end-self (
+      rw (known.fields_of-self.is, known.push.ensures.value, is_last)
+        (appends_label_at known.invariant_of-self.invariant.0 _ λ fits. omega))
+
+pub assembler-impl-Assembler-label_here-returns-clause-labels :
+    goal.assembler-impl-Assembler-label_here-returns-clause-labels-goal
+assembler-impl-Assembler-label_here-returns-clause-labels known =
+    let is_last : known.len-index.result ≡ length known.fields_of-self.labels = omega in
+    rw known.end-self (
+      rw (known.fields_of-self.is, known.push.ensures.value, is_last)
+        (settles_bound_label (known.fields_of-self.is 1) _))
+
+pub assembler-impl-Assembler-new-returns-clause-complete :
+    goal.assembler-impl-Assembler-new-returns-clause-complete-goal
+assembler-impl-Assembler-new-returns-clause-complete known = grind_qf empty_is_complete
+
+pub assembler-impl-Assembler-new_label-invariant_of-self :
+    goal.assembler-impl-Assembler-new_label-invariant_of-self-goal
+assembler-impl-Assembler-new_label-invariant_of-self known = grind (usual, elements)
+
+pub assembler-impl-Assembler-new_label-returns-clause-appends :
+    goal.assembler-impl-Assembler-new_label-returns-clause-appends-goal
+assembler-impl-Assembler-new_label-returns-clause-appends known =
+    rw (known.end-self, known.fields_of-self.is, known.push.ensures.value)
+      (appends_label known.invariant_of-self.invariant.0)
+
+pub assembler-impl-Assembler-new_label-returns-clause-labels :
+    goal.assembler-impl-Assembler-new_label-returns-clause-labels-goal
+assembler-impl-Assembler-new_label-returns-clause-labels known =
+    grind_qf (opens_label (known.fields_of-self.is 1))
+
+pub assembler-impl-Assembler-place-invariant_of-self :
+    goal.assembler-impl-Assembler-place-invariant_of-self-goal
+assembler-impl-Assembler-place-invariant_of-self known = grind (usual, elements)
+
+pub assembler-impl-Assembler-place-returns-clause-appends :
+    goal.assembler-impl-Assembler-place-returns-clause-appends-goal
+assembler-impl-Assembler-place-returns-clause-appends known =
+    simp (← known.deref_mut.ensures.after, known.deref_mut.ensures.before, known.end-value,
+        known.end-self)
+      (rw (known.fields_of-self.is, known.fields_of-label.is)
+        (appends_nearest known.invariant_of-self.invariant.0 known.fields_of-label.index
+          (rw (known.fields_of-self.is, known.fields_of-label.is) at known.requires) _
+          λ fits. omega))
+
+pub assembler-impl-Assembler-place-returns-clause-labels :
+    goal.assembler-impl-Assembler-place-returns-clause-labels-goal
+assembler-impl-Assembler-place-returns-clause-labels known =
+    simp (← known.deref_mut.ensures.after, known.deref_mut.ensures.before, known.end-value,
+        known.end-self)
+      (rw (known.fields_of-self.is, known.fields_of-label.is)
+        (closes_label (known.fields_of-self.is 1) known.fields_of-label.index _
+          (rw (known.fields_of-self.is, known.fields_of-label.is) at known.requires)))
+
+pub assembler-impl-Assembler-refer-invariant_of-self :
+    goal.assembler-impl-Assembler-refer-invariant_of-self-goal
+assembler-impl-Assembler-refer-invariant_of-self known =
+    let old = known.fields_of-self.is 1 in
+    let valid = known.invariant_of-self.invariant.0 in
+    let whole = known.invariant_of-self.invariant.2 in
+    let written =
+      written_by {insts = lower (Relative known.args.op 0)} known.clear.ensures.empties
+        known.relative.ensures.value known.deref.ensures.value known.append.ensures.done
+        known.append.ensures.value in
+    let step : IsStep old
+        (draft known.if-not-append.self-bytes known.if-not-append.self-relocations
+          known.fields_of-self.jumps known.fields_of-self.labels)
+        (RefersToSymbol known.args.op known.args.symbol) =
+      elim known.if-not-append.branch [
+        | inl way ↦
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (step_refused valid whole (rw way.if-not-append.is at written)
+                way.refuse.ensures.bytes way.refuse.ensures.short way.refuse.ensures.long)
+        | inr way ↦
+            let here = rw way.if-not-append.is at written in
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (elim way.if-is_short.branch [
+                | inl short ↦
+                    let is_end : short.len-then-is_short.result ≡ length known.borrow-append.new =
+                      short.len-then-is_short.ensures.value in
+                    rw (short.self-relocations-is, short.push.ensures.value,
+                        short.relocation_at.ensures.value, short.offset.is, is_end,
+                        short.width.ensures.value, short.field_for-field.ensures.value)
+                      (step_refers valid whole known.args.op here known.args.symbol)
+                | inr long ↦ rw long.self-relocations-is (
+                    step_past valid whole known.args.op here
+                      (rw way.len.ensures.value at way.is_short.ensures.long long.if-is_short.is))
+              ])
+      ] in
+    record { invariant = (step.is_valid, known.invariant_of-self.invariant.1, step.is_whole) }
+
+pub assembler-impl-Assembler-refer-returns-clause-appends :
+    goal.assembler-impl-Assembler-refer-returns-clause-appends-goal
+assembler-impl-Assembler-refer-returns-clause-appends known =
+    let old = known.fields_of-self.is 1 in
+    let valid = known.invariant_of-self.invariant.0 in
+    let whole = known.invariant_of-self.invariant.2 in
+    let written =
+      written_by {insts = lower (Relative known.args.op 0)} known.clear.ensures.empties
+        known.relative.ensures.value known.deref.ensures.value known.append.ensures.done
+        known.append.ensures.value in
+    let step : IsStep old
+        (draft known.if-not-append.self-bytes known.if-not-append.self-relocations
+          known.fields_of-self.jumps known.fields_of-self.labels)
+        (RefersToSymbol known.args.op known.args.symbol) =
+      elim known.if-not-append.branch [
+        | inl way ↦
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (step_refused valid whole (rw way.if-not-append.is at written)
+                way.refuse.ensures.bytes way.refuse.ensures.short way.refuse.ensures.long)
+        | inr way ↦
+            let here = rw way.if-not-append.is at written in
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (elim way.if-is_short.branch [
+                | inl short ↦
+                    let is_end : short.len-then-is_short.result ≡ length known.borrow-append.new =
+                      short.len-then-is_short.ensures.value in
+                    rw (short.self-relocations-is, short.push.ensures.value,
+                        short.relocation_at.ensures.value, short.offset.is, is_end,
+                        short.width.ensures.value, short.field_for-field.ensures.value)
+                      (step_refers valid whole known.args.op here known.args.symbol)
+                | inr long ↦ rw long.self-relocations-is (
+                    step_past valid whole known.args.op here
+                      (rw way.len.ensures.value at way.is_short.ensures.long long.if-is_short.is))
+              ])
+      ] in
+    rw (known.end-self, known.fields_of-self.is) step.appends
+
+pub assembler-impl-Assembler-refer-returns-clause-size :
+    goal.assembler-impl-Assembler-refer-returns-clause-size-goal
+assembler-impl-Assembler-refer-returns-clause-size known =
+    let old = known.fields_of-self.is 1 in
+    let valid = known.invariant_of-self.invariant.0 in
+    let whole = known.invariant_of-self.invariant.2 in
+    let written =
+      written_by {insts = lower (Relative known.args.op 0)} known.clear.ensures.empties
+        known.relative.ensures.value known.deref.ensures.value known.append.ensures.done
+        known.append.ensures.value in
+    let step : IsStep old
+        (draft known.if-not-append.self-bytes known.if-not-append.self-relocations
+          known.fields_of-self.jumps known.fields_of-self.labels)
+        (RefersToSymbol known.args.op known.args.symbol) =
+      elim known.if-not-append.branch [
+        | inl way ↦
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (step_refused valid whole (rw way.if-not-append.is at written)
+                way.refuse.ensures.bytes way.refuse.ensures.short way.refuse.ensures.long)
+        | inr way ↦
+            let here = rw way.if-not-append.is at written in
+            rw (way.self-bytes-is, way.self-relocations-is)
+              (elim way.if-is_short.branch [
+                | inl short ↦
+                    let is_end : short.len-then-is_short.result ≡ length known.borrow-append.new =
+                      short.len-then-is_short.ensures.value in
+                    rw (short.self-relocations-is, short.push.ensures.value,
+                        short.relocation_at.ensures.value, short.offset.is, is_end,
+                        short.width.ensures.value, short.field_for-field.ensures.value)
+                      (step_refers valid whole known.args.op here known.args.symbol)
+                | inr long ↦ rw long.self-relocations-is (
+                    step_past valid whole known.args.op here
+                      (rw way.len.ensures.value at way.is_short.ensures.long long.if-is_short.is))
+              ])
+      ] in
+    rw (known.end-self, known.fields_of-self.is) step.is_brief
+
+pub assembler-push_shifted-loop-relocation-init :
+    goal.assembler-push_shifted-loop-relocation-init-goal
+assembler-push_shifted-loop-relocation-init known = record {
+  index = 0;
+  fits = omega;
+  rest_is = refl;
+  holds = search bounds;
+}
+
+pub assembler-push_shifted-loop-relocation-preserved :
+    goal.assembler-push_shifted-loop-relocation-preserved-goal
+assembler-push_shifted-loop-relocation-preserved known =
+    let relocation-same : known.into_iter.result ≡ known.args.relocations.now = grind_qf in
+    let relocation-loop = known.loop-relocation.invariant in
+    let relocation-steps : known.loop-relocation.relocation-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let relocation-item =
+      loops.counted_item relocation-loop relocation-same relocation-steps
+        known.in-Some.field-0.now in
+    loops.counted_step relocation-loop relocation-steps (grind (usual, common_steps))
+
+pub assembler-push_shifted-relocation_at-requires :
+    goal.assembler-push_shifted-relocation_at-requires-goal
+assembler-push_shifted-relocation_at-requires known =
+    let relocation-same : known.into_iter.result ≡ known.args.relocations.now = grind_qf in
+    let relocation-loop = known.loop-relocation.invariant in
+    let relocation-steps : known.loop-relocation.relocation-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let relocation-item =
+      loops.counted_item relocation-loop relocation-same relocation-steps
+        known.in-Some.field-0.now in
+    grind usual
+
+pub assembler-push_shifted-returns : goal.assembler-push_shifted-returns-goal
+assembler-push_shifted-returns known = grind (usual, common_steps)
+
+pub assembler-with_jumps-apply-requires : goal.assembler-with_jumps-apply-requires-goal
+assembler-with_jumps-apply-requires known =
+    let jump-same : known.into_iter.result ≡ known.args.jumps.now = grind_qf in
+    let jump-loop = known.loop-jump.invariant in
+    let jump-steps : known.loop-jump.jump-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let jump-item = loops.counted_item jump-loop jump-same jump-steps known.in-Some.field-0.now in
+    grind usual
+
+pub assembler-with_jumps-bound_offset-requires :
+    goal.assembler-with_jumps-bound_offset-requires-goal
+assembler-with_jumps-bound_offset-requires known =
+    let jump-same : known.into_iter.result ≡ known.args.jumps.now = grind_qf in
+    let jump-loop = known.loop-jump.invariant in
+    let jump-steps : known.loop-jump.jump-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let jump-test = loops.counted_inside jump-loop jump-same jump-steps in
+    let jump-item = loops.counted_item jump-loop jump-same jump-steps known.in-Some.field-0.now in
+    rw (known.target-2.ensures.value, jump-item)
+      (known.requires.bound jump-loop.index known.in-Some.field-0.now jump-test)
+
+pub assembler-with_jumps-loop-jump-preserved : goal.assembler-with_jumps-loop-jump-preserved-goal
+assembler-with_jumps-loop-jump-preserved known =
+    let jump-same : known.into_iter.result ≡ known.args.jumps.now = grind_qf in
+    let jump-loop = known.loop-jump.invariant in
+    let jump-holds = jump-loop.holds in
+    let jump-steps : known.loop-jump.jump-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let jump-test = loops.counted_inside jump-loop jump-same jump-steps in
+    let jump-item = loops.counted_item jump-loop jump-same jump-steps known.in-Some.field-0.now in
+    loops.counted_step jump-loop jump-steps
+      let address = label_offset known.args.labels.now in
+        let jump = known.in-Some.field-0.now in
+        let has_offset : address jump.target ≡ known.bound_offset.result =
+          rw (← known.target-2.ensures.value)
+            (ap offset_or_zero known.bound_offset.ensures.value) in
+        let next =
+          relocate-next address 0 known.args.jumps.now jump-loop.index jump known.args.bytes
+            jump-test in
+        (rw (add-one, next, ← jump-item, has_offset, ← jump-holds.0,
+              ← known.deref_mut.ensures.before, ← known.deref_mut.ensures.after)
+            known.apply.ensures.value,
+          grind_qf)
+
+pub assembler-with_jumps-returns : goal.assembler-with_jumps-returns-goal
+assembler-with_jumps-returns known = grind (usual, common_steps)

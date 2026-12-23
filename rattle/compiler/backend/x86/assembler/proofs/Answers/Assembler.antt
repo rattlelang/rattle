@@ -9,8 +9,8 @@ use Rattle.assembler.crate.needs {𝓁} as goal
 from Rattle.assembler.specs.Assembler use label_offset, offset_or_zero
 from Rattle.assembler.specs.Labels use AreAimed
 from Rattle.assembler.specs.Lemmas.Appends use
-    appends_instruction, appends_jump, appends_label, appends_label_at, appends_nearest,
-    finished_meets, valid_with_jump
+    appending, appends_label, appends_label_at, appends_nearest, finished_meets
+from Rattle.assembler.specs.Lemmas.Emits use appends_instruction, appends_jump, valid_with_jump
 from Rattle.assembler.specs.Lemmas.Joins use appends_code, valid_with_code
 from Rattle.assembler.specs.Lemmas.Labels use
     aimed_with, closes_label, complete_are_bound, empty_is_complete, open_is_unbound, opens_label,
@@ -55,7 +55,7 @@ assembler-impl-Assembler-append-returns-clause-appends known = elim known.if-is_
             known.bytes.ensures.value, way.push_shifted.ensures.value, is_end,
             way.relocations.ensures.value)
           (appends_code known.args.code.now known.invariant_of-self.invariant.0
-            way.relocations.ensures.are_inside))
+            way.relocations.ensures.are_inside tt))
   | inr way ↦ grind_qf
 ]
 
@@ -86,6 +86,10 @@ pub assembler-impl-Assembler-emit-returns-clause-size :
     goal.assembler-impl-Assembler-emit-returns-clause-size-goal
 assembler-impl-Assembler-emit-returns-clause-size known =
     grind (length-append, is_brief known.args.instruction)
+
+pub assembler-impl-Assembler-emit_atomic-returns-clause-appends :
+    goal.assembler-impl-Assembler-emit_atomic-returns-clause-appends-goal
+assembler-impl-Assembler-emit_atomic-returns-clause-appends known = grind (usual, appending)
 
 pub assembler-impl-Assembler-finish_short-copy_out-requires-clause-bound :
     goal.assembler-impl-Assembler-finish_short-copy_out-requires-clause-bound-goal

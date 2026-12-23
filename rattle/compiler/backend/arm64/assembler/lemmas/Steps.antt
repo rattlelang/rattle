@@ -1,0 +1,169 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What each of the assembler's functions that write an instruction leaves, from what the functions that it
+-- calls ensure.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.arm64.types use Inst
+from Rattle.assembler.specs.Assembler use
+    AddsAtMost, Appends, Draft, Fragment, IsCode, IsValid, Label, RefersToLabel, RefersToSymbol,
+    SIZE_LIMIT
+from Rattle.assembler.specs.Encoding use InRange
+from Rattle.assembler.specs.Here use field_for
+from Rattle.assembler.specs.Instructions use Instruction, Relative, RelativeOp
+from Rattle.assembler.specs.Lemmas.Appends use too_long, valid_with_bytes, with_bytes
+from Rattle.assembler.specs.Lemmas.Refusals use refusal
+from Rattle.assembler.specs.Lemmas.Writes use
+    IsRefused, appends_anything, appends_jumping, appends_referring, emits, no_bytes, valid_jumping,
+    valid_referring, valid_refused, with_relocations, written_brief, written_whole
+from Rattle.assembler.specs.Lowering use lower
+from Rattle.assembler.specs.Translated use are_words, bytes_if, words_for, words_of
+from Rattle.assembler.specs.Writes use MAX_BYTES, then_given
+from Rattle.object.specs.Code use little_endian, width
+from Rattle.object.specs.Lemmas.Relocate use length-little_endian
+from Rattle.object.types use relocation-Relocation as Relocation, symbol-Symbol as Symbol
+from native.List use length, length-append
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+abbrev all_of : Option (List Inst) → Option (List ℕ)
+all_of insts = words_of (then_given [] insts)
+
+-- The buffer was emptied, these instructions went into it, and their words went after the bytes.
+pub record Written (old : List ℕ) (insts : Option (List Inst)) (done : Bool) (new : List ℕ)
+    : Type 0 where
+  pub done_is : done ≡ are_words (all_of insts)
+  pub bytes_are : new ≡ old ++ bytes_if (all_of insts)
+
+pub written_by :
+    {old new : List ℕ} {insts : Option (List Inst)} {cleared given shown : List Inst} {done : Bool}
+    → cleared ≡ []
+    → given ≡ then_given cleared insts
+    → shown ≡ given
+    → done ≡ are_words (words_of shown)
+    → new ≡ old ++ bytes_if (words_of shown)
+    → Written old insts done new
+written_by is_empty is_given is_shown is_done are_bytes = record {
+  done_is = rw (is_shown, is_given, is_empty) at is_done;
+  bytes_are = rw (is_shown, is_given, is_empty) at are_bytes;
+}
+
+-- What had no range had no words.
+pub in_range_of : {old new : List ℕ} {insts : Option (List Inst)} {A : Type 0}
+    → Written old insts true new
+    → (insts ≡ none) ⊎ A
+    → A
+in_range_of written = elim [
+  | inl has_none ↦ absurd (grind_qf only (written.done_is, has_none))
+  | inr in_range ↦ in_range
+]
+
+pub record IsStep (old new : Draft) (fragment : Fragment) : Type 0 where
+  pub is_valid : IsValid new
+  pub is_whole : length new.code.bytes % 4 ≡ 0
+  pub appends : Appends old new fragment
+  pub is_brief : AddsAtMost old new MAX_BYTES
+
+mod _ {old : Draft} (valid : IsValid old) (whole : length old.code.bytes % 4 ≡ 0) where
+  whole_with : (more : List ℕ) → length more % 4 ≡ 0 → length (old.code.bytes ++ more) % 4 ≡ 0
+  whole_with more is_whole = omega only (length-append old.code.bytes more, whole, is_whole)
+
+  brief_with : (more : List ℕ)
+      → length more ≤ MAX_BYTES
+      → length (old.code.bytes ++ more) ≤ length old.code.bytes + MAX_BYTES
+  brief_with more is_brief = omega only (length-append old.code.bytes more, is_brief)
+
+  pub step_emits : (is_atomic : Bool) (i : Instruction) {new : List ℕ}
+      → Written old.code.bytes (words_for is_atomic i) true new
+      → InRange i
+      → IsStep old (record old { code.bytes = new }) (IsCode is_atomic i)
+  step_emits is_atomic i written in_range = rw written.bytes_are record {
+    is_valid = valid_with_bytes _ valid;
+    is_whole = whole_with _ (written_whole is_atomic i valid);
+    appends = emits is_atomic i valid in_range (sym written.done_is);
+    is_brief = brief_with _ (written_brief is_atomic i valid);
+  }
+
+  -- A word that traps, and a reference that says why.
+  pub step_refused :
+      {insts : Option (List Inst)} {fragment : Fragment} {between new : List ℕ} {word : ℕ}
+      {symbol : Symbol} {relocations : List (Relocation Symbol)}
+      → Written old.code.bytes insts false between
+      → new ≡ between ++ little_endian 4 word
+      → (length new < SIZE_LIMIT
+          → relocations ≡ old.code.relocations ++ [ refusal (length between) symbol ])
+      → (SIZE_LIMIT ≤ length new → relocations ≡ old.code.relocations)
+      → IsStep old
+          (record old { code = record { bytes = new; relocations = relocations } })
+          fragment
+  step_refused {insts} {word} {symbol} {relocations} written is_new short long =
+      let has_none = no_bytes (all_of insts) (sym written.done_is) in
+      let same = written.bytes_are ∙ rw has_none (append-nil old.code.bytes) in
+      let is_refused : IsRefused old (little_endian 4 word) symbol relocations = record {
+        short = rw (is_new, same) at short;
+        long = rw (is_new, same) at long;
+      } in
+      let size = length-little_endian 4 word in
+      rw (is_new, same)
+        record {
+          is_valid = valid_refused is_refused (omega only size) valid;
+          is_whole = whole_with (little_endian 4 word) (rw size refl);
+          appends = appends_anything is_refused;
+          is_brief = brief_with (little_endian 4 word) (omega only size);
+        }
+
+  mod _ (op : RelativeOp) {new : List ℕ}
+      (written : Written old.code.bytes (lower (Relative op 0)) true new) where
+    has_all : are_words (all_of (lower (Relative op 0))) ≡ true
+    has_all = sym written.done_is
+
+    abbrev reference : {T : Type 0} → T → Relocation T
+    reference target = record {
+      offset = length new - width (field_for op);
+      field = field_for op;
+      target = target;
+    }
+
+    pub step_refers : (symbol : Symbol)
+        → IsStep old
+            (record old {
+              code = record {
+                bytes = new;
+                relocations = old.code.relocations ++ [ reference symbol ];
+              };
+            })
+            (RefersToSymbol op symbol)
+    step_refers symbol = rw written.bytes_are record {
+      is_valid = valid_referring op valid has_all symbol;
+      is_whole = whole_with _ (written_whole false (Relative op 0) valid);
+      appends = appends_referring op valid has_all symbol;
+      is_brief = brief_with _ (written_brief false (Relative op 0) valid);
+    }
+
+    pub step_jumps : (label : Label)
+        → IsStep old
+            (record old { code.bytes = new; jumps = old.jumps ++ [ reference label ] })
+            (RefersToLabel op label)
+    step_jumps label = rw written.bytes_are record {
+      is_valid = valid_jumping op valid has_all label;
+      is_whole = whole_with _ (written_whole false (Relative op 0) valid);
+      appends = appends_jumping op valid has_all label;
+      is_brief = brief_with _ (written_brief false (Relative op 0) valid);
+    }
+
+    -- Past the limit nothing is noted, and nothing has to hold.
+    pub step_past : {fragment : Fragment}
+        → SIZE_LIMIT ≤ length new
+        → IsStep old (record old { code.bytes = new }) fragment
+    step_past is_long =
+        let is_long-here = rw written.bytes_are at is_long in
+        rw written.bytes_are record {
+          is_valid = valid_with_bytes _ valid;
+          is_whole = whole_with _ (written_whole false (Relative op 0) valid);
+          appends = too_long is_long-here;
+          is_brief = brief_with _ (written_brief false (Relative op 0) valid);
+        }

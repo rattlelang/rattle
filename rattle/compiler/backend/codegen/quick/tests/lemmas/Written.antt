@@ -73,9 +73,9 @@ subtracting_is_written = record {
   is_emitted = λ linked x86 entry loaded start.
       let before = first x86 subtracting entry start in
       let (subtracts, rest) =
-        first_instruction linked entry (Alu Sub Rdi (Reg Rsi)) [ 0x48, 0x8b, 0xc7, 0xc3 ] tt
+        first_instruction x86.is_for entry (Alu Sub Rdi (Reg Rsi)) [ 0x48, 0x8b, 0xc7, 0xc3 ] tt
           loaded.has_text in
-      let (copies, last) = first_instruction linked _ (Mov Rax (Reg Rdi)) [ 0xc3 ] tt rest in
+      let (copies, last) = first_instruction x86.is_for _ (Mov Rax (Reg Rdi)) [ 0xc3 ] tt rest in
       let is_word = x86.follows.are_words start.registers in
       let difference = wrap (before.register Rdi + negate (before.register Rsi + 0)) in
       (_,
@@ -87,7 +87,7 @@ subtracting_is_written = record {
                   λ _.
                     computes _ copies (tt, refl) (λ _. refl)
                       λ _. is_silent (leftovers before difference) (
-                        leaves (first_instruction linked _ Ret [] tt last).0
+                        leaves (first_instruction x86.is_for _ Ret [] tt last).0
                           (record { stack = refl; saved = refl; bytes = refl })
                           (is_difference _ _ (is_word Rdi) (is_word Rsi),
                             settled-unknown _ (is_word Rdx),
@@ -107,7 +107,7 @@ promoted_is_written = record {
   is_emitted = λ linked x86 entry loaded start.
       let before = first x86 promoted entry start in
       let (copies, last) =
-        first_instruction linked entry (Mov Rax (Reg Rdi)) [ 0xc3 ] tt loaded.has_text in
+        first_instruction x86.is_for entry (Mov Rax (Reg Rdi)) [ 0xc3 ] tt loaded.has_text in
       let is_word = x86.follows.are_words start.registers in
       (_,
         is_emitted x86 promoted entry start NoHead (λ _ _ _ never. absurd never) 2
@@ -115,7 +115,7 @@ promoted_is_written = record {
             (is_silent (λ _. 0)
               (computes _ copies (tt, refl) (λ _. refl)
                 λ _. is_silent (leftovers before (before.register Rdi)) (
-                  leaves (first_instruction linked _ Ret [] tt last).0
+                  leaves (first_instruction x86.is_for _ Ret [] tt last).0
                     (record { stack = refl; saved = refl; bytes = refl })
                     (omega only (settled-came (before.register Rdi % 2 ^ 64) 0, is_word Rdi),
                       settled-unknown _ (is_word Rdx),
@@ -176,7 +176,7 @@ mod _ (linked : Linked) (x86 : X86 linked) (entry : ℕ)
       sized step
   one_round it same =
       let (writes, rest) =
-        first_instruction linked entry (Store Bits64 (above Rdi 0) Rsi) [ 0xeb, 0xfb ] grind_qf
+        first_instruction x86.is_for entry (Store Bits64 (above Rdi 0) Rsi) [ 0xeb, 0xfb ] grind_qf
           loaded.has_text in
       let is_word = x86.follows.are_words start.registers in
       let is_low : entry + 5 < 2 ^ 47 = loaded.has_text.in_user_space in

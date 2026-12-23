@@ -5,7 +5,7 @@
 
 from Prim.Native.Nat use max, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use Binds, Fragment, Is, Label, Placement, label_address, ◌▹◌
-from Rattle.assembler.specs.Follows use AllPass, HasCode
+from Rattle.assembler.specs.Follows use AllPass, HasX86Code
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use
     Core, compared, compute, effective, exchanged, load, set_flags, set_register
@@ -52,7 +52,7 @@ HasDefault {linked} it bytes = load 8 (settings_address linked + 16) bytes ≡ i
 pub record IsSwap (image : Image) (word : ℕ) (Then : (old : ℕ) → Goal) (pc : ℕ) (s : Core)
     : Type 0 where
   pub at : Placement
-  pub has_code : HasCode image at.image
+  pub has_code : HasX86Code image at.image
   pub place : Address
   pub register : Register
   pub next : ℕ
@@ -65,7 +65,7 @@ pub record IsSwap (image : Image) (word : ℕ) (Then : (old : ℕ) → Goal) (pc
 pub record IsExchange (image : Image) (word new : ℕ) (Then : (old : ℕ) → Goal) (pc : ℕ) (s : Core)
     : Type 0 where
   pub at : Placement
-  pub has_code : HasCode image at.image
+  pub has_code : HasX86Code image at.image
   pub place : Address
   pub register : Register
   pub next : ℕ
@@ -77,7 +77,7 @@ pub record IsExchange (image : Image) (word new : ℕ) (Then : (old : ℕ) → G
 -- It stores 0 in this word, which the thread won't read.
 pub record IsClearing (image : Image) (word : ℕ) (Then : Goal) (pc : ℕ) (s : Core) : Type 0 where
   pub at : Placement
-  pub has_code : HasCode image at.image
+  pub has_code : HasX86Code image at.image
   pub place : Address
   pub register : Register
   pub next : ℕ

@@ -9,6 +9,20 @@ from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
 use Rattle.x64_backend.crate.needs {𝓁} as goal
 from Rattle.x64_refinement.specs.Internal.Memory.Routines use RemainderRoutine
 
+pub number-remainder-divide-returns-clause-appends :
+    goal.number-remainder-divide-returns-clause-appends-goal
+number-remainder-divide-returns-clause-appends known =
+    with_label _ known.new_label-double.result known.new_label-double.ensures.appends (
+      with_label _ known.new_label-subtract.result known.new_label-subtract.ensures.appends (
+        with_label _ known.new_label-halve.result known.new_label-halve.ensures.appends (
+          with_label _ known.label-to_done.result known.new_label-done.ensures.appends (
+            known.split_signs.ensures.appends
+            ▸ known.skip_if_invalid.ensures.appends
+            ▸ known.long_division.ensures.appends
+            ▸ (rw (← known.label-to_done.ensures.value) at known.bind.ensures.appends)
+            ▸ known.emit.ensures.appends
+            ▸ known.emit-2.ensures.appends))))
+
 pub number-remainder-impl-Codegen-a-mul_add-returns :
     goal.number-remainder-impl-Codegen-a-mul_add-returns-goal
 number-remainder-impl-Codegen-a-mul_add-returns known = grind (usual, appending)

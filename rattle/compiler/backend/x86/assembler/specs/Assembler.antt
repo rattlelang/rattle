@@ -4,16 +4,17 @@
 -- What an assembler has written, in terms of where its code ends up.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.assembler.specs.Encoding use InRange, encode, number
+from Rattle.assembler.specs.Encoding use InRange
+pub from Rattle.assembler.specs.Here use CanBind, SIZE_LIMIT, field_for
 from Rattle.assembler.specs.Instructions use
-    Instruction, Jump, JumpIndirect, LeaWide, LoadAddress, Rax, Register, Relative, RelativeOp, Rorx
+    Instruction, Jump, JumpIndirect, LeaWide, LoadAddress, Rax, Register, Relative, RelativeOp,
+    Rorx
 from Rattle.assembler.specs.Loaded use
     HasText, IsLoaded, IsUserAddress, Linked, displace, rotate_right
 from Rattle.base.specs.Text use Bytes
 from Rattle.object.specs.Code use AreInside, Code, relocate
 from Rattle.object.types use
-    Address, Near, relocation-Field as Field, relocation-Relocation as Relocation,
-    symbol-Symbol as Symbol
+    relocation-Relocation as Relocation, symbol-Symbol as Symbol
 from native.List use get_elem?, length
 from std.Bool use Bool, false, true
 from std.List use List, []
@@ -45,11 +46,11 @@ pub record IsValid (draft : Draft) : Type 0 where
   pub jumps : AreInside draft.jumps (length draft.code.bytes)
   pub labels : (label : Label) (offset : ℕ)
       → get_elem? draft.labels label ≡ Some (Some offset)
-      → (offset ≤ length draft.code.bytes) × (offset < 2 ^ 31)
+      → (offset ≤ length draft.code.bytes) × CanBind offset
 
 abbrev pub HasLabels : Linked → (base : ℕ) (offset : Label → ℕ) → Type 0
 HasLabels image base offset =
-    (label : Label) → (base + offset label ≤ image.end) × (offset label < 2 ^ 31)
+    (label : Label) → (base + offset label ≤ image.end) × CanBind (offset label)
 
 -- Where the finished code is loaded, and where its labels are.
 pub record Placement : Type 0 where
@@ -65,7 +66,7 @@ pub record IsPlaced (at : Placement) (draft : Draft) : Type 0 where
   pub labels_agree : (label : Label) (offset : ℕ)
       → get_elem? draft.labels label ≡ Some (Some offset)
       → at.offset label ≡ offset
-  pub is_short : length draft.code.bytes < 2 ^ 31  -- longer code can't be finished
+  pub is_short : length draft.code.bytes < SIZE_LIMIT  -- longer code can't be finished
 
 -- ## Fragments
 
@@ -106,10 +107,24 @@ pub record ◌▹◌ (First Rest : Fragment) (at : Placement) (from to : ℕ) : 
   pub first : First at from middle
   pub rest : Rest at middle to
 
-pub record Is (i : Instruction) (at : Placement) (from to : ℕ) : Type 0 where
-  pub has_text : HasText at.image.text from (encode i)
-  pub ends : to ≡ from + length (encode i)
+-- Kept closed: a tactic that reads whole routines would use this fact of each instruction.
+unfoldable pub Advances : (from to : ℕ) → Type 0
+Advances from to = from < to
+
+pub record IsCode (is_atomic : Bool) (i : Instruction) (at : Placement) (from to : ℕ)
+    : Type 0 where
+  pub has_text : HasText at.image.text from (at.image.translation.bytes_of is_atomic i)
+  pub ends : to ≡ from + length (at.image.translation.bytes_of is_atomic i)
   pub in_range : InRange i
+  pub can_be_here : at.image.translation.can_be_at is_atomic from i ≡ true
+  pub advances : Advances from to
+
+abbrev pub Is : Instruction → Fragment
+Is i = IsCode false i
+
+-- An instruction that makes an atomic access.
+abbrev pub IsSynced : Instruction → Fragment
+IsSynced i = IsCode true i
 
 abbrev pub RefersTo : RelativeOp → (address : ℕ) → Fragment
 RefersTo op address at from to =
@@ -183,10 +198,6 @@ pub data RefersToAddress (op : RelativeOp) (address : ℕ) (at : Placement) (fro
 
 abbrev pub RefersToSymbol : RelativeOp → Symbol → Fragment
 RefersToSymbol op symbol at = RefersToAddress op (at.image.address symbol) at
-
-abbrev pub field_for : RelativeOp → Field
-field_for (LoadAddress r) = Address (number r)
-field_for _ = Near
 
 -- ## Joining two assemblers
 

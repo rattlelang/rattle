@@ -1,0 +1,260 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- For the proofs of `words.rt` and `assembler.rt`.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64.specs.Codec use encode
+from Rattle.arm64.types use Inst
+from Rattle.assembler.specs.Assembler use
+    Appends, Draft, Fragment, IsCode, IsValid, Label, RefersToLabel, RefersToSymbol, SIZE_LIMIT
+from Rattle.assembler.specs.Encoding use InRange
+from Rattle.assembler.specs.Here use field_for
+from Rattle.assembler.specs.Instructions use Instruction, Relative, RelativeOp
+from Rattle.assembler.specs.Lemmas.Appends use too_long, valid_with_bytes, with_bytes
+from Rattle.assembler.specs.Lemmas.Emits use
+    appends_code_of, appends_jump, are_whole, valid_with_jump
+from Rattle.assembler.specs.Lemmas.Fills use HasWords, length-relative, relative
+from Rattle.assembler.specs.Lemmas.Refusals use appends_refused, refusal, valid_with_refusal
+from Rattle.assembler.specs.Lemmas.Sizes use is_brief
+from Rattle.assembler.specs.Lemmas.Symbols use appends_reference, valid_with_reference
+from Rattle.assembler.specs.Lowering use lower
+from Rattle.assembler.specs.Translated use
+    are_words, before, bytes_if, bytes_in, four_bytes, words_for, words_in, words_of
+from Rattle.assembler.specs.Writes use MAX_BYTES, then_given
+from Rattle.object.specs.Code use little_endian, width
+from Rattle.object.types use relocation-Relocation as Relocation, symbol-Symbol as Symbol
+from native.Bool use eqb, ltb
+from native.List use get_elem?, length, length-append, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- ## Words, one after another
+
+-- So far each instruction had a word.
+abbrev pub go_on : Option (List ℕ) → Bool
+go_on none = false
+go_on (some _) = true
+
+small : (word : ℕ) → word < 2 ^ 32 → ltb word (2 ^ 32) ≡ true
+small word is_small = grind_qf only is_small
+
+four_are : (word : ℕ) → four_bytes word ≡ little_endian 4 word
+unfolding little_endian
+four_are word = grind_qf
+
+pub record Goes (insts : List Inst) (count word : ℕ) : Type 0 where
+  pub still : go_on (words_of (take (suc count) insts)) ≡ true
+  pub bytes :
+      bytes_if (words_of (take (suc count) insts))
+      ≡ bytes_if (words_of (take count insts)) ++ little_endian 4 word
+
+pub next_word : (insts : List Inst) (count : ℕ) (inst : Inst) (word : ℕ)
+    → get_elem? insts count ≡ some inst
+    → encode inst ≡ some word
+    → word < 2 ^ 32
+    → go_on (words_of (take count insts)) ≡ true
+    → Goes insts count word
+next_word [] _ _ _ never _ _ _ = absurd (cc only never)
+next_word (first ∷ rest) zero inst word is_inst is_word is_small _ =
+    let same : encode first ≡ some word = grind_qf only (is_inst, is_word) in
+    record {
+      still = rw (same, small word is_small) refl;
+      bytes = rw (same, small word is_small) (append-nil _ ∙ four_are word);
+    }
+next_word (first ∷ rest) (suc count) inst word is_inst is_word is_small so_far =
+    by_first (next_word rest count inst word is_inst is_word is_small) (encode first) refl so_far
+  where
+    by_first :
+        (go_on (words_of (take count rest)) ≡ true → Goes rest count word)
+        → (its : Option ℕ) → encode first ≡ its
+        → go_on (before its (words_of (take count rest))) ≡ true
+        → Goes (first ∷ rest) (suc count) word
+    by_first _ none _ never = absurd (cc only never)
+    by_first onward (some own) is_own so_far =
+        by_size (ltb own (2 ^ 32)) refl (words_of (take count rest)) refl so_far
+      where
+        by_size : (is_word_size : Bool)
+            → ltb own (2 ^ 32) ≡ is_word_size
+            → (others : Option (List ℕ)) → words_of (take count rest) ≡ others
+            → go_on (before (some own) others) ≡ true
+            → Goes (first ∷ rest) (suc count) word
+        by_size _ _ none _ never = absurd (cc only never)
+        by_size false is_large (some _) _ never = absurd (grind_qf only (is_large, never))
+        by_size true is_size (some words) is_rest _ =
+            with_later is_size is_rest (onward (rw is_rest refl)) (words_of (take (suc count) rest))
+              refl
+          where
+            with_later :
+                ltb own (2 ^ 32) ≡ true
+                → words_of (take count rest) ≡ some words
+                → Goes rest count word
+                → (all : Option (List ℕ)) → words_of (take (suc count) rest) ≡ all
+                → Goes (first ∷ rest) (suc count) word
+            with_later _ _ later none is_none = absurd (grind_qf only (later.still, is_none))
+            with_later is_size is_rest later (some all) is_all = record {
+              still = rw (is_own, is_all, is_size) refl;
+              bytes =
+                  rw (is_own, is_all, is_rest, is_size)
+                    (ap (four_bytes own ++◌) (rw (is_all, is_rest) at later.bytes));
+            }
+
+-- One that has none stops them all.
+pub no_word : (insts : List Inst) (count : ℕ) (inst : Inst)
+    → get_elem? insts count ≡ some inst
+    → encode inst ≡ none
+    → words_of insts ≡ none
+no_word [] _ _ never _ = absurd (cc only never)
+no_word (first ∷ rest) zero inst is_inst has_none =
+    let same : encode first ≡ none = grind_qf only (is_inst, has_none) in rw same refl
+no_word (first ∷ rest) (suc count) inst is_inst has_none =
+    rw (no_word rest count inst is_inst has_none) (stops (encode first))
+  where
+    stops : (its : Option ℕ) → before its none ≡ none
+    stops none = refl
+    stops (some _) = refl
+
+-- Each has had one, and there is at least one.
+pub all_words : (insts : List Inst)
+    → eqb (length insts) 0 ≡ false
+    → go_on (words_of insts) ≡ true
+    → are_words (words_of insts) ≡ true
+all_words [] never _ = absurd (cc only never)
+all_words (first ∷ rest) _ so_far = by_both (encode first) (words_of rest) so_far
+  where
+    by_size : (word : ℕ) (words : List ℕ) (is_word_size : Bool)
+        → go_on (cond is_word_size (some (word ∷ words)) none) ≡ true
+        → are_words (cond is_word_size (some (word ∷ words)) none) ≡ true
+    by_size _ _ true _ = refl
+    by_size _ _ false never = absurd (cc only never)
+
+    by_both : (its : Option ℕ) (others : Option (List ℕ))
+        → go_on (before its others) ≡ true
+        → are_words (before its others) ≡ true
+    by_both none _ never = absurd (cc only never)
+    by_both (some _) none never = absurd (cc only never)
+    by_both (some word) (some words) so_far = by_size word words (ltb word (2 ^ 32)) so_far
+
+-- ## One instruction
+
+-- The list was empty before. One that stays empty has no words either.
+pub record IsAll (given : Option (List Inst)) : Type 0 where
+  pub done : are_words (words_of (then_given [] given)) ≡ are_words (words_in given)
+  pub bytes : bytes_if (words_of (then_given [] given)) ≡ bytes_if (words_in given)
+
+pub is_all : (given : Option (List Inst)) → IsAll given
+is_all none = record { done = refl; bytes = refl }
+is_all (some _) = record { done = refl; bytes = refl }
+
+pub no_bytes : (words : Option (List ℕ)) → are_words words ≡ false → bytes_if words ≡ []
+no_bytes none _ = refl
+no_bytes (some []) _ = refl
+no_bytes (some (_ ∷ _)) never = absurd (cc only never)
+
+mod _ {draft : Draft} (is_atomic : Bool) (i : Instruction) (valid : IsValid draft) where
+  abbrev written : List ℕ
+  written = bytes_if (words_of (then_given [] (words_for is_atomic i)))
+
+  pub emits :
+      InRange i
+      → are_words (words_of (then_given [] (words_for is_atomic i))) ≡ true
+      → Appends draft (with_bytes draft written) (IsCode is_atomic i)
+  emits in_range has_all =
+      let same = is_all (words_for is_atomic i) in
+      rw same.bytes
+        (appends_code_of is_atomic i (grind_qf only (same.done, has_all)) in_range valid)
+
+  pub written_whole : length written % 4 ≡ 0
+  written_whole = rw (is_all (words_for is_atomic i)).bytes (are_whole is_atomic i)
+
+  pub written_brief : length written ≤ MAX_BYTES
+  written_brief = rw (is_all (words_for is_atomic i)).bytes (is_brief is_atomic i)
+
+  pub nothing_written :
+      are_words (words_of (then_given [] (words_for is_atomic i))) ≡ false → written ≡ []
+  nothing_written has_none = no_bytes _ has_none
+
+mod _ {draft : Draft} (op : RelativeOp) (valid : IsValid draft)
+    (has_all : are_words (words_of (then_given [] (lower (Relative op 0)))) ≡ true) where
+  has_words : HasWords false (Relative op 0)
+  has_words = grind_qf only ((is_all (lower (Relative op 0))).done, has_all)
+
+  abbrev placeholder : List ℕ
+  placeholder = bytes_if (words_of (then_given [] (lower (Relative op 0))))
+
+  same_bytes : placeholder ≡ relative op 0
+  same_bytes = (is_all (lower (Relative op 0))).bytes
+
+  abbrev field_offset : ℕ
+  field_offset = length (draft.code.bytes ++ placeholder) - width (field_for op)
+
+  pub field_fits : width (field_for op) ≤ length (draft.code.bytes ++ placeholder)
+  field_fits =
+      rw same_bytes
+        (omega only (length-append draft.code.bytes (relative op 0), length-relative op has_words))
+
+  abbrev jumping : Label → Draft
+  jumping label = record (with_bytes draft placeholder) {
+    jumps =
+        draft.jumps ++ [ record { offset = field_offset; field = field_for op; target = label } ];
+  }
+
+  pub valid_jumping : (label : Label) → IsValid (jumping label)
+  valid_jumping label = rw same_bytes (valid_with_jump op has_words valid label)
+
+  pub appends_jumping : (label : Label) → Appends draft (jumping label) (RefersToLabel op label)
+  appends_jumping label = rw same_bytes (appends_jump op has_words valid label)
+
+  abbrev referring : Symbol → Draft
+  referring symbol = record (with_bytes draft placeholder) {
+    code.relocations =
+        draft.code.relocations
+        ++ [ record { offset = field_offset; field = field_for op; target = symbol } ];
+  }
+
+  pub valid_referring : (symbol : Symbol) → IsValid (referring symbol)
+  valid_referring symbol = rw same_bytes (valid_with_reference op symbol has_words valid)
+
+  pub appends_referring :
+      (symbol : Symbol) → Appends draft (referring symbol) (RefersToSymbol op symbol)
+  appends_referring symbol = rw same_bytes (appends_reference op symbol has_words valid)
+
+-- ## Refusals
+
+-- What `refuse` leaves of a draft.
+pub record IsRefused (old : Draft) (word : List ℕ) (symbol : Symbol)
+    (relocations : List (Relocation Symbol)) : Type 0 where
+  pub short :
+      length (old.code.bytes ++ word) < SIZE_LIMIT
+      → relocations ≡ old.code.relocations ++ [ refusal (length old.code.bytes) symbol ]
+  pub long : SIZE_LIMIT ≤ length (old.code.bytes ++ word) → relocations ≡ old.code.relocations
+
+abbrev pub with_relocations : Draft → (word : List ℕ) → List (Relocation Symbol) → Draft
+with_relocations old word relocations = record (with_bytes old word) {
+  code.relocations = relocations;
+}
+
+mod _ {old : Draft} {word : List ℕ} {symbol : Symbol} {relocations : List (Relocation Symbol)}
+    (is_refused : IsRefused old word symbol relocations) where
+  sizes :
+      (length (old.code.bytes ++ word) < SIZE_LIMIT)
+      ⊎ (SIZE_LIMIT ≤ length (old.code.bytes ++ word))
+  sizes = omega
+
+  pub valid_refused :
+      4 ≤ length word → IsValid old → IsValid (with_relocations old word relocations)
+  valid_refused has_room valid = elim sizes [
+    | inl is_short ↦ rw (is_refused.short is_short) (valid_with_refusal word symbol has_room valid)
+    | inr is_long ↦ rw (is_refused.long is_long) (valid_with_bytes word valid)
+  ]
+
+  pub appends_anything :
+      {fragment : Fragment} → Appends old (with_relocations old word relocations) fragment
+  appends_anything {fragment} = elim sizes [
+    | inl is_short ↦
+        rw (is_refused.short is_short) (appends_refused word symbol {fragment = fragment})
+    | inr is_long ↦ too_long is_long
+  ]

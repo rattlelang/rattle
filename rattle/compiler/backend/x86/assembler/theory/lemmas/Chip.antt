@@ -4,9 +4,12 @@
 -- x86-64 does what `Machine.antt` says.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.assembler.specs.Assembler use Is, Placement
-from Rattle.assembler.specs.Encoding use number, xmm_number
-from Rattle.assembler.specs.Follows use Allows, Follows, HasCode, Shows, Suits
+from Rattle.assembler.specs.Assembler use IsCode, Placement
+from Rattle.assembler.specs.Encoding use Translation, encode, number, on_x86, xmm_number
+from Rattle.assembler.specs.Follows use
+    Allows, Follows, FollowsEach, HasCode, Shows, Suits, Synchronizes, each_follows,
+    each_synchronizes
+from Rattle.assembler.specs.Loaded use HasText
 from Rattle.assembler.specs.Machine use
     CanExecute, Core, Flags, MayGive, access_of, destination, execute
 from Rattle.assembler.types use
@@ -43,6 +46,7 @@ from X86.Init use [], if◌then◌else◌, ◌∷◌
 from X86.Std.BitVec use toNat_lt
 from X86User.Machine.UserConfig use Supports
 from native.Bool use eqb
+from native.List use length
 from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, subst⁻¹, transport, ◌∙◌, ◌≡◌
@@ -217,7 +221,8 @@ mod _ (host : Host) where
       low_bytes false whole low high same = omega
 
   mod _ (extended : HasExtensions host) (image : Image) (at : Placement) (rights : Rights)
-      (i : Instruction) (from to : ℕ) (registers : Registers) where
+      (i : Instruction) (from to : ℕ) (registers : Registers) {is_atomic : Bool}
+      (is_x86 : at.image.translation ≡ on_x86) where
     abbrev EndsAs : Core → Cpu Registers → Type 0
     EndsAs s after =
         (result : ℕ) × MayGive i s result
@@ -237,23 +242,29 @@ mod _ (host : Host) where
 
     is_decoded : (c : State.Core) (flags : Flags)
         → HasCode image at.image
-        → Is i at from to
+        → IsCode is_atomic i at from to
         → ((address n : ℕ) → image.bytes address ≡ some n → n < 256)
         → CanExecute i to (seen c flags)
         → Execute.HasInst host image from (to_inst i) to
     is_decoded c flags has_code code has_bytes can =
-        subst⁻¹ (Execute.HasInst host image from (to_inst i)) code.ends (
+        let text : HasText at.image.text from (encode i) =
+          subst (λ (t : Translation). HasText at.image.text from (t.bytes_of is_atomic i)) is_x86
+            code.has_text in
+        let ends : to ≡ from + length (encode i) =
+          subst (λ (t : Translation). to ≡ from + length (t.bytes_of is_atomic i)) is_x86
+            code.ends in
+        subst⁻¹ (Execute.HasInst host image from (to_inst i)) ends (
           has_inst host image from i code.in_range
             (λ same. subst (λ it. CanExecute it to (seen c flags)) same can)
             (λ same. subst (λ it. CanExecute it to (seen c flags)) same can)
-            (can_run host extended i) code.has_text.in_user_space
+            (can_run host extended i) text.in_user_space
             λ j is_index.
-              let found = has_code (from + j) _ (code.has_text.byte j is_index) in
+              let found = has_code (from + j) _ (text.byte j is_index) in
               (found.0, found.1, has_bytes (from + j) _ found.0))
 
     runs_seen : (c : State.Core) (flags : Flags)
         → HasCode image at.image
-        → Is i at from to
+        → IsCode is_atomic i at from to
         → Rows.Shows host view c from (with_bytes registers c.mem)
         → IsSound c flags
         → Runs (seen c flags)
@@ -292,7 +303,7 @@ mod _ (host : Host) where
 
     runs : (s : Core)
         → HasCode image at.image
-        → Is i at from to
+        → IsCode is_atomic i at from to
         → Shows (x86_chip host) registers from s
         → ((address : ℕ) → s.bytes address < 256)
         → Runs s
@@ -314,11 +325,20 @@ mod _ (host : Host) where
             })
             (record { words = are_words registers; bytes = are_bytes; flags = agrees }))
 
-  pub x86_follows : HasExtensions host → Follows (x86_chip host)
-  x86_follows extended = record {
+  -- x86 takes one step for each instruction.
+  pub x86_follows_each : HasExtensions host → FollowsEach (x86_chip host)
+  x86_follows_each extended = record {
+    is_x86 = refl;
     are_words = are_words;
     are_halves = λ _ _. omega;
     has_unknown_flags =
         λ registers. (known registers.flags, Known-known registers.flags, agrees_unknown);
-    executes = runs extended;
+    executes = λ image at rights i from to registers s is_x86 has_code code shows bytes.
+        runs extended image at rights i from to registers is_x86 s has_code code shows bytes;
   }
+
+  pub x86_follows : HasExtensions host → Follows (x86_chip host)
+  x86_follows extended = each_follows (x86_follows_each extended)
+
+  pub x86_synchronizes : HasExtensions host → Synchronizes (x86_chip host)
+  x86_synchronizes extended = each_synchronizes (x86_follows_each extended)

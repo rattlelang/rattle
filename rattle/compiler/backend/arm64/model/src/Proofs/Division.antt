@@ -1,0 +1,290 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The arithmetic of division: signs, and one bit at a time.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.assembler.specs.Machine
+from Rattle.assembler.specs.Machine use negate_if, signed_div, signed_rem
+from RattleArm64.Arithmetic use magnitude, negated, signed_quotient
+from RattleLemmas.Proofs.Numbers use mul-add-div_of_lt, mul-add-mod_of_lt
+from native.Bool use eqb, leb
+from native.Nat use
+    add-mul, div-add-mod', div-le_self, div-lt_iff_lt-mul, mod-lt, mod-mul-mod, mul-add,
+    mul-le-mul_right, mul_assoc, mul_comm, mul_left_comm, pow-add, pow-suc, suc-mul
+from std.Bool use Bool, cond, false, true
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A long division, with the bits of the dividend that are still to come above those of the quotient that are
+-- there. `done` of 64 are.
+pub record Halfway (dividend divisor low high done : ℕ) : Type 0 where
+  pub rest : ℕ
+  pub quotient : ℕ
+  pub left : ℕ
+  pub is_left : left + done ≡ 64
+  pub is_low : low ≡ rest * 2 ^ done + quotient
+  pub quotient_fits : quotient < 2 ^ done
+  pub rest_fits : rest < 2 ^ left
+  pub is_dividend : (divisor * quotient + high) * 2 ^ left + rest ≡ dividend
+  pub is_high : high < divisor
+
+pub starts : (low high divisor : ℕ)
+    → low < 2 ^ 64
+    → high < divisor
+    → Halfway (high * 2 ^ 64 + low) divisor low high 0
+starts low high divisor is_low is_high = record {
+  rest = low;
+  quotient = 0;
+  left = 64;
+  is_left = refl;
+  is_low = omega;
+  quotient_fits = omega;
+  rest_fits = is_low;
+  is_dividend = omega;
+  is_high = is_high;
+}
+
+pub finishes : {dividend divisor low high : ℕ}
+    → Halfway dividend divisor low high 64
+    → (low ≡ dividend / divisor) × (high ≡ dividend % divisor)
+finishes {dividend} {divisor} {low} {high} h =
+    let none : h.left ≡ 0 = omega only h.is_left in
+    let rest : h.rest ≡ 0 = omega only (subst (λ left. h.rest < 2 ^ left) none h.rest_fits) in
+    let is_low : low ≡ h.quotient = omega only (h.is_low, rest) in
+    let parts : dividend ≡ low * divisor + high =
+      sym h.is_dividend
+      ∙ rw (none, rest) (omega only (mul_comm divisor h.quotient, ap (λ n. n * divisor) is_low)) in
+    (sym (ap (λ n. n / divisor) parts ∙ mul-add-div_of_lt low h.is_high),
+      sym (ap (λ n. n % divisor) parts ∙ mul-add-mod_of_lt low h.is_high))
+
+-- The bit that comes out of the low half, and whether the divisor goes into the high half with it.
+abbrev pub bit_out : (low : ℕ) → ℕ
+bit_out low = low / 2 ^ 63
+
+abbrev pub goes_in : (low high divisor : ℕ) → Bool
+goes_in low high divisor = leb divisor (2 * high + bit_out low)
+
+-- The low half as it moves: `rest` loses its top bit, and what is below goes up by one.
+record Moves (low p q rest quotient : ℕ) : Type 0 where
+  bit : ℕ
+  later : ℕ
+  is_rest : rest ≡ bit * q + later
+  later_fits : later < q
+  is_bit : bit < 2
+  is_out : bit_out low ≡ bit
+  is_moved : 2 * low % 2 ^ 64 ≡ later * (p * 2) + 2 * quotient
+
+moves : (low p q rest quotient : ℕ)
+    → q * p ≡ 2 ^ 63
+    → low ≡ rest * p + quotient
+    → quotient < p
+    → rest < q * 2
+    → Moves low p q rest quotient
+moves low p q rest quotient whole is_low quotient_fits rest_fits =
+    let bit = rest / q in
+    let later = rest % q in
+    let some : 0 < q = omega only rest_fits in
+    let later_fits : later < q = mod-lt rest some in
+    let is_rest : rest ≡ bit * q + later = sym (div-add-mod' rest q) in
+    let is_bit : bit < 2 = (div-lt_iff_lt-mul some).1 (omega only rest_fits) in
+    let spread : rest * p ≡ bit * (q * p) + later * p =
+      ap (λ n. n * p) is_rest
+      ∙ add-mul (bit * q) later p
+      ∙ ap (λ n. n + later * p) (mul_assoc bit q p) in
+    let turned : rest * p ≡ bit * 2 ^ 63 + later * p =
+      spread ∙ ap (λ n. bit * n + later * p) whole in
+    let next : suc later * p ≤ q * p = mul-le-mul_right p later_fits in
+    let below : later * p + p ≤ 2 ^ 63 =
+      omega only (whole, next, add-mul later 1 p, suc-mul later p) in
+    let doubled : later * (p * 2) ≡ later * p * 2 = sym (mul_assoc later p 2) in
+    record {
+      bit = bit;
+      later = later;
+      is_rest = is_rest;
+      later_fits = later_fits;
+      is_bit = is_bit;
+      is_out = omega only (is_low, turned, below, quotient_fits);
+      is_moved = omega only (is_low, turned, below, quotient_fits, doubled, is_bit);
+    }
+
+-- The high half and the quotient, if the divisor goes in and if it doesn't.
+turns : (divisor quotient high bit q : ℕ) (goes : Bool)
+    → leb divisor (2 * high + bit) ≡ goes
+    → (divisor * (2 * quotient + cond goes 1 0) + (2 * high + bit - cond goes divisor 0)) * q
+      ≡ (divisor * quotient + high) * (q * 2) + bit * q
+turns divisor quotient high bit q goes is = ap (λ n. n * q) (inner goes is) ∙ outer
+  where
+    inner : (goes : Bool)
+        → leb divisor (2 * high + bit) ≡ goes
+        → divisor * (2 * quotient + cond goes 1 0) + (2 * high + bit - cond goes divisor 0)
+          ≡ (divisor * quotient + high) * 2 + bit
+    inner true is =
+        let fits : divisor ≤ 2 * high + bit = grind_qf only is in
+        omega only (fits, mul-add divisor (2 * quotient) 1, mul_left_comm divisor 2 quotient)
+    inner false _ = omega only (mul-add divisor (2 * quotient) 0, mul_left_comm divisor 2 quotient)
+
+    outer :
+        ((divisor * quotient + high) * 2 + bit) * q
+        ≡ (divisor * quotient + high) * (q * 2) + bit * q
+    outer =
+        add-mul ((divisor * quotient + high) * 2) bit q
+        ∙ ap (λ n. n + bit * q)
+            (mul_assoc (divisor * quotient + high) 2 q
+              ∙ ap (λ n. (divisor * quotient + high) * n) (mul_comm 2 q))
+
+pub advances : {dividend divisor low high done : ℕ}
+    → Halfway dividend divisor low high done
+    → done < 64
+    → Halfway dividend divisor
+        (2 * low % 2 ^ 64 + cond (goes_in low high divisor) 1 0)
+        (2 * high + bit_out low - cond (goes_in low high divisor) divisor 0)
+        (suc done)
+advances {dividend} {divisor} {low} {high} {done} h more = by_left h.left refl
+  where
+    stays : (goes : Bool)
+        → goes_in low high divisor ≡ goes
+        → high < divisor
+        → bit_out low < 2
+        → 2 * high + bit_out low - cond goes divisor 0 < divisor
+    stays true is small is_bit = omega only (small, is_bit)
+    stays false is small is_bit = grind_qf only is
+
+    at_most : (goes : Bool) {n p : ℕ} → n < p → 2 * n + cond goes 1 0 < p * 2
+    at_most true less = omega only less
+    at_most false less = omega only less
+
+    by_left : (left : ℕ)
+        → h.left ≡ left
+        → Halfway dividend divisor
+            (2 * low % 2 ^ 64 + cond (goes_in low high divisor) 1 0)
+            (2 * high + bit_out low - cond (goes_in low high divisor) divisor 0)
+            (suc done)
+    by_left zero is = absurd (omega (h.is_left, is, more))
+    by_left (suc left) is =
+        let p = 2 ^ done in
+        let q = 2 ^ left in
+        let goes = goes_in low high divisor in
+        let doubled : 2 ^ h.left ≡ q * 2 = ap (λ n. 2 ^ n) is ∙ pow-suc 2 left in
+        let whole : q * p ≡ 2 ^ 63 =
+          sym (pow-add 2 left done) ∙ ap (λ n. 2 ^ n) {y = 63} (omega only (h.is_left, is)) in
+        let m =
+          moves low p q h.rest h.quotient whole h.is_low h.quotient_fits
+            (omega only (h.rest_fits, doubled)) in
+        let sum = divisor * h.quotient + high in
+        let out : bit_out low * q ≡ m.bit * q = ap (λ n. n * q) m.is_out in
+        let before : sum * 2 ^ h.left ≡ sum * (q * 2) = ap (λ n. sum * n) doubled in
+        record {
+          rest = m.later;
+          quotient = 2 * h.quotient + cond goes 1 0;
+          left = left;
+          is_left = omega only (h.is_left, is);
+          is_low = rw (pow-suc 2 done, m.is_moved) omega;
+          quotient_fits = rw (pow-suc 2 done) (at_most goes h.quotient_fits);
+          rest_fits = m.later_fits;
+          is_dividend = omega only (turns divisor h.quotient high (bit_out low) q goes refl, out,
+              before, m.is_rest, h.is_dividend);
+          is_high = stays goes refl h.is_high (omega only (m.is_out, m.is_bit));
+        }
+
+-- ## Signed
+
+-- A product with a factor that is negated modulo 2 ^ 64.
+flipped : (a b : ℕ) → a ≤ 2 ^ 64 → (2 ^ 64 - a) * b + a * b ≡ 2 ^ 64 * b
+flipped a b fits = sym (add-mul (2 ^ 64 - a) a b) ∙ ap (λ n. n * b) (omega only fits)
+
+same_magnitude : (a : ℕ) → a < 2 ^ 64 → Machine.magnitude a ≡ magnitude 64 a
+same_magnitude a is_word = grind_qf
+
+-- Each sign by itself, for magnitudes of at most 2 ^ 63.
+signs : (left right : Bool) (whole : ℕ)
+    → whole ≤ 2 ^ 63
+    → cond left
+          (cond right (whole % 2 ^ 64) (negated 64 whole))
+          (cond right (negated 64 whole) whole)
+        % 2 ^ 64
+      ≡ negate_if left (negate_if right whole)
+signs true true whole small = omega only small
+signs true false whole small = omega only small
+signs false true whole small = omega only small
+signs false false whole small = omega only small
+
+magnitude-le : (a : ℕ) → a < 2 ^ 64 → magnitude 64 a ≤ 2 ^ 63
+magnitude-le a is_word = grind_qf
+
+pub quotients :
+    (a b : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → b ≢ 0 → signed_quotient 64 a b % 2 ^ 64 ≡ signed_div a b
+unfolding signed_div
+quotients a b a_is b_is some =
+    let not_zero : eqb b 0 ≡ false = grind_qf only some in
+    let whole = magnitude 64 a / magnitude 64 b in
+    rw (not_zero, same_magnitude a a_is, same_magnitude b b_is)
+      (signs (leb (2 ^ 63) a) (leb (2 ^ 63) b) whole
+        (omega only (div-le_self (magnitude 64 a) (magnitude 64 b), magnitude-le a a_is)))
+
+-- A factor may be negated before the product or after it.
+negate_first :
+    (a b : ℕ) → a ≤ 2 ^ 64 → Machine.negate a * b % 2 ^ 64 ≡ Machine.negate (Machine.wrap (a * b))
+negate_first a b fits = mod-mul-mod (2 ^ 64 - a) b (2 ^ 64) ∙ omega only (flipped a b fits)
+
+negate_second :
+    (a b : ℕ) → b ≤ 2 ^ 64 → a * Machine.negate b % 2 ^ 64 ≡ Machine.negate (Machine.wrap (a * b))
+negate_second a b fits =
+    ap (λ n. n % 2 ^ 64) (mul_comm a (Machine.negate b))
+    ∙ negate_first b a fits
+    ∙ ap (λ n. Machine.negate (Machine.wrap n)) (mul_comm b a)
+
+-- What `msub` subtracts, modulo 2 ^ 64: the magnitude of the product, with the sign of the dividend.
+taken : (left right : Bool) (whole b : ℕ)
+    → whole ≤ 2 ^ 63
+    → b ≤ 2 ^ 63
+    → whole * b ≤ 2 ^ 63
+    → negate_if left (negate_if right whole) * negate_if right b % 2 ^ 64
+      ≡ negate_if left (whole * b)
+taken true true whole b whole_is b_is fits =
+    let twice : Machine.negate (Machine.negate whole) ≡ whole = omega only whole_is in
+    ap (λ n. n * Machine.negate b % 2 ^ 64) twice
+    ∙ omega only (negate_second whole b (omega only b_is), fits)
+taken true false whole b whole_is b_is fits =
+    omega only (negate_first whole b (omega only whole_is), fits)
+taken false true whole b whole_is b_is fits =
+    omega only (negate_first whole (Machine.negate b) (omega only whole_is),
+      negate_second whole b (omega only b_is), fits)
+taken false false whole b whole_is b_is fits = omega only fits
+
+signed_again : (a : ℕ) → a < 2 ^ 64 → negate_if (leb (2 ^ 63) a) (magnitude 64 a) ≡ a
+signed_again a is_word = grind_qf
+
+left_over : (left : Bool) (all part rest : ℕ)
+    → all ≤ 2 ^ 63
+    → part + rest ≡ all
+    → (negate_if left all + negated 64 (negate_if left part)) % 2 ^ 64 ≡ negate_if left rest
+left_over true all part rest small is = omega only (small, is)
+left_over false all part rest small is = omega only (small, is)
+
+-- `msub` gives the rest from the quotient.
+pub rests : (a b : ℕ)
+    → a < 2 ^ 64
+    → b < 2 ^ 64
+    → b ≢ 0
+    → (a + negated 64 (signed_quotient 64 a b % 2 ^ 64 * b % 2 ^ 64)) % 2 ^ 64 ≡ signed_rem a b
+unfolding signed_div signed_rem
+rests a b a_is b_is some =
+    let left = leb (2 ^ 63) a in
+    let right = leb (2 ^ 63) b in
+    let all = magnitude 64 a in
+    let by = magnitude 64 b in
+    let whole = all / by in
+    let small : all ≤ 2 ^ 63 = magnitude-le a a_is in
+    let parts : whole * by + all % by ≡ all = div-add-mod' all by in
+    let quotient : signed_quotient 64 a b % 2 ^ 64 ≡ negate_if left (negate_if right whole) =
+      quotients a b a_is b_is some ∙ rw (same_magnitude a a_is, same_magnitude b b_is) refl in
+    let product : signed_quotient 64 a b % 2 ^ 64 * b % 2 ^ 64 ≡ negate_if left (whole * by) =
+      ap (λ n. n * b % 2 ^ 64) quotient
+      ∙ ap (λ n. negate_if left (negate_if right whole) * n % 2 ^ 64) (sym (signed_again b b_is))
+      ∙ taken left right whole by (omega only (div-le_self all by, small)) (magnitude-le b b_is)
+          (omega only (parts, small)) in
+    ap (λ n. (a + negated 64 n) % 2 ^ 64) product
+    ∙ ap (λ n. (n + negated 64 (negate_if left (whole * by))) % 2 ^ 64) (sym (signed_again a a_is))
+    ∙ left_over left all (whole * by) (all % by) small parts
+    ∙ rw (same_magnitude a a_is, same_magnitude b b_is) refl

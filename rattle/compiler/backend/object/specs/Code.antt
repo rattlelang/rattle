@@ -3,10 +3,10 @@
 
 -- Machine code before and after linking.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
 from Rattle.base.specs.Text use Bytes
 from Rattle.object.types use
-    Address, AddressOrStub, FarHigh, FarLow, Near, NearOrStub, WordHigh, WordLow,
+    Address, AddressOrStub, Branch, FarHigh, FarLow, Moves, Near, NearOrStub, WordHigh, WordLow,
     relocation-Field as Field, relocation-Relocation as Relocation, symbol-Symbol as Symbol
 from RattleLemmas.Quantifiers use All
 from native.Bool use leb, ltb
@@ -38,18 +38,22 @@ is_close from to = ltb ((long_distance from to + (2 ^ 31 - 1)) % 2 ^ 64) (2 ^ 32
 abbrev pub width : Field → ℕ
 width (Address _) = 7
 width (AddressOrStub _) = 7
+width Moves = 16
 width _ = 4
 
 -- What the last four bytes of the field at `place` hold, unless it goes to a stub. A high part starts
--- 14 or 4 bytes after the start of its low part, and counts from the same address.
+-- 14 or 4 bytes after the start of its low part, and counts from the same address. `Branch` is a whole
+-- word of ARM64, and `Moves` holds the distance in parts.
 abbrev pub field_value : Field → (place target : ℕ) → ℕ
 field_value FarLow place target = distance (place + 4) target % 2 ^ 31
 field_value FarHigh place target = long_distance place (target + 10) / 2 ^ 31 % 2 ^ 32
 field_value WordLow place target = distance place target
 field_value WordHigh place target = long_distance place (target + 4) / 2 ^ 32
+field_value Branch place target = 0x14000000 + distance place target / 4 % 2 ^ 26
 field_value field place target = distance (place + width field) target
 
--- It only reaches a target that is close.
+-- It only reaches a target that is close, and can have a stub. The fields of ARM64 have none, so their
+-- linker checks how far they go.
 abbrev pub is_near : Field → Bool
 is_near Near = true
 is_near (Address _) = true
@@ -57,6 +61,10 @@ is_near _ = false
 
 unfoldable pub overwrite : (offset word : ℕ) (bytes : Bytes) → Bytes
 overwrite offset word bytes = take offset bytes ++ little_endian 4 word ++ drop (offset + 4) bytes
+
+-- A `movz` or `movk` of ARM64 with these 16 bits.
+abbrev pub move_word : (instruction part : ℕ) → ℕ
+move_word instruction part = instruction + part * 32
 
 -- Fills in the field at this offset, which is loaded at `place`.
 abbrev pub fill : Field → (offset place target : ℕ) → Bytes → Bytes
@@ -67,6 +75,10 @@ fill (NearOrStub gap) offset place target bytes =
 fill (AddressOrStub gap) offset place target bytes =
     cond (is_close (place + 7) target) (overwrite (offset + 3) (distance (place + 7) target) bytes)
       (overwrite (offset + 1) gap (overwrite offset 0xE9 bytes))
+fill Moves offset place target bytes =
+    let value = distance (place + 16) target in
+    overwrite (offset + 4) (move_word 0xF2A00011 (value / 2 ^ 16))
+      (overwrite offset (move_word 0xD2800011 (value % 2 ^ 16)) bytes)
 fill field offset place target bytes = overwrite offset (field_value field place target) bytes
 
 mod _ {Target : Type 0} where

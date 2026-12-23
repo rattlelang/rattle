@@ -217,6 +217,7 @@ mod _ (image : Linked) (base : ℕ) where
         subst (HasText image.text base) whole
           (has_plain_text (extended code) loaded (extended_reaches code))) in
       record {
+        is_here = loaded.is_here;
         detours = detours;
         is_inside = omega only (loaded.is_inside, length-append code.bytes (stubs start all));
         has_text =

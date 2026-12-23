@@ -1,0 +1,135 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Lower {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌^◌
+use Rattle.assembler.crate.needs {𝓁} as goal
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Lowering use lower_atomic
+from Rattle.assembler.specs.Words use immediate_word, sign_extend
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual
+from RattleIntegers.Integer use modulo, negsuc, pos, ℤ, ◌≤ℤ◌
+from native.Bool use eqb
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Option use none
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+pub lower-access_at-returns : goal.lower-access_at-returns-goal
+lower-access_at-returns known = grind append_assoc
+
+pub lower-address_to_first-returns : goal.lower-address_to_first-returns-goal
+lower-address_to_first-returns known = grind append_assoc
+
+pub lower-alu-returns : goal.lower-alu-returns-goal
+lower-alu-returns known = grind append_assoc
+
+pub lower-bits-returns : goal.lower-bits-returns-goal
+lower-bits-returns known = grind append_assoc
+
+pub lower-call_indirect-returns : goal.lower-call_indirect-returns-goal
+lower-call_indirect-returns known =
+    let is_rsp : known.is_top.result ≡ eqb (number known.args.r) 4 =
+      grind_qf only (known.match-r, known.is_top.is) in
+    elim known.if-is_top.branch [
+      | inl way ↦ elim known.if-is_top-2.branch [
+        | inl way_2 ↦ rw (← is_rsp, way.if-is_top.is) (grind append_assoc)
+        | inr way_2 ↦ absurd (grind_qf only (way.if-is_top.is, way_2.if-is_top-2.is))
+      ]
+      | inr way ↦ elim known.if-is_top-2.branch [
+        | inl way_2 ↦ absurd (grind_qf only (way.if-is_top.is, way_2.if-is_top-2.is))
+        | inr way_2 ↦ rw (← is_rsp, way.if-is_top.is) (grind append_assoc)
+      ]
+    ]
+
+pub lower-divide-returns : goal.lower-divide-returns-goal
+lower-divide-returns known = grind append_assoc
+
+pub lower-divide_long-returns : goal.lower-divide_long-returns-goal
+lower-divide_long-returns known = grind append_assoc
+
+pub lower-divide_round-returns : goal.lower-divide_round-returns-goal
+lower-divide_round-returns known = grind append_assoc
+
+pub lower-in_parts-returns : goal.lower-in_parts-returns-goal
+lower-in_parts-returns known = grind append_assoc
+
+pub lower-load_acquire-returns : goal.lower-load_acquire-returns-goal
+lower-load_acquire-returns known = grind append_assoc
+
+pub lower-load_address-returns : goal.lower-load_address-returns-goal
+lower-load_address-returns known = grind append_assoc
+
+pub lower-locked-returns : goal.lower-locked-returns-goal
+lower-locked-returns known = grind append_assoc
+
+pub lower-lower-returns : goal.lower-lower-returns-goal
+lower-lower-returns known = grind append_assoc
+
+pub lower-lower_atomic-returns : goal.lower-lower_atomic-returns-goal
+lower-lower_atomic-returns known = elim known.after-match-instruction.branch [
+  | inl way ↦ grind_qf
+  | inr (inl way) ↦ grind_qf
+  | inr (inr (inl way)) ↦ grind append_assoc
+  | inr (inr (inr (inl way))) ↦ grind_qf
+  | inr (inr (inr (inr way))) ↦ elim way.match-instruction.branch [
+    | inl other ↦ grind_qf
+    | inr other ↦
+        let has_none : lower_atomic known.args.instruction ≡ none =
+          grind_qf only other.in_default-instruction.is in
+        rw has_none way.end-out
+  ]
+]
+
+pub lower-lower_atomic-returns-clause-in_range :
+    goal.lower-lower_atomic-returns-clause-in_range-goal
+lower-lower_atomic-returns-clause-in_range known = elim known.after-match-instruction.branch [
+  | inl way ↦ inr (grind usual)
+  | inr (inl way) ↦ inr (grind usual)
+  | inr (inr (inl way)) ↦ inr (grind usual)
+  | inr (inr (inr (inl way))) ↦ inr (grind usual)
+  | inr (inr (inr (inr way))) ↦ inl (elim way.match-instruction.branch [
+    | inl other ↦ grind_qf
+    | inr other ↦ grind_qf only other.in_default-instruction.is
+  ])
+]
+
+pub lower-operand-returns-clause-before : goal.lower-operand-returns-clause-before-goal
+lower-operand-returns-clause-before known = grind (append_assoc, append-nil)
+
+pub lower-push_link-returns : goal.lower-push_link-returns-goal
+lower-push_link-returns known = grind append_assoc
+
+pub lower-relative-returns : goal.lower-relative-returns-goal
+lower-relative-returns known = grind append_assoc
+
+pub lower-set-returns : goal.lower-set-returns-goal
+lower-set-returns known = grind append_assoc
+
+pub lower-sign_extended-returns : goal.lower-sign_extended-returns-goal
+unfolding sign_extend
+lower-sign_extended-returns known = grind_qf
+
+signed_is : (n : ℤ)
+    → negsuc 2147483647 ≤ℤ n
+    → n ≤ℤ pos 2147483647
+    → sign_extend 32 (modulo n (2 ^ 32)) ≡ immediate_word n
+unfolding sign_extend
+signed_is (pos _) _ high = grind_qf
+signed_is (negsuc _) low _ = grind_qf
+
+pub lower-signed_word-returns : goal.lower-signed_word-returns-goal
+lower-signed_word-returns known =
+    known.sign_extended.ensures.value
+    ∙ ap (sign_extend 32) known.cast_unsigned.ensures.value
+    ∙ signed_is known.args.n known.ranges.n.0 known.ranges.n.1
+
+pub lower-take_carry-returns : goal.lower-take_carry-returns-goal
+lower-take_carry-returns known = grind append_assoc
+
+pub lower-turn_carry-returns : goal.lower-turn_carry-returns-goal
+lower-turn_carry-returns known = grind append_assoc
+
+pub lower-update-returns : goal.lower-update-returns-goal
+lower-update-returns known = grind append_assoc

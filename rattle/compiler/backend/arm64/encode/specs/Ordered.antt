@@ -1,0 +1,112 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Accesses that order the others around them.
+
+from Rattle.arm64.specs.Fields use
+    atomic_bits, bit, or_sp, or_zero, reg, size_bits, sp_ok, to_atomic_op, to_size, zero_ok
+from Rattle.arm64.types use AtomicOp, Inst, Reg, Size
+from RattleGenerated.Prelude use Bool, eqb, not, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌||◌
+
+abbrev pub ordered_ok : Reg → Reg → Bool
+ordered_ok rt rn = zero_ok rt && sp_ok rn
+
+-- The status can't be the base, or what is stored, since either would have no defined result.
+abbrev pub status_ok : Reg → Reg → Reg → Bool
+status_ok status rt rn =
+    zero_ok status
+    && ordered_ok rt rn
+    && not (eqb (reg status) (reg rt))
+    && (not (eqb (reg status) (reg rn)) || eqb (reg status) 31)
+
+abbrev pub atomic_ok : Reg → Reg → Reg → Bool
+atomic_ok rs rt rn = zero_ok rs && ordered_ok rt rn
+
+abbrev pub load_acquire_word : Size → Bool → Reg → Reg → ℕ
+load_acquire_word size exclusive rt rn =
+    (size_bits size * 2 ^ 30)
+    + (66 * 2 ^ 21)
+    + ((1 - (bit exclusive)) * 2 ^ 23)
+    + (31 * 2 ^ 16)
+    + (63 * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rt
+
+abbrev pub to_load_acquire : ℕ → Inst
+to_load_acquire word =
+    Inst.LoadAcquire (to_size (word / 2 ^ 30)) (eqb ((word / 2 ^ 23) % 2) 0) (or_zero (word % 32))
+      (or_sp ((word / 2 ^ 5) % 32))
+
+abbrev pub store_release_word : Size → Reg → Reg → ℕ
+store_release_word size rt rn =
+    (size_bits size * 2 ^ 30)
+    + (68 * 2 ^ 21)
+    + (31 * 2 ^ 16)
+    + (63 * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rt
+
+abbrev pub to_store_release : ℕ → Inst
+to_store_release word =
+    Inst.StoreRelease (to_size (word / 2 ^ 30)) (or_zero (word % 32)) (or_sp ((word / 2 ^ 5) % 32))
+
+abbrev pub store_exclusive_word : Size → Reg → Reg → Reg → ℕ
+store_exclusive_word size status rt rn =
+    (size_bits size * 2 ^ 30)
+    + (64 * 2 ^ 21)
+    + (reg status * 2 ^ 16)
+    + (63 * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rt
+
+abbrev pub to_store_exclusive : ℕ → Inst
+to_store_exclusive word =
+    Inst.StoreExclusive (to_size (word / 2 ^ 30)) (or_zero ((word / 2 ^ 16) % 32))
+      (or_zero (word % 32)) (or_sp ((word / 2 ^ 5) % 32))
+
+abbrev pub atomic_word : AtomicOp → Size → Reg → Reg → Reg → ℕ
+atomic_word op size rs rt rn =
+    (size_bits size * 2 ^ 30)
+    + (455 * 2 ^ 21)
+    + (reg rs * 2 ^ 16)
+    + (atomic_bits op * 2 ^ 12)
+    + (reg rn * 2 ^ 5)
+    + reg rt
+
+abbrev pub to_atomic : ℕ → Inst
+to_atomic word =
+    Inst.Atomic (to_atomic_op ((word / 2 ^ 12) % 16)) (to_size (word / 2 ^ 30))
+      (or_zero ((word / 2 ^ 16) % 32)) (or_zero (word % 32)) (or_sp ((word / 2 ^ 5) % 32))
+
+abbrev pub compare_swap_word : Size → Reg → Reg → Reg → ℕ
+compare_swap_word size rs rt rn =
+    (size_bits size * 2 ^ 30)
+    + (71 * 2 ^ 21)
+    + (reg rs * 2 ^ 16)
+    + (63 * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rt
+
+abbrev pub to_compare_swap : ℕ → Inst
+to_compare_swap word =
+    Inst.CompareSwap (to_size (word / 2 ^ 30)) (or_zero ((word / 2 ^ 16) % 32))
+      (or_zero (word % 32)) (or_sp ((word / 2 ^ 5) % 32))
+
+-- Each of the two names an even register, for itself and the next.
+abbrev pub even_ok : Reg → Reg → Reg → Bool
+even_ok rs rt rn = atomic_ok rs rt rn && eqb (reg rs % 2) 0 && eqb (reg rt % 2) 0
+
+abbrev pub compare_swap_pair_word : Reg → Reg → Reg → ℕ
+compare_swap_pair_word rs rt rn =
+    (579 * 2 ^ 21) + (reg rs * 2 ^ 16) + (63 * 2 ^ 10) + (reg rn * 2 ^ 5) + reg rt
+
+abbrev pub to_compare_swap_pair : ℕ → Inst
+to_compare_swap_pair word =
+    Inst.CompareSwapPair (or_zero ((word / 2 ^ 16) % 32)) (or_zero (word % 32))
+      (or_sp ((word / 2 ^ 5) % 32))
+
+abbrev pub thread_pointer_word : Reg → ℕ
+thread_pointer_word rd = 3577466976 + reg rd
+
+abbrev pub to_thread_pointer : ℕ → Inst
+to_thread_pointer word = Inst.ThreadPointer (or_zero (word % 32))

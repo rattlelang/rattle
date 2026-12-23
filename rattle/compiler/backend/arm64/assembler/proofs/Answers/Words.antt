@@ -1,0 +1,114 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Words {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.assembler.crate.needs {𝓁} as goal
+from Rattle.assembler.specs.Lemmas.Writes use all_words, next_word, no_word
+use Rattle.goal_lemmas.specs.Bridge {𝓁} as bridge
+use Rattle.goal_lemmas.specs.Loops as loops
+from native.Bool use eqb
+from native.List use get_elem?-eq-get_or, length, take_left, take_of_length-le
+from native.Numerals use add-one
+from std.Bool use true
+from std.List use List, [], append-nil, append_assoc, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+is_nothing : {A : Type 0} (xs : List A) → eqb (length xs) 0 ≡ true → xs ≡ []
+is_nothing [] _ = refl
+is_nothing (_ ∷ _) never = absurd (grind_qf only never)
+
+pub words-append-returns-then-is_empty : goal.words-append-returns-then-is_empty-goal
+words-append-returns-then-is_empty known =
+    let is_nothing-here : known.args.insts.now ≡ [] =
+      is_nothing _ (sym known.is_empty.ensures.value ∙ known.if-is_empty.is) in
+    rw (known.end-bytes, is_nothing-here) (sym (append-nil _))
+
+pub words-append-loop-inst-init : goal.words-append-loop-inst-init-goal
+words-append-loop-inst-init known = record {
+  index = 0;
+  fits = omega;
+  rest_is = refl;
+  holds = (known.len-start.ensures.value, refl, sym (append-nil _));
+}
+
+pub words-append-returns-in-None-clause-done : goal.words-append-returns-in-None-clause-done-goal
+words-append-returns-in-None-clause-done known =
+    let inst-same : known.into_iter.result ≡ known.args.insts.now = grind_qf in
+    let inst-loop = known.loop-inst.invariant in
+    let inst-steps : known.loop-inst.inst-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let inst = known.in-Some.field-0.now in
+    let found =
+      get_elem?-eq-get_or known.args.insts.now inst
+        (loops.counted_inside inst-loop inst-same inst-steps)
+      ∙ ap some (sym (loops.counted_item inst-loop inst-same inst-steps inst)) in
+    rw (no_word _ _ inst found (sym known.encode.ensures.value ∙ known.in-None.is)) refl
+
+pub words-append-returns-in-None : goal.words-append-returns-in-None-goal
+words-append-returns-in-None known =
+    let inst-same : known.into_iter.result ≡ known.args.insts.now = grind_qf in
+    let inst-loop = known.loop-inst.invariant in
+    let inst-steps : known.loop-inst.inst-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let inst = known.in-Some.field-0.now in
+    let found =
+      get_elem?-eq-get_or known.args.insts.now inst
+        (loops.counted_inside inst-loop inst-same inst-steps)
+      ∙ ap some (sym (loops.counted_item inst-loop inst-same inst-steps inst)) in
+    rw (no_word _ _ inst found (sym known.encode.ensures.value ∙ known.in-None.is),
+        known.truncate.ensures.keeps, inst-loop.holds.0, inst-loop.holds.2)
+      (take_left known.args.bytes.old _ ∙ sym (append-nil _))
+
+pub words-append-loop-inst-preserved : goal.words-append-loop-inst-preserved-goal
+words-append-loop-inst-preserved known =
+    let inst-same : known.into_iter.result ≡ known.args.insts.now = grind_qf in
+    let inst-loop = known.loop-inst.invariant in
+    let inst-steps : known.loop-inst.inst-iterator ≡ known.in-Some.field-0.now
+          ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let inst = known.in-Some.field-0.now in
+    let found =
+      get_elem?-eq-get_or known.args.insts.now inst
+        (loops.counted_inside inst-loop inst-same inst-steps)
+      ∙ ap some (sym (loops.counted_item inst-loop inst-same inst-steps inst)) in
+    let next =
+      next_word known.args.insts.now inst-loop.index inst known.in-Some-encode.field-0 found
+        (sym known.encode.ensures.value ∙ known.in-Some-encode.is) known.ranges-word.word
+        inst-loop.holds.1 in
+    loops.counted_step inst-loop inst-steps (
+      rw add-one (inst-loop.holds.0, next.still,
+        rw (known.four_bytes.ensures.value, next.bytes, inst-loop.holds.2)
+          (append_assoc known.args.bytes.old _ _)))
+
+pub words-append-returns-clause-done : goal.words-append-returns-clause-done-goal
+words-append-returns-clause-done known =
+    let inst-same : known.into_iter.result ≡ known.args.insts.now = grind_qf in
+    let inst-loop = known.loop-inst.invariant in
+    let inst-steps : known.loop-inst.inst-iterator ≡ [] =
+      (rw known.in-None-next.is at known.next.ensures.value.lower).0 in
+    let is_all =
+      take_of_length-le known.args.insts.now (loops.counted_ended inst-loop inst-same inst-steps) in
+    sym (
+      all_words _ (sym known.is_empty.ensures.value ∙ known.if-is_empty.is)
+        (rw is_all at inst-loop.holds.1))
+
+pub words-append-returns : goal.words-append-returns-goal
+words-append-returns known =
+    let inst-same : known.into_iter.result ≡ known.args.insts.now = grind_qf in
+    let inst-loop = known.loop-inst.invariant in
+    let inst-steps : known.loop-inst.inst-iterator ≡ [] =
+      (rw known.in-None-next.is at known.next.ensures.value.lower).0 in
+    let is_all =
+      take_of_length-le known.args.insts.now (loops.counted_ended inst-loop inst-same inst-steps) in
+    known.end-bytes ∙ rw is_all at inst-loop.holds.2
+
+pub words-four_bytes-returns : goal.words-four_bytes-returns-goal
+unfolding Rattle.object.specs.Code.little_endian
+words-four_bytes-returns known =
+    rw (bridge.appended known.extend_from_slice.ensures.value,
+        bridge.as_bytes_4 known.to_le_bytes.ensures.value)
+      refl

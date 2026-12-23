@@ -181,13 +181,15 @@ pub record HasTableData (linking : Linking) (linked : Linked) (setting : Setting
             (linked.address (Symbol.Descriptors id) + 8)
             (record { id = id; generic_args = [] }))
 
-mod _ (linked : Linked) (chip : Chip) (follows : Follows chip) (linking : Linking)
-    (setting : Setting) (has_code : HasCode setting.image linked) where
+mod _ (linked : Linked) (chip : Chip) (follows : Follows chip)
+    (is_for : linked.translation ≡ chip.translation) (linking : Linking) (setting : Setting)
+    (has_code : HasCode setting.image linked) where
   abbrev pub table_runner : Runner linked
   table_runner = record {
     chip = chip;
     abi = abi_of chip linking;
     follows = follows;
+    is_for = is_for;
     setting = setting;
     has_code = has_code;
   }

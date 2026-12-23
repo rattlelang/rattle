@@ -1,0 +1,325 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Stores, jumps, calls and returns.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64.specs.Flow use reaches
+from Rattle.arm64.types use Cond, Inst, JumpOp
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Follows use Allows, HasCode, Shows
+from Rattle.assembler.specs.Instructions use
+    Above, AboveOrEqual, Below, BelowOrEqual, Call, CallIndirect, Condition, Equal, Greater,
+    GreaterOrEqual, Instruction, Jump, JumpIf, Less, LessOrEqual, NoParity, NotEqual, Parity,
+    Register, Relative, Ret, Rsp
+from Rattle.assembler.specs.Loaded use displace, sign_extend
+from Rattle.assembler.specs.Lowering use
+    also, back_from_end, call_through, copy, first, jump, opposite, push_link, second, skipping, x
+from Rattle.assembler.specs.Machine use Core, is_known, load, push, stored, test as answer_of
+from RattleArm64.Arithmetic use holds
+from RattleArm64.Execute use branch_if, moved
+from RattleArm64.Follows use Carries, Executes, HasInsts, HasWord, IsPlain, Outcome, answers, arm
+from RattleArm64.Processor use Permits
+from RattleArm64.Proofs.Frame use
+    Way, arrives, carried as code_of, changes_bytes, ends, goes_on, onto, starts,
+    writes as writes_to, writes_scratch
+from RattleArm64.Proofs.Paths use always_aligned, mine-eq
+from RattleArm64.State use Flags, Registers, State, load as mine, store, updated
+from RattleFunction.Processor use Image, Rights, atomic, plain, reads, writes
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Bytes use Range, end_of, range
+from native.Bits use zero-bit_or
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, not, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, fun_ext, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+-- ## Memory
+
+pub store-eq : (count address theirs ours : ℕ) (bytes : ℕ → ℕ)
+    → theirs ≡ ours
+    → store count address theirs bytes ≡ stored count address ours bytes
+unfolding store stored
+store-eq count address theirs ours bytes is = fun_ext λ a. rw is (each count address ours a)
+  where
+    each : (count address word a : ℕ)
+        → store count address word bytes a ≡ stored count address word bytes a
+    each zero address word a = refl
+    each (suc count) address word a =
+        ap (λ rest. cond (eqb a address) (word % 256) rest)
+          (each count (address + 1) (word / 256) a)
+
+-- ## Where a branch goes
+
+-- `b` counts from its own address, and `distance` from the one after.
+pub lands-at : (at distance : ℕ)
+    → distance < 2 ^ 32
+    → at + 4 < 2 ^ 47
+    → moved at (back_from_end distance) ≡ displace (at + 4) distance
+unfolding sign_extend
+lands-at at distance is_half is_low = grind_qf
+
+pub lands : {pc at next : ℕ} (distance : ℕ)
+    → pc ≡ at
+    → next ≡ at + 4
+    → distance < 2 ^ 32
+    → next < 2 ^ 47
+    → moved pc (back_from_end distance) ≡ displace next distance
+lands {pc} {at} {next} distance is_at follows is_half is_low =
+    (λ i. moved (is_at i) (back_from_end distance))
+    ∙ lands-at at distance is_half omega
+    ∙ ap (λ next. displace next distance) (sym follows)
+
+abbrev pub branch : (distance : ℕ) → Inst
+branch distance = Inst.Branch false (back_from_end distance)
+
+-- `lower` gives a branch, if it reaches.
+pub also-is : (before : List Inst) (distance : ℕ) {insts : List Inst}
+    → also before (jump distance) ≡ some insts
+    → insts ≡ before ++ [ branch distance ]
+also-is before distance {insts} = by_test (reaches (back_from_end distance) (2 ^ 28))
+  where
+    by_test : (can : Bool)
+        → also before (cond can (some (branch distance)) none) ≡ some insts
+        → insts ≡ before ++ [ branch distance ]
+    by_test true is = some-injective _ _ (sym is)
+    by_test false is = absurd (grind_qf only is)
+
+pub skipping-is : (test : Cond) (distance : ℕ) {insts : List Inst}
+    → skipping (some test) (jump distance) ≡ some insts
+    → insts ≡ [ Inst.BranchIf test (pos 8), branch distance ]
+skipping-is test distance {insts} = by_test (reaches (back_from_end distance) (2 ^ 28))
+  where
+    by_test : (can : Bool)
+        → skipping (some test) (cond can (some (branch distance)) none) ≡ some insts
+        → insts ≡ [ Inst.BranchIf test (pos 8), branch distance ]
+    by_test true is = some-injective _ _ (sym is)
+    by_test false is = absurd (grind_qf only is)
+
+abbrev words :
+    {i : Instruction} {at : Placement} {from to : ℕ} {insts : List Inst}
+    (code : Carries i at from to)
+    → code.insts ≡ insts
+    → HasInsts at.image.text from insts to
+words {at = at} {from} {to} code is =
+    subst (λ insts. HasInsts at.image.text from insts to) is code.has_insts
+
+-- ## Jumps
+
+pub jumps : (distance : ℕ) → Executes (Relative Jump distance)
+jumps distance image at rights from to registers s has_code code shown bytes can allows is_plain =
+    let has = words code (also-is [] distance code.are) in
+    let way = starts image rights shown code.is_multiple in
+    ends at.image has_code _ 0 way has.0 tt refl refl tt (
+      arrives (goes_on way.it _ way.matches)
+        (lands distance shown.is_at has.1 code.in_range code.in_user_space))
+
+-- The first word passes over the second if the condition fails.
+pub skips : (c : Condition) (test : Cond)
+    → opposite c ≡ some test
+    → (f : Flags) → holds test f ≡ not (answers c f)
+skips Equal test is f = rw (← some-injective _ _ is) refl
+skips NotEqual test is f = rw (← some-injective _ _ is) grind_qf
+skips Below test is f = rw (← some-injective _ _ is) grind_qf
+skips AboveOrEqual test is f = rw (← some-injective _ _ is) grind_qf
+skips Above test is f = rw (← some-injective _ _ is) grind_qf
+skips BelowOrEqual test is f = rw (← some-injective _ _ is) grind_qf
+skips Less test is f = rw (← some-injective _ _ is) grind_qf
+skips GreaterOrEqual test is f = rw (← some-injective _ _ is) grind_qf
+skips Greater test is f = rw (← some-injective _ _ is) grind_qf
+skips LessOrEqual test is f = rw (← some-injective _ _ is) grind_qf
+skips Parity test is f = absurd (grind_qf only is)
+skips NoParity test is f = absurd (grind_qf only is)
+
+mod _ (c : Condition) (distance : ℕ) (image : Image) (at : Placement) (rights : Rights)
+    (from to : ℕ) (registers : Registers) (s : Core) (has_code : HasCode image at.image)
+    (shown : Shows arm registers from s) (multiple : from % 4 ≡ 0) (is_low : to < 2 ^ 47)
+    (known : is_known c s.flags ≡ true) (is_half : distance < 2 ^ 32) where
+  jumps_past : (test : Cond)
+      → opposite c ≡ some test
+      → HasInsts at.image.text from [ Inst.BranchIf test (pos 8), branch distance ] to
+      → Outcome image rights
+          (Relative (JumpIf c) distance)
+          to
+          (record { registers = registers; bytes = s.bytes })
+          s
+  jumps_past test is has = by_answer (answer_of c s.flags) refl
+    where
+      way : Way image rights (record { registers = registers; bytes = s.bytes }) from s
+      way = starts image rights shown multiple
+
+      by_answer : (answer : Bool)
+          → answer_of c s.flags ≡ answer
+          → Outcome image rights
+              (Relative (JumpIf c) distance)
+              to
+              (record { registers = registers; bytes = s.bytes })
+              s
+      by_answer true taken =
+          let fails : holds test registers.flags ≡ false =
+            skips c test is registers.flags ∙ ap not (shown.flags c known ∙ taken) in
+          let second =
+            onto at.image has_code (Inst.BranchIf test (pos 8)) {next = from + 4} way has.0 tt refl
+              (λ i. branch_if (fails i) (pos 8) way.it)
+              (arrives (goes_on way.it _ way.matches) (omega (shown.is_at, has.1.1))) omega in
+          ends at.image has_code _ 0 second has.1.0 tt refl refl tt (
+            rw taken (
+              arrives (goes_on second.it _ second.matches)
+                (lands distance second.matches.is_at has.1.1 is_half is_low)))
+      by_answer false left =
+          let holds_now : holds test registers.flags ≡ true =
+            skips c test is registers.flags ∙ ap not (shown.flags c known ∙ left) in
+          ends at.image has_code _ 0 way has.0 tt refl (λ i. branch_if (holds_now i) (pos 8) way.it)
+            tt (rw left (arrives (goes_on way.it _ way.matches) (omega (shown.is_at, has.1.1))))
+
+pub jumps_if : (c : Condition) (distance : ℕ) → Executes (Relative (JumpIf c) distance)
+jumps_if c distance image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    by_test (opposite c) refl code.are
+  where
+    by_test : (test : Option Cond)
+        → opposite c ≡ test
+        → skipping test (jump distance) ≡ some code.insts
+        → Outcome image rights
+            (Relative (JumpIf c) distance)
+            to
+            (record { registers = registers; bytes = s.bytes })
+            s
+    by_test (some test) is are =
+        jumps_past c distance image at rights from to registers s has_code shown code.is_multiple
+          code.in_user_space can.1 code.in_range test is
+          (words code (skipping-is test distance are))
+    by_test none _ are = absurd (grind_qf only are)
+
+-- ## Calls and returns
+
+mod _ (image : Image) (at : Placement) (rights : Rights) (before : State) (start to : ℕ) (s : Core)
+    (has_code : HasCode image at.image) (ready : Way image rights before start s) where
+  -- After `push_link` the address after the next word is on the stack, and x17 is as it was.
+  record Pushed (last : Inst) : Type 0 where
+    way : Way image rights before (start + 4 + 4) (push to s)
+    code : HasWord at.image.text (start + 4 + 4) last
+    ends_there : to ≡ start + 4 + 4 + 4
+    keeps : way.it.registers.x 17 ≡ ready.it.registers.x 17
+
+  pushes : (last : Inst)
+      → to < 2 ^ 47
+      → HasInsts at.image.text start (push_link ++ [ last ]) to
+      → 8 ≤ s.register Rsp
+      → Permits rights (some (writes (range (s.register Rsp - 8) 8)))
+      → Pushed last
+  pushes last is_low has room permitted =
+      let own = ready.it.registers in
+      let is_at : own.pc ≡ start = ready.matches.is_at in
+      let multiple : start % 4 ≡ 0 = ready.is_multiple in
+      let link = moved own.pc (pos 12) % 2 ^ 64 in
+      let linked =
+        onto at.image has_code (Inst.Address first (pos 12)) {next = start + 4} ready has.0 tt refl
+          refl
+          (arrives (writes_scratch ready.it 16 link _ ready.matches omega)
+            (omega (is_at, has.1.1.1)))
+          omega in
+      let top = own.x 4 % 2 ^ 64 in
+      let top_is : top ≡ s.register Rsp = ready.matches.register Rsp in
+      let place : moved top (negsuc 7) ≡ s.register Rsp - 8 = omega in
+      let link_is : link % 2 ^ 64 ≡ to = omega (is_at, has.1.1.1) in
+      record {
+        way =
+            onto at.image has_code _ {next = start + 4 + 4} linked has.1.0
+              (subst⁻¹ (λ place. Permits rights (some (writes (range place 8)))) place permitted)
+              (always_aligned top) refl
+              (arrives
+                (changes_bytes _ _ _
+                  (writes_to linked.it Rsp _ (s.register Rsp - 8) _ linked.matches (omega place))
+                  (store-eq 8 _ _ _ _ link_is
+                    ∙ λ i. stored 8 (place i) to (ready.matches.bytes i)))
+                (omega (is_at, has.1.1.1)))
+              omega;
+        code = has.1.1.0;
+        ends_there = has.1.1.1;
+        keeps = refl;
+      }
+
+pub calls : (distance : ℕ) → Executes (Relative Call distance)
+calls distance image at rights from to registers s has_code code shown bytes can allows is_plain =
+    let has = words code (also-is push_link distance code.are) in
+    let pushed =
+      pushes image at rights _ from to s has_code (starts image rights shown code.is_multiple)
+        (branch distance) code.in_user_space has can.1 allows in
+    ends at.image has_code _ 0 pushed.way pushed.code tt refl refl tt (
+      arrives (goes_on _ _ pushed.way.matches) (
+        lands distance pushed.way.matches.is_at pushed.ends_there code.in_range code.in_user_space))
+
+pub calls_indirect : (r : Register) → Executes (CallIndirect r)
+calls_indirect r image at rights from to registers s has_code code shown bytes can allows is_plain =
+    by_test (eqb (number r) 4) refl (code_of _ refl code)
+  where
+    way : Way image rights (record { registers = registers; bytes = s.bytes }) from s
+    way = starts image rights shown code.is_multiple
+
+    by_test : (is_top : Bool)
+        → eqb (number r) 4 ≡ is_top
+        → HasInsts at.image.text from (call_through is_top r) to
+        → Outcome image rights
+            (CallIndirect r)
+            to
+            (record { registers = registers; bytes = s.bytes })
+            s
+    by_test true is has =
+        let word = registers.x (number r) % 2 ^ 64 in
+        let kept =
+          onto at.image has_code (copy second (x r)) {next = from + 4} way has.0 tt refl refl
+            (arrives (writes_scratch way.it 17 _ _ way.matches omega)
+              (omega (shown.is_at, has.1.1.1.1, code.in_user_space)))
+            (omega code.is_multiple) in
+        let pushed =
+          pushes image at rights _ (from + 4) to s has_code kept (Inst.BranchReg JumpOp.Br second)
+            code.in_user_space has.1 can.1 allows in
+        ends at.image has_code _ 0 pushed.way pushed.code tt refl refl tt (
+          arrives (goes_on _ _ pushed.way.matches)
+            ((λ i. pushed.keeps i % 2 ^ 64)
+              ∙ omega (zero-bit_or (word * 2 ^ 0 % 2 ^ 64), way.matches.register r)))
+    by_test false is has =
+        let pushed =
+          pushes image at rights _ from to s has_code way (Inst.BranchReg JumpOp.Br (x r))
+            code.in_user_space has can.1 allows in
+        ends at.image has_code _ 0 pushed.way pushed.code tt refl refl tt (
+          arrives (goes_on _ _ pushed.way.matches)
+            (pushed.way.matches.register r ∙ λ i. cond (is i) (s.register Rsp - 8) (s.register r)))
+
+-- The end of what may be read is low, so `rsp` doesn't wrap around.
+reads_low : (rights : Rights) (part : Range)
+    → IsPlain rights
+    → Allows rights (some (reads part))
+    → end_of part < 2 ^ 47
+reads_low (plain _ _) part _ allows = allows.is_low
+reads_low (atomic _) part none_is _ = absurd none_is
+
+pub returns : Executes Ret
+returns image at rights from to registers s has_code code shown bytes can allows is_plain =
+    let has = code_of _ refl code in
+    let way = starts image rights shown code.is_multiple in
+    let top = registers.x 4 % 2 ^ 64 in
+    let top_is : top ≡ s.register Rsp = way.matches.register Rsp in
+    let word = mine 8 top s.bytes % 2 ^ 64 in
+    let is_low = reads_low rights _ is_plain allows in
+    let popped =
+      onto at.image has_code _ {next = from + 4} way has.0
+        (subst⁻¹ (λ place. Permits rights (some (reads (range place 8)))) top_is allows)
+        (always_aligned top) refl
+        (arrives
+          (writes_to
+            (record {
+              registers = record registers { x = updated registers.x 16 word };
+              bytes = s.bytes;
+            })
+            Rsp _ (s.register Rsp + 8) _
+            (writes_scratch way.it 16 word registers.pc way.matches omega) (omega (top_is, is_low)))
+          (omega (shown.is_at, has.1.1, code.in_user_space)))
+        (omega code.is_multiple) in
+    let lands_there : word % 2 ^ 64 ≡ load 8 (s.register Rsp) s.bytes =
+      omega (mine-eq 8 top s.bytes ∙ λ i. load 8 (top_is i) s.bytes, can) in
+    ends at.image has_code _ 0 popped has.1.0 tt refl refl tt
+      (arrives (goes_on _ _ popped.matches) lands_there)

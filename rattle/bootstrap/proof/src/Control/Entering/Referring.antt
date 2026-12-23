@@ -29,7 +29,7 @@ mod _ {linked : Linked} (op : RelativeOp) (size here : ℕ) {from : ℕ}
     (is_here : from ≡ linked.start + here) where
   pub refers : (target : ℕ)
       → linked.start + target < 2 ^ 47
-      → At linked.text (refer op size here target) from
+      → At linked (refer op size here target) from
       → RefersTo op
           (linked.start + target)
           (unlabeled linked)
@@ -52,7 +52,7 @@ mod _ {linked : Linked} (op : RelativeOp) (size here : ℕ) {from : ℕ}
       → ((target : ℕ)
           → places (routine_item Runtime.Overflow) ≡ some target
           → linked.start + target < 2 ^ 47)
-      → At linked.text (to_overflow places op size here) from
+      → At linked (to_overflow places op size here) from
       → (target : ℕ) × (places (routine_item Runtime.Overflow) ≡ some target)
         × RefersTo op
             (linked.start + target)
@@ -80,7 +80,7 @@ mod _ {linked : Linked} (op : RelativeOp) (size here : ℕ) {from : ℕ}
       by_place : (found : Option ℕ)
           → ((target : ℕ) → found ≡ some target → linked.start + target < 2 ^ 47)
           → let rest = or_invalid (bind found λ target. some (refer op size here target)) in
-            At linked.text rest from
+            At linked rest from
             → (target : ℕ) × (found ≡ some target)
               × RefersTo op (linked.start + target) (unlabeled linked) from (past rest from)
       by_place (some target) low own = (target, refl, refers target (low target refl) own)

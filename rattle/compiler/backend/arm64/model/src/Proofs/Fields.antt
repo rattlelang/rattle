@@ -1,0 +1,369 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Extensions, shifts, turns, counts, and what a condition decides.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64.types use Cond, FieldOp, Inst, Reg, SelectOp
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Follows use HasCode, Shows
+from Rattle.assembler.specs.Instructions use
+    Bits, Bits16, Bits32, Bits64, Bits8, Cmov, Condition, Cqo, LoadAddress, Lzcnt, Pause, Popcnt,
+    Rax, Rcx, Rdx, Register, Relative, Rorx, Sar, Set, Shift, ShiftImm, ShiftOp, Shl, Shr,
+    SignExtend, Tzcnt, ZeroExtend
+from Rattle.assembler.specs.Loaded use rotate_right, sign_extend
+use Rattle.assembler.specs.Machine
+from Rattle.assembler.specs.Machine use
+    Core, bit, bit_count, execute, is_known, set_flags, set_register, signed_shr, test,
+    unknown_flags, wrap
+from Rattle.assembler.types use instruction-Width as Small-Width
+from RattleArm64.Arithmetic use
+    each_part, field_of, holds, leading_zeros, ones, reversed, sign_extended, signed_field,
+    sum_of_bytes, unsigned_field
+from RattleArm64.Execute use two_result
+from RattleArm64.Follows use Executes, HasInsts, Outcome, arm
+from Rattle.assembler.specs.Lowering use first, given, last_of, opposite, shift_op, w64, x
+from RattleArm64.Proofs.Flow use skips
+from RattleArm64.Proofs.Frame use
+    Way, arrives, carried as code_of, ends, goes_on, onto, starts, writes_counter, writes_scratch
+from RattleArm64.Proofs.Integers use ends_in, nothing_known
+from RattleArm64.Proofs.Simple use next-eq
+from RattleArm64.Proofs.Words use
+    count-le, counted_in_vector, leading, ones_of_word, reversed-lt, sar, sar_field, set_byte, shl,
+    shr, trailing, turned
+from RattleArm64.State use Registers, State
+from RattleFunction.Processor use Image, Rights
+from RattleLemmas.Bits use count_leading_zeros, count_low_ones, count_trailing_zeros
+from RattleLemmas.Proofs.Bits.Counting use count_leading_zeros-le, count_trailing_zeros-le
+from native.Nat use div-le_self, mod-eq_of_lt, mod-lt
+from std.Bool use Bool, cond, false, not, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Extensions
+
+pub zero_low : (a : ℕ) (w : Small-Width)
+    → a < 2 ^ 64
+    → unsigned_field 64 (field_of 64 a 0 (last_of w)) % 2 ^ 64 ≡ a % 2 ^ bit_count w
+zero_low a Bits8 _ = omega
+zero_low a Bits16 _ = omega
+zero_low a Bits32 _ = omega
+zero_low a Bits64 _ = omega
+
+sign_low : (a : ℕ) (w : Small-Width)
+    → a < 2 ^ 64
+    → signed_field 64 (field_of 64 a 0 (last_of w)) % 2 ^ 64 ≡ sign_extend (bit_count w) a
+unfolding sign_extend
+sign_low a Bits8 _ = grind_qf
+sign_low a Bits16 _ = grind_qf
+sign_low a Bits32 _ = grind_qf
+sign_low a Bits64 _ = grind_qf
+
+pub zero_extend : (r : Register) (w : Small-Width) → Executes (ZeroExtend r w)
+zero_extend r w image at rights from to registers s has_code code shown bytes can allows is_plain =
+    let way = starts image rights shown code.is_multiple in
+    let a = registers.x (number r) in
+    ends_in at.image has_code _ r _ _ 0 registers.flags s.flags way (code_of _ refl code)
+      code.in_user_space tt refl refl
+      (zero_low (a % 2 ^ 64) w omega ∙ λ i. way.matches.register r i % 2 ^ bit_count w)
+      way.matches.flags tt refl refl
+
+pub sign_extend_low : (r : Register) (w : Small-Width) → Executes (SignExtend r w)
+sign_extend_low r w image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    let way = starts image rights shown code.is_multiple in
+    let a = registers.x (number r) in
+    ends_in at.image has_code _ r _ _ 0 registers.flags s.flags way (code_of _ refl code)
+      code.in_user_space tt refl refl
+      (sign_low (a % 2 ^ 64) w omega ∙ λ i. sign_extend (bit_count w) (way.matches.register r i))
+      way.matches.flags tt refl refl
+
+pub cqo : Executes Cqo
+cqo image at rights from to registers s has_code code shown bytes can allows is_plain =
+    let way = starts image rights shown code.is_multiple in
+    ends_in at.image has_code _ Rdx _ _ 0 registers.flags s.flags way (code_of _ refl code)
+      code.in_user_space tt refl refl
+      (sar_field (registers.x 0 % 2 ^ 64) 63 omega omega ∙ λ i.
+        signed_shr (way.matches.register Rax i) 63)
+      way.matches.flags tt refl refl
+
+-- ## Shifts
+
+abbrev shift_result : ShiftOp → (a count : ℕ) → ℕ
+shift_result Shl a count = wrap (a * 2 ^ (count % 64))
+shift_result Shr a count = a / 2 ^ (count % 64)
+shift_result Sar a count = signed_shr a (count % 64)
+
+by_register : (op : ShiftOp) (a count : ℕ)
+    → a < 2 ^ 64
+    → two_result (shift_op op) 64 a count % 2 ^ 64 ≡ shift_result op a count
+by_register Shl a count _ = omega
+by_register Shr a count is_word = omega (div-le_self a (2 ^ (count % 64)))
+by_register Sar a count is_word =
+    let n = count % 64 in
+    let fits : signed_shr a n < 2 ^ 64 =
+      subst (λ word. word < 2 ^ 64) (sar_field a n is_word (mod-lt count omega)) omega in
+    ap (λ word. word % 2 ^ 64) (sar a n is_word (mod-lt count omega)) ∙ mod-eq_of_lt fits
+
+shift_with : (op : ShiftOp) (r : Register)
+    → ((to : ℕ) (s : Core)
+        → set_flags unknown_flags
+            (set_register r (shift_result op (s.register r) (s.register Rcx)) s)
+          ≡ execute (Shift op r) to 0 s)
+    → Executes (Shift op r)
+shift_with op r same image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    let way = starts image rights shown code.is_multiple in
+    ends_in at.image has_code _ r _ _ 0 registers.flags _ way (code_of _ refl code)
+      code.in_user_space tt refl refl
+      (by_register op (registers.x (number r) % 2 ^ 64) (registers.x 1 % 2 ^ 64) omega ∙ λ i.
+        shift_result op (way.matches.register r i) (way.matches.register Rcx i))
+      (nothing_known registers) tt refl (same to s)
+
+pub shift : (op : ShiftOp) (r : Register) → Executes (Shift op r)
+shift Shl r = shift_with Shl r λ to s. refl
+shift Shr r = shift_with Shr r λ to s. refl
+shift Sar r = shift_with Sar r λ to s. refl
+
+pub shift_number : (op : ShiftOp) (r : Register) (count : ℕ) → Executes (ShiftImm op r count)
+shift_number Shl r count image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    let way = starts image rights shown code.is_multiple in
+    ends_in at.image has_code _ r _ _ 0 registers.flags _ way (code_of _ refl code)
+      code.in_user_space tt refl refl
+      (shl (registers.x (number r) % 2 ^ 64) (count % 64) omega (mod-lt count omega) ∙ λ i.
+        wrap (way.matches.register r i * 2 ^ (count % 64)))
+      (nothing_known registers) tt refl refl
+shift_number Shr r count image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    let way = starts image rights shown code.is_multiple in
+    ends_in at.image has_code _ r _ _ 0 registers.flags _ way (code_of _ refl code)
+      code.in_user_space tt refl refl
+      (shr (registers.x (number r) % 2 ^ 64) (count % 64) omega (mod-lt count omega) ∙ λ i.
+        way.matches.register r i / 2 ^ (count % 64))
+      (nothing_known registers) tt refl refl
+shift_number Sar r count image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    let way = starts image rights shown code.is_multiple in
+    ends_in at.image has_code _ r _ _ 0 registers.flags _ way (code_of _ refl code)
+      code.in_user_space tt refl refl
+      (sar_field (registers.x (number r) % 2 ^ 64) (count % 64) omega (mod-lt count omega) ∙ λ i.
+        signed_shr (way.matches.register r i) (count % 64))
+      (nothing_known registers) tt refl refl
+
+pub rorx : (r : Register) (count : ℕ) → Executes (Rorx r count)
+rorx r count image at rights from to registers s has_code code shown bytes can allows is_plain =
+    let way = starts image rights shown code.is_multiple in
+    ends_in at.image has_code _ r _ _ 0 registers.flags s.flags way (code_of _ refl code)
+      code.in_user_space tt refl refl
+      (turned (registers.x (number r) % 2 ^ 64) count omega ∙ λ i.
+        rotate_right (way.matches.register r i) count)
+      way.matches.flags tt refl refl
+
+-- ## Counts
+
+pub count_ones : (r from : Register) → Executes (Bits Popcnt r from)
+count_ones r source image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    let has = code_of _ refl code in
+    let low : from + 16 < 2 ^ 47 = omega (has.1.1.1.1, code.in_user_space) in
+    let way = starts image rights shown code.is_multiple in
+    let a = registers.x (number source) % 2 ^ 64 in
+    let in_vector =
+      onto at.image has_code _ {next = from + 4} way has.0 tt refl refl
+        (arrives (writes_counter way.it _ _ way.matches) (omega only (way.matches.is_at, low)))
+        (omega only way.is_multiple) in
+    let counted =
+      onto at.image has_code _ {next = from + 4 + 4} in_vector has.1.0 tt refl refl
+        (arrives (writes_counter in_vector.it _ _ in_vector.matches)
+          (omega only (in_vector.matches.is_at, low)))
+        (omega only way.is_multiple) in
+    let summed =
+      onto at.image has_code _ {next = from + 4 + 4 + 4} counted has.1.1.0 tt refl refl
+        (arrives (writes_counter counted.it _ _ counted.matches)
+          (omega only (counted.matches.is_at, low)))
+        (omega only way.is_multiple) in
+    let count : sum_of_bytes 8 (each_part 256 8 (ones 8) a) % 256
+        ≡ count_low_ones 64 (s.register source) =
+      ones_of_word a ∙ λ i. count_low_ones 64 (way.matches.register source i) in
+    ends_in at.image has_code _ r _ (count_low_ones 64 (s.register source)) _ registers.flags _
+      summed has.1.1.1 code.in_user_space tt refl refl
+      (omega (ap (sum_of_bytes 8) (counted_in_vector a omega), count, count-le 64 a))
+      (nothing_known registers) refl refl refl
+
+pub count_leading : (r from : Register) → Executes (Bits Lzcnt r from)
+count_leading r source image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    let way = starts image rights shown code.is_multiple in
+    let count : leading_zeros 64 (registers.x (number source) % 2 ^ 64)
+        ≡ count_leading_zeros 64 (s.register source) =
+      leading (registers.x (number source) % 2 ^ 64) omega ∙ λ i.
+      count_leading_zeros 64 (way.matches.register source i) in
+    ends_in at.image has_code _ r _ _ _ registers.flags _ way (code_of _ refl code)
+      code.in_user_space tt refl refl (omega (count, count_leading_zeros-le 64 (s.register source)))
+      (nothing_known registers) refl refl refl
+
+pub count_trailing : (r from : Register) → Executes (Bits Tzcnt r from)
+count_trailing r source image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    let has = code_of _ refl code in
+    let way = starts image rights shown code.is_multiple in
+    let a = registers.x (number source) % 2 ^ 64 in
+    let flipped =
+      onto at.image has_code _ {next = from + 4} way has.0 tt refl refl
+        (arrives (writes_scratch way.it 16 _ _ way.matches omega)
+          (omega (way.matches.is_at, has.1.1, code.in_user_space)))
+        (omega way.is_multiple) in
+    let count : leading_zeros 64 (reversed 2 64 a) ≡ count_trailing_zeros 64 (s.register source) =
+      trailing a omega ∙ λ i. count_trailing_zeros 64 (way.matches.register source i) in
+    let whole : reversed 2 64 a % 2 ^ 64 % 2 ^ 64 ≡ reversed 2 64 a =
+      omega only (reversed-lt a omega) in
+    ends_in at.image has_code _ r _ _ _ registers.flags _ flipped has.1 code.in_user_space tt refl
+      refl
+      (omega (ap (leading_zeros 64) whole, count, count_trailing_zeros-le 64 (s.register source)))
+      (nothing_known registers) refl refl refl
+
+-- ## What a condition decides
+
+given-is : (test : Cond) (insts : Cond → List Inst) {all : List Inst}
+    → given (some test) insts ≡ some all
+    → all ≡ insts test
+given-is test insts is = sym (some-injective _ _ is)
+
+mod _ (c : Condition) (image : Image) (at : Placement) (rights : Rights) (from to : ℕ)
+    (registers : Registers) (s : Core) (has_code : HasCode image at.image)
+    (shown : Shows arm registers from s) (multiple : from % 4 ≡ 0) (is_low : to < 2 ^ 47)
+    (known : is_known c s.flags ≡ true) where
+  abbrev before : State
+  before = record { registers = registers; bytes = s.bytes }
+
+  abbrev way : Way image rights before from s
+  way = starts image rights shown multiple
+
+  says : (test : Cond)
+      → opposite c ≡ some test
+      → holds test registers.flags ≡ not (Machine.test c s.flags)
+  says test is = skips c test is registers.flags ∙ ap not (shown.flags c known)
+
+  by_answer : (answer : Bool) (a b : ℕ)
+      → a < 2 ^ 64
+      → b < 2 ^ 64
+      → cond (not answer) a b % 2 ^ 64 ≡ cond answer b a
+  by_answer true a b a_is b_is = omega
+  by_answer false a b a_is b_is = omega
+
+  as_bit : (answer : Bool)
+      → (cond (not answer) 0 ((0 + 1) % 2 ^ 64) % 2 ^ 64 % 2 ^ 64 ≡ bit answer) × (bit answer < 2)
+  as_bit true = (refl, omega)
+  as_bit false = (refl, omega)
+
+  moves : (r source : Register) (test : Cond)
+      → opposite c ≡ some test
+      → HasInsts at.image.text from [ Inst.Select SelectOp.Csel w64 (x r) (x r) (x source) test ] to
+      → Outcome image rights (Cmov c r source) to before s
+  moves r source test is has =
+      let a = registers.x (number r) % 2 ^ 64 in
+      let b = registers.x (number source) % 2 ^ 64 in
+      let answer = Machine.test c s.flags in
+      ends_in at.image has_code _ r (cond (holds test registers.flags) a b) _ 0 registers.flags
+        s.flags way has is_low tt refl refl
+        ((λ i. cond (says test is i) a b % 2 ^ 64) ∙ by_answer answer a b omega omega ∙ λ i.
+          cond answer (way.matches.register source i) (way.matches.register r i))
+        way.matches.flags tt refl refl
+
+  sets : (r : Register) (test : Cond)
+      → opposite c ≡ some test
+      → HasInsts at.image.text from
+          [ Inst.Select SelectOp.Csinc w64 first Reg.Zr Reg.Zr test,
+            Inst.Field FieldOp.Bfm w64 (x r) first 0 7 ]
+          to
+      → Outcome image rights (Set c r) to before s
+  sets r test is has =
+      let answer = Machine.test c s.flags in
+      let known_bit =
+        onto at.image has_code _ {next = from + 4} way has.0 tt refl refl
+          (arrives (writes_scratch way.it 16 _ _ way.matches omega)
+            (omega (way.matches.is_at, has.1.1, is_low)))
+          (omega way.is_multiple) in
+      let old = known_bit.it.registers.x (number r) % 2 ^ 64 in
+      let there = λ (holds : Bool). cond holds 0 ((0 + 1) % 2 ^ 64) % 2 ^ 64 % 2 ^ 64 in
+      let is_bit : there (holds test registers.flags) ≡ bit answer =
+        (λ i. there (says test is i)) ∙ (as_bit answer).0 in
+      ends_in at.image has_code _ r _ _ 0 registers.flags s.flags known_bit has.1 is_low tt refl
+        refl
+        (set_byte old (there (holds test registers.flags)) (omega only (is_bit, (as_bit answer).1))
+            omega
+          ∙ (λ i. old / 256 * 256 + is_bit i)
+          ∙ λ i. known_bit.matches.register r i / 256 * 256 + bit answer)
+        way.matches.flags tt refl refl
+
+by_test : (c : Condition) {insts : List Inst} (make : Cond → List Inst)
+    → given (opposite c) make ≡ some insts
+    → {Goal : Type 0} → ((test : Cond) → opposite c ≡ some test → insts ≡ make test → Goal)
+    → Goal
+by_test c {insts} make are {Goal} use_it = go (opposite c) refl are
+  where
+    go : (test : Option Cond) → opposite c ≡ test → given test make ≡ some insts → Goal
+    go (some test) is are = use_it test is (given-is test make are)
+    go none _ are = absurd (grind_qf only are)
+
+pub cmov : (c : Condition) (r source : Register) → Executes (Cmov c r source)
+cmov c r source image at rights from to registers s has_code code shown bytes can allows is_plain =
+    by_test c _ code.are λ test is are.
+      moves c image at rights from to registers s has_code shown code.is_multiple code.in_user_space
+        can r source test is
+        (subst (λ insts. HasInsts at.image.text from insts to) are code.has_insts)
+
+pub set : (c : Condition) (r : Register) → Executes (Set c r)
+set c r image at rights from to registers s has_code code shown bytes can allows is_plain =
+    by_test c _ code.are λ test is are.
+      sets c image at rights from to registers s has_code shown code.is_multiple code.in_user_space
+        can r test is (subst (λ insts. HasInsts at.image.text from insts to) are code.has_insts)
+
+-- ## An address in the code
+
+same_sign : (distance : ℕ) → sign_extended 32 64 distance ≡ sign_extend 32 distance
+unfolding sign_extend
+same_sign distance = grind_qf
+
+-- `movz` and `movk` hold the distance, and `add` extends its sign.
+pub load_address : (r : Register) (distance : ℕ) → Executes (Relative (LoadAddress r) distance)
+load_address r distance image at rights from to registers s has_code code shown bytes can allows
+      is_plain =
+    let has = code_of _ refl code in
+    let fits : distance < 2 ^ 32 = code.in_range in
+    let low : from + 16 < 2 ^ 47 = omega (has.1.1.1.1, code.in_user_space) in
+    let way = starts image rights shown code.is_multiple in
+    let half =
+      onto at.image has_code _ {next = from + 4} way has.0 tt refl refl
+        (arrives (writes_scratch way.it 17 _ _ way.matches omega)
+          (omega only (way.matches.is_at, low)))
+        (omega only way.is_multiple) in
+    let whole =
+      onto at.image has_code _ {next = from + 4 + 4} half has.1.0 tt refl refl
+        (arrives (writes_scratch half.it 17 _ _ half.matches omega)
+          (omega only (half.matches.is_at, low)))
+        (omega only way.is_multiple) in
+    let here =
+      onto at.image has_code _ {next = from + 4 + 4 + 4} whole has.1.1.0 tt refl refl
+        (arrives (writes_scratch whole.it 16 _ _ whole.matches omega)
+          (omega only (whole.matches.is_at, low)))
+        (omega only way.is_multiple) in
+    let far = here.it.registers.x 17 % 2 ^ 64 in
+    let far_is : far ≡ distance = omega only fits in
+    let end : here.it.registers.x 16 % 2 ^ 64 ≡ to = omega only (shown.is_at, has.1.1.1.1, low) in
+    let sign : sign_extended 32 64 far ≡ sign_extend 32 distance =
+      ap (sign_extended 32 64) far_is ∙ same_sign distance in
+    ends_in at.image has_code _ r _ _ 0 registers.flags s.flags here has.1.1.1 code.in_user_space tt
+      refl refl (omega only (end, sign, mod-lt (to + sign_extend 32 distance) {m = 2 ^ 64} omega))
+      way.matches.flags tt refl refl
+
+pub pause : Executes Pause
+pause image at rights from to registers s has_code code shown bytes can allows is_plain =
+    let has = code_of [ _ ] refl code in
+    let way = starts image rights shown code.is_multiple in
+    ends at.image has_code _ 0 way has.0 tt refl refl tt (
+      arrives (goes_on way.it _ way.matches)
+        (next-eq _ from to shown.is_at has.1 code.in_user_space))

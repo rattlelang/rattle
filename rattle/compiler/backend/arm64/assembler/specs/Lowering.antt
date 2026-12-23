@@ -1,0 +1,318 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The ARM64 instructions that carry out each instruction of the small machine. Not trusted: `Follows.antt`
+-- says what is proved of them.
+--
+-- Register `r` of the small machine is x0 to x15 by its number, so that `rsp` is x4 and not the stack
+-- pointer. x16, x17 and v18 are ours to change.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.arm64.specs.Flow use reaches
+from Rattle.arm64.specs.Memory use fits
+from Rattle.arm64.types use
+    Access, AddOp, AtomicOp, Cond, Extend, FieldOp, Inst, JumpOp, LogicOp, MoveOp, MulOp, Near,
+    OneOp, Reg, SelectOp, Shift, Size, TwoOp, Vreg, Width
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Instructions use
+    Above, AboveOrEqual, Adc, Add, Address, Alu, And, Below, BelowOrEqual, Bits, Bits16, Bits32,
+    Bits64, Bits8, Call, CallIndirect, Cmov, Cmp, Condition, Cqo, Div, Equal, Greater,
+    GreaterOrEqual, Idiv, Imm, Imul, Instruction, Jump, JumpIf, JumpIndirect, Lea, LeaWide, Less,
+    LessOrEqual, Load, LoadAddress, Locked, LockedOp, Lzcnt, Mem, Mov, MovAbs, Mul, NoParity,
+    NotEqual, Or, Parity, Pause, Popcnt, Rax, Rcx, Rdx, Reg as Direct, Register, Relative, Ret,
+    Rorx, Rsp, Sar, Sbb, Set, Shift as Shift-by, ShiftImm, ShiftOp, Shl, Shr, SignExtend, Source,
+    Store, Sub, Syscall, Tzcnt, Ud2, Xor, ZeroExtend
+from Rattle.assembler.specs.Words use immediate_word, sign_extend
+from Rattle.assembler.types use instruction-Width as Small-Width
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub x : Register → Reg
+x r = Reg.X (number r)
+
+abbrev pub first : Reg
+first = Reg.X 16
+
+abbrev pub second : Reg
+second = Reg.X 17
+
+abbrev pub w64 : Width
+w64 = Width.W64
+
+-- ## Constants
+
+abbrev pub part : (n place : ℕ) → ℕ
+part n place = n / 2 ^ place % 65536
+
+abbrev pub in_parts : (rd : Reg) (n : ℕ) → List Inst
+in_parts rd n = [ Inst.Move MoveOp.Movz w64 rd (part n 0) 0,
+    Inst.Move MoveOp.Movk w64 rd (part n 16) 16, Inst.Move MoveOp.Movk w64 rd (part n 32) 32,
+    Inst.Move MoveOp.Movk w64 rd (part n 48) 48 ]
+
+-- Puts `n`, which is below 2 ^ 64, in a register.
+abbrev pub constant : (rd : Reg) (n : ℕ) → List Inst
+constant rd n = cond (ltb n 65536) [ Inst.Move MoveOp.Movz w64 rd n 0 ] (
+    cond (ltb (2 ^ 64 - 1 - n) 65536) [ Inst.Move MoveOp.Movn w64 rd (2 ^ 64 - 1 - n) 0 ]
+      (in_parts rd n))
+
+-- ## Memory
+
+abbrev pub is_near : ℤ → Bool
+is_near offset = fits offset 512
+
+-- Loads or stores `rt` at an address, through x17 if the offset is too large.
+abbrev pub access_at : Access → (rt : Reg) → Address → List Inst
+access_at access rt a =
+    cond (is_near a.offset) [ Inst.MemoryNear Near.Offset access rt (x a.base) a.offset ] (
+      constant second (immediate_word a.offset)
+      ++ [ Inst.MemoryIndexed access rt (x a.base) second Extend.Uxtx false ])
+
+abbrev pub load_of : Small-Width → Access
+load_of Bits8 = Access.Load8
+load_of Bits16 = Access.Load16
+load_of Bits32 = Access.Load32
+load_of Bits64 = Access.Load64
+
+abbrev pub store_of : Small-Width → Access
+store_of Bits8 = Access.Store8
+store_of Bits16 = Access.Store16
+store_of Bits32 = Access.Store32
+store_of Bits64 = Access.Store64
+
+-- What comes before an instruction that reads this operand, and the register that then has it.
+abbrev pub fetch_operand : Source → List Inst
+fetch_operand (Direct _) = []
+fetch_operand (Mem a) = access_at Access.Load64 second a
+fetch_operand (Imm n) = constant second (immediate_word n)
+
+abbrev pub operand : Source → Reg
+operand (Direct r) = x r
+operand _ = second
+
+-- ## Arithmetic
+
+abbrev pub copy : (rd rm : Reg) → Inst
+copy rd rm = Inst.LogicReg LogicOp.Orr w64 rd Reg.Zr rm Shift.Lsl 0
+
+abbrev pub add : AddOp → (rd rn rm : Reg) → Inst
+add op rd rn rm = Inst.AddReg op w64 rd rn rm Shift.Lsl 0
+
+abbrev pub logic : LogicOp → (rd rn rm : Reg) → Inst
+logic op rd rn rm = Inst.LogicReg op w64 rd rn rm Shift.Lsl 0
+
+abbrev pub times : (rd rn rm : Reg) → Inst
+times rd rn rm = Inst.Multiply MulOp.Madd w64 rd rn rm Reg.Zr
+
+-- An addition's carry has to look like that of a subtraction, which is clear if there was a borrow: x16 is
+-- 1 if there was a carry, and then 0 - x16 borrows.
+abbrev pub turn_carry : List Inst
+turn_carry = [ Inst.Select SelectOp.Csinc w64 first Reg.Zr Reg.Zr Cond.Cc,
+    add AddOp.Subs Reg.Zr Reg.Zr first ]
+
+-- The same change the other way: C is set if the last operation carried.
+abbrev pub take_carry : List Inst
+take_carry = [ Inst.Select SelectOp.Csinc w64 first Reg.Zr Reg.Zr Cond.Cs,
+    Inst.AddImm AddOp.Subs w64 Reg.Zr first 1 false ]
+
+-- The place of a width's highest bit.
+abbrev pub last_of : Small-Width → ℕ
+last_of Bits8 = 7
+last_of Bits16 = 15
+last_of Bits32 = 31
+last_of Bits64 = 63
+
+abbrev pub shift_op : ShiftOp → TwoOp
+shift_op Shl = TwoOp.Lsl
+shift_op Shr = TwoOp.Lsr
+shift_op Sar = TwoOp.Asr
+
+-- By less than 64.
+abbrev pub shift_by : ShiftOp → (rd rn : Reg) (count : ℕ) → Inst
+shift_by Shl rd rn count = Inst.Field FieldOp.Ubfm w64 rd rn ((64 - count) % 64) (63 - count)
+shift_by Shr rd rn count = Inst.Field FieldOp.Ubfm w64 rd rn count 63
+shift_by Sar rd rn count = Inst.Field FieldOp.Sbfm w64 rd rn count 63
+
+abbrev pub counter : Vreg
+counter = record { n = 18 }
+
+-- ## Division
+
+-- The quotient of x0 goes to x16 first, since the rest needs x0.
+abbrev pub divide : TwoOp → (by : Reg) → List Inst
+divide op by = [ Inst.Two op w64 first (x Rax) by,
+    Inst.Multiply MulOp.Msub w64 (x Rdx) first by (x Rax), copy (x Rax) first ]
+
+-- One bit of a long division: rdx:rax moves up by one, and the divisor in x17 goes once or not at all into
+-- rdx with the bit that came out of it. Then x16 counts down.
+abbrev pub divide_round : List Inst
+divide_round = [ add AddOp.Adds (x Rax) (x Rax) (x Rax),
+    Inst.AddCarry AddOp.Adds w64 (x Rdx) (x Rdx) (x Rdx), Inst.BranchIf Cond.Cs (pos 12),
+    add AddOp.Subs Reg.Zr (x Rdx) second, Inst.BranchIf Cond.Cc (pos 12),
+    add AddOp.Sub (x Rdx) (x Rdx) second, Inst.AddImm AddOp.Add w64 (x Rax) (x Rax) 1 false,
+    Inst.AddImm AddOp.Sub w64 first first 1 false, Inst.BranchZero true w64 first (negsuc 31) ]
+
+-- ARM64 divides 64 bits by 64 only. That serves if rdx is 0.
+abbrev pub divide_long : (by : Reg) → List Inst
+divide_long by =
+    copy second by ∷ Inst.BranchZero true w64 (x Rdx) (pos 20) ∷ divide TwoOp.Udiv second
+    ++ (Inst.Branch false (pos 44) ∷ Inst.Move MoveOp.Movz w64 first 64 0 ∷ divide_round)
+
+-- ## Atomic accesses
+
+abbrev pub size_of : Small-Width → Size
+size_of Bits8 = Size.B1
+size_of Bits16 = Size.B2
+size_of Bits32 = Size.B4
+size_of Bits64 = Size.B8
+
+-- These accesses take no offset, so the address goes to x16.
+abbrev pub address_to_first : Address → List Inst
+address_to_first a =
+    constant second (immediate_word a.offset) ++ [ add AddOp.Add first (x a.base) second ]
+
+-- `casal` compares only the low bytes of rax, and x17 keeps them for the test of whether they were equal.
+abbrev pub update : LockedOp → Small-Width → Register → List Inst
+update LockedOp.Swap w r = [ Inst.Atomic AtomicOp.Swap (size_of w) (x r) (x r) first ]
+update LockedOp.Add w r = [ Inst.Atomic AtomicOp.Add (size_of w) (x r) (x r) first ]
+update LockedOp.CompareSwap w r = [ Inst.Field FieldOp.Ubfm w64 second (x Rax) 0 (last_of w),
+    Inst.CompareSwap (size_of w) (x Rax) (x r) first, add AddOp.Subs Reg.Zr (x Rax) second ]
+
+-- x86's locked instructions are full fences too, which `dmb ish` makes sure of. By Arm's memory model
+-- swap and add are without it, but a compare and swap that fails may not be. No proof of ours can
+-- tell, since the model has one thread.
+abbrev pub locked : LockedOp → Small-Width → Address → Register → List Inst
+locked op w a r = Inst.Barrier ∷ address_to_first a ++ update op w r
+
+-- ## Jumps
+
+-- How far a branch goes that ends at the address from which `distance` counts.
+abbrev pub back_from_end : (distance : ℕ) → ℤ
+back_from_end distance =
+    let d = distance % 2 ^ 32 in
+    cond (ltb d (2 ^ 31)) (pos (d + 4))
+      (cond (ltb (2 ^ 32 - d) 5) (pos (d + 4 - 2 ^ 32)) (negsuc (2 ^ 32 - d - 5)))
+
+abbrev pub jump : (distance : ℕ) → Option Inst
+jump distance =
+    cond (reaches (back_from_end distance) (2 ^ 28))
+      (some (Inst.Branch false (back_from_end distance))) none
+
+-- The test that fails when this one holds.
+abbrev pub opposite : Condition → Option Cond
+opposite Equal = some Cond.Ne
+opposite NotEqual = some Cond.Eq
+opposite Below = some Cond.Cs
+opposite AboveOrEqual = some Cond.Cc
+opposite Above = some Cond.Ls
+opposite BelowOrEqual = some Cond.Hi
+opposite Less = some Cond.Ge
+opposite GreaterOrEqual = some Cond.Lt
+opposite Greater = some Cond.Le
+opposite LessOrEqual = some Cond.Gt
+opposite Parity = none
+opposite NoParity = none
+
+abbrev pub push_link : List Inst
+push_link = [ Inst.Address first (pos 12),
+    Inst.MemoryNear Near.Pre Access.Store64 first (x Rsp) (negsuc 7) ]
+
+abbrev pub also : List Inst → Option Inst → Option (List Inst)
+also before (some last) = some (before ++ [ last ])
+also _ none = none
+
+abbrev pub skipping : Option Cond → Option Inst → Option (List Inst)
+skipping (some test) (some last) = some [ Inst.BranchIf test (pos 8), last ]
+skipping _ _ = none
+
+-- What needs the flags' test, if it is one test.
+abbrev pub given : Option Cond → (Cond → List Inst) → Option (List Inst)
+given (some test) insts = some (insts test)
+given none _ = none
+
+-- A call through `rsp` keeps the address in x17, since the push changes `rsp` before the jump.
+abbrev pub call_through : (is_top : Bool) → Register → List Inst
+call_through true r = copy second (x r) ∷ push_link ++ [ Inst.BranchReg JumpOp.Br second ]
+call_through false r = push_link ++ [ Inst.BranchReg JumpOp.Br (x r) ]
+
+-- `none` for what isn't done yet, and for a jump that is too far.
+abbrev pub lower : Instruction → Option (List Inst)
+lower (Mov r (Direct from)) = some [ copy (x r) (x from) ]
+lower (Mov r (Mem a)) = some (access_at Access.Load64 (x r) a)
+lower (Mov r (Imm n)) = some (constant (x r) (immediate_word n))
+lower (MovAbs r n) = some (constant (x r) n)
+lower (Lea r a) =
+    some (constant second (immediate_word a.offset) ++ [ add AddOp.Add (x r) (x a.base) second ])
+lower (LeaWide r n) =
+    some (constant second (sign_extend 32 n) ++ [ add AddOp.Add (x r) (x r) second ])
+lower (Load r w a) = some (access_at (load_of w) (x r) a)
+lower (Store w a r) = some (access_at (store_of w) (x r) a)
+lower (Alu Add r from) =
+    some (fetch_operand from ++ (add AddOp.Adds (x r) (x r) (operand from) ∷ turn_carry))
+lower (Alu Sub r from) = some (fetch_operand from ++ [ add AddOp.Subs (x r) (x r) (operand from) ])
+lower (Alu Cmp r from) = some (fetch_operand from ++ [ add AddOp.Subs Reg.Zr (x r) (operand from) ])
+lower (Alu Adc r from) = some (
+    fetch_operand from
+    ++ (take_carry ++ (Inst.AddCarry AddOp.Adds w64 (x r) (x r) (operand from) ∷ turn_carry)))
+lower (Alu Sbb r from) =
+    some (fetch_operand from ++ [ Inst.AddCarry AddOp.Subs w64 (x r) (x r) (operand from) ])
+lower (Alu And r from) =
+    some (fetch_operand from ++ [ logic LogicOp.Ands (x r) (x r) (operand from) ])
+lower (Alu Or r from) = some (
+    fetch_operand from
+    ++ [ logic LogicOp.Orr (x r) (x r) (operand from), add AddOp.Subs Reg.Zr (x r) Reg.Zr ])
+lower (Alu Xor r from) =
+    some (fetch_operand from ++ [ logic LogicOp.Eor (x r) (x r) (operand from) ])
+lower (Imul r from) = some (fetch_operand from ++ [ times (x r) (x r) (operand from) ])
+lower (Mul r) =
+    some [ times first (x Rax) (x r), Inst.MultiplyHigh false (x Rdx) (x Rax) (x r),
+      copy (x Rax) first ]
+lower (Div r) = some (divide_long (x r))
+lower (Idiv r) = some (divide TwoOp.Sdiv (x r))
+lower (ZeroExtend r w) = some [ Inst.Field FieldOp.Ubfm w64 (x r) (x r) 0 (last_of w) ]
+lower (SignExtend r w) = some [ Inst.Field FieldOp.Sbfm w64 (x r) (x r) 0 (last_of w) ]
+lower Cqo = some [ Inst.Field FieldOp.Sbfm w64 (x Rdx) (x Rax) 63 63 ]
+lower (Shift-by op r) = some [ Inst.Two (shift_op op) w64 (x r) (x r) (x Rcx) ]
+lower (ShiftImm op r count) = some [ shift_by op (x r) (x r) (count % 64) ]
+lower (Rorx r count) = some [ Inst.Extract w64 (x r) (x r) (x r) (count % 64) ]
+lower (Set c r) = given (opposite c) λ test.
+    [ Inst.Select SelectOp.Csinc w64 first Reg.Zr Reg.Zr test,
+      Inst.Field FieldOp.Bfm w64 (x r) first 0 7 ]
+lower (Cmov c r from) =
+    given (opposite c) λ test. [ Inst.Select SelectOp.Csel w64 (x r) (x r) (x from) test ]
+lower (Bits Popcnt r from) = some [ Inst.BitsToFloat w64 counter (x from),
+    Inst.CountOnes counter counter, Inst.SumBytes counter counter,
+    Inst.FloatToBits w64 (x r) counter ]
+lower (Bits Lzcnt r from) = some [ Inst.One OneOp.Clz w64 (x r) (x from) ]
+lower (Bits Tzcnt r from) =
+    some [ Inst.One OneOp.Rbit w64 first (x from), Inst.One OneOp.Clz w64 (x r) first ]
+lower (Relative (LoadAddress r) distance) =
+    some [ Inst.Move MoveOp.Movz w64 second (part distance 0) 0,
+      Inst.Move MoveOp.Movk w64 second (part distance 16) 16, Inst.Address first (pos 8),
+      Inst.AddExtended AddOp.Add w64 (x r) first second Extend.Sxtw 0 ]
+lower Pause = some [ Inst.Nop ]
+lower Ud2 = some [ Inst.Break 1 ]
+-- The small machine can't execute it. The host's own routines make the system calls.
+lower Syscall = some [ Inst.Break 2 ]
+lower (Relative Jump distance) = also [] (jump distance)
+lower (Relative (JumpIf c) distance) = skipping (opposite c) (jump distance)
+lower (Relative Call distance) = also push_link (jump distance)
+lower (CallIndirect r) = some (call_through (eqb (number r) 4) r)
+lower (JumpIndirect r) = some [ Inst.BranchReg JumpOp.Br (x r) ]
+lower Ret = some [ Inst.MemoryNear Near.Post Access.Load64 first (x Rsp) (pos 8),
+    Inst.BranchReg JumpOp.Ret first ]
+lower (Locked op w a r) = some (locked op w a r)
+lower _ = none
+
+-- The words of an instruction whose access is atomic.
+abbrev pub lower_atomic : Instruction → Option (List Inst)
+lower_atomic (Load r w a) =
+    some (address_to_first a ++ [ Inst.LoadAcquire (size_of w) false (x r) first ])
+lower_atomic (Mov r (Mem a)) =
+    some (address_to_first a ++ [ Inst.LoadAcquire Size.B8 false (x r) first ])
+lower_atomic (Store w a r) =
+    some (address_to_first a ++ [ Inst.StoreRelease (size_of w) (x r) first ])
+lower_atomic (Locked op w a r) = some (locked op w a r)
+lower_atomic _ = none

@@ -1,0 +1,60 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the assembler's specs need to know of ARM64. The assembler for x86-64 has its own version of this
+-- module.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.assembler.specs.Encoding use Translation
+from Rattle.assembler.specs.Instructions use LoadAddress, RelativeOp
+from Rattle.assembler.specs.Translated use on_arm64
+pub from Rattle.assembler.specs.Writes use MAX_BYTES
+from Rattle.object.types use
+    Address, Branch, Moves, Near, relocation-Field as Field, relocation-Relocation as Relocation,
+    symbol-Symbol as Symbol
+from RattleLemmas.Quantifiers use All
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub on_here : Translation
+on_here = on_arm64
+
+-- Code has to be shorter than this, for a `b` to get from any place in it to any other.
+abbrev pub SIZE_LIMIT : ℕ
+SIZE_LIMIT = 2 ^ 27 - 3
+
+-- Pieces of code have this many bytes.
+abbrev pub CanAdd : ℕ → Type 0
+CanAdd size = size % 4 ≡ 0
+
+-- A label can be this far from the start.
+abbrev pub CanBind : ℕ → Type 0
+CanBind offset = (offset < 2 ^ 27) × (offset % 4 ≡ 0)
+
+-- The field at `place` can hold the way to `target`. Those of x86-64 have no meaning here, so code that has
+-- one can't be loaded. The assembler leaves one where it has no words for an instruction.
+abbrev pub CanReach : Field → (place target : ℕ) → Type 0
+CanReach Branch place target =
+    (target < place + 2 ^ 27) × (place < target + 2 ^ 27) × (target % 4 ≡ place % 4)
+CanReach Moves place target = (target < place + 16 + 2 ^ 31) × (place + 16 < target + 2 ^ 31)
+CanReach Near _ _ = ⊥
+CanReach (Address _) _ _ = ⊥
+CanReach _ _ _ = Unit
+
+abbrev pub AllReach :
+    (address : Symbol → ℕ) → (base : ℕ) → List (Relocation Symbol) → Type 0
+AllReach address base relocations =
+    All (λ r. CanReach r.field (base + r.offset) (address r.target)) relocations
+
+-- Code of this size can be at `base`, with these references.
+pub record IsHere (translation : Translation) (address : Symbol → ℕ) (base size : ℕ)
+    (relocations : List (Relocation Symbol)) : Type 0 where
+  pub is_arm64 : translation ≡ on_here
+  pub can_start : base % 4 ≡ 0
+  pub is_whole : size % 4 ≡ 0
+  pub reaches : AllReach address base relocations
+
+-- What holds the distance to an address that isn't known yet.
+abbrev pub field_for : RelativeOp → Field
+field_for (LoadAddress _) = Moves
+field_for _ = Branch

@@ -19,6 +19,7 @@ from Rattle.assembler.specs.Instructions use
     SignsWide, Single, Source, SpreadWide, Store, StoreWide, Sub, Syscall, TiesEven, ToXmm,
     TowardNegative, TowardPositive, TowardZero, Tzcnt, Ucomis, Ud2, Width, Xmm, Xor, ZeroExtend
 from Rattle.assembler.specs.Loaded use IsUserAddress, displace, rotate_right, sign_extend
+pub from Rattle.assembler.specs.Words use immediate_word
 from RattleFunction.Processor use Access, reads, updates, writes
 use RattleIeee.Arithmetic
 use RattleIeee.Bits as FloatBits
@@ -69,10 +70,6 @@ unfoldable pub signed_shr : (a amount : ℕ) → ℕ
 signed_shr a amount = cond (is_negative a) (invert (invert a / 2 ^ amount)) (a / 2 ^ amount)
 
 -- An immediate or an offset, in two's complement.
-abbrev pub immediate_word : ℤ → ℕ
-immediate_word (pos n) = n
-immediate_word (negsuc n) = 2 ^ 64 - (n + 1)
-
 -- ## Words in memory, low byte first
 
 unfoldable pub load : (count address : ℕ) (bytes : ℕ → ℕ) → ℕ

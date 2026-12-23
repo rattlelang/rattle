@@ -6,9 +6,9 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.object.specs.Code use
     AreInside, are_inside, distance, field_value, fill, has_near, is_close, little_endian,
-    overwrite, relocate, width
+    move_word, overwrite, relocate, width
 from Rattle.object.types use
-    Address, AddressOrStub, Near, NearOrStub, relocation-Field as Field,
+    Address, AddressOrStub, Branch, Moves, Near, NearOrStub, relocation-Field as Field,
     relocation-Relocation as Relocation, symbol-Symbol as Symbol
 from native.List use
     drop, drop-append_of_le, get_or, length, length-append, length-drop, length-take, take,
@@ -67,6 +67,13 @@ either_way : (P : List ℕ → List ℕ → Type 0) (test : Bool) {a b c d : Lis
 either_way _ true first _ = first
 either_way _ false _ second = second
 
+-- The two words that `Moves` changes.
+abbrev low_move : (place target : ℕ) → ℕ
+low_move place target = move_word 0xD2800011 (distance (place + 16) target % 2 ^ 16)
+
+abbrev high_move : (place target : ℕ) → ℕ
+high_move place target = move_word 0xF2A00011 (distance (place + 16) target / 2 ^ 16)
+
 mod _ (offset place target : ℕ) (bytes : List ℕ) where
   pub length-fill : (field : Field)
       → offset + width field ≤ length bytes
@@ -77,6 +84,11 @@ mod _ (offset place target : ℕ) (bytes : List ℕ) where
       either_way (λ it _. length it ≡ length bytes) (is_close (place + 7) target) {c = []} {d = []}
         (length-overwrite _ _ bytes omega)
         (length-overwrite (offset + 1) gap (overwrite offset 0xE9 bytes) omega ∙ opened)
+  length-fill Moves fits =
+      let opened = length-overwrite offset (low_move place target) bytes omega in
+      length-overwrite (offset + 4) (high_move place target)
+        (overwrite offset (low_move place target) bytes) omega
+      ∙ opened
   length-fill _ fits = length-overwrite _ _ bytes fits
 
   fill-append : (field : Field) (more : List ℕ)
@@ -90,6 +102,10 @@ mod _ (offset place target : ℕ) (bytes : List ℕ) where
         (overwrite-append _ _ bytes more omega)
         (ap (overwrite (offset + 1) gap) (overwrite-append offset 0xE9 bytes more omega)
           ∙ overwrite-append (offset + 1) gap (overwrite offset 0xE9 bytes) more omega)
+  fill-append Moves more fits =
+      let opened = length-overwrite offset (low_move place target) bytes omega in
+      ap (overwrite (offset + 4) (high_move place target)) (overwrite-append offset _ bytes more omega)
+      ∙ overwrite-append (offset + 4) _ (overwrite offset (low_move place target) bytes) more omega
   fill-append _ more fits = overwrite-append _ _ bytes more fits
 
   pub fill-after : (field : Field) (front : List ℕ)
@@ -102,6 +118,10 @@ mod _ (offset place target : ℕ) (bytes : List ℕ) where
         (rw (add_assoc (length front) offset 3) (overwrite-after front bytes _ _))
         (rw (add_assoc (length front) offset 1, overwrite-after front bytes offset 0xE9)
           (overwrite-after front _ _ _))
+  fill-after Moves front =
+      rw (add_assoc (length front) offset 4,
+          overwrite-after front bytes offset (low_move place target))
+        (overwrite-after front _ _ _)
   fill-after _ front = overwrite-after front bytes _ _
 
 mod _ {Target : Type 0} where
@@ -267,6 +287,12 @@ fill-wrap (NearOrStub _) _ place target _ =
     rw (is_close-wrap place 4 target, field_value-wrap Near place target)
 fill-wrap (AddressOrStub _) _ place target _ =
     rw (is_close-wrap place 7 target, field_value-wrap (Address 0) place target)
+fill-wrap Moves offset place target bytes =
+    ap
+      (λ value.
+        overwrite (offset + 4) (move_word 0xF2A00011 (value / 2 ^ 16))
+          (overwrite offset (move_word 0xD2800011 (value % 2 ^ 16)) bytes))
+      (field_value-wrap Moves place target)
 fill-wrap field offset place target bytes =
     ap (λ word. overwrite offset word bytes) (field_value-wrap field place target)
 
@@ -279,6 +305,12 @@ fill-shift (NearOrStub _) base at offset target _ =
     rw (is_close-shift base at offset 4 target, field_value-shift Near base at offset target)
 fill-shift (AddressOrStub _) base at offset target _ =
     rw (is_close-shift base at offset 7 target, field_value-shift (Address 0) base at offset target)
+fill-shift Moves base at offset target bytes =
+    ap
+      (λ value.
+        overwrite (offset + 4) (move_word 0xF2A00011 (value / 2 ^ 16))
+          (overwrite offset (move_word 0xD2800011 (value % 2 ^ 16)) bytes))
+      (field_value-shift Moves base at offset target)
 fill-shift field base at offset target bytes =
     ap (λ word. overwrite offset word bytes) (field_value-shift field base at offset target)
 

@@ -11,7 +11,7 @@ mod encode;
 mod fields;
 mod instruction;
 
-pub use assembler::{Assembler, Label, TooLarge, Unbound};
+pub use assembler::{Assembler, JUMP_BYTES, Label, TooLarge, Unbound};
 pub use instruction::{
     Address, AluOp, BitsOp, Condition, FloatOp, Instruction, LockedOp, Precision, Register,
     RelativeOp, Rounding, ShiftOp, Source, Width, Xmm,

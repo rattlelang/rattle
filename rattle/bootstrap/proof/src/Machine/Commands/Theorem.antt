@@ -57,13 +57,13 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
   Performs command =
       (bytes : ℕ → ℕ) (from : ℕ) (s : Core)
       → CanRun station.frame station.rights bytes command
-      → At linked.text (command_code station.frame.places command) from
+      → At linked (command_code station.frame.places command) from
       → IsAt station.frame station.stack bytes s
       → Runs goal {w = w} (command_code station.frame.places command) from s
           (Ends station (after station.frame command bytes) s)
 
   passes : (distance from : ℕ) (s : Core)
-      → At linked.text (jump_over distance) from
+      → At linked (jump_over distance) from
       → IsUserAddress (past (jump_over distance) from + distance)
       → From goal w (past (jump_over distance) from + distance) s
       → From goal w from s
@@ -157,7 +157,7 @@ mod _ {linked : Linked} {runner : Runner linked} (goal : Goal runner) {w : World
 
   copies : (is_short : Bool) (size : ℕ) (to origin : Word) (bytes : ℕ → ℕ) (from : ℕ) (s : Core)
       → CanRun station.frame station.rights bytes (copy size to origin)
-      → At linked.text (copying station.frame.places is_short size to origin) from
+      → At linked (copying station.frame.places is_short size to origin) from
       → IsAt station.frame station.stack bytes s
       → Runs goal {w = w}
           (copying station.frame.places is_short size to origin)

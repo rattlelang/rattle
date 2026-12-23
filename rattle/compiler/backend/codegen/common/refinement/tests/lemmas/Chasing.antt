@@ -301,7 +301,7 @@ mod _ (callee other : Symbol)
   goes _ _ (inr is_trap) = inl is_trap
   goes _ _ (inl (inl same_place, same_core)) =
       let (offset, is, lands) =
-        jumps_directly it.linked (entry it) other it.is_loaded it.has_no_stubs in
+        jumps_directly it.linked it.x86.is_for (entry it) other it.is_loaded it.has_no_stubs in
       inr (
         rw (same_place, same_core)
           (record {
@@ -318,7 +318,7 @@ mod _ (callee other : Symbol)
         (record {
           instruction = Ret;
           next = _;
-          is = (first_instruction it.linked _ Ret [] tt misdirected.returns).0;
+          is = (first_instruction it.x86.is_for _ Ret [] tt misdirected.returns).0;
           can = it.starts.is_call.passes.can_return;
           allows = λ _ _ may. may;
           keeps = λ _. refl;
@@ -383,7 +383,7 @@ mod _
   goes_to_panic _ _ (inl (same_place, same_core)) =
       let panic = Symbols.Runtime Runtime.Panic in
       let (offset, is, lands) =
-        jumps_directly it.linked (entry it) panic it.is_loaded it.has_no_stubs in
+        jumps_directly it.linked it.x86.is_for (entry it) panic it.is_loaded it.has_no_stubs in
       inr (
         rw (same_place, same_core)
           (record {

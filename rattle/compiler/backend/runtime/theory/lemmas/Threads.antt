@@ -5,7 +5,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌
 from Rattle.assembler.specs.Assembler use Fragment, HasFragment
-from Rattle.assembler.specs.Follows use AllPass, Chip, HasCode, Shows, core_of
+from Rattle.assembler.specs.Follows use AllPass, Chip, HasX86Code, Shows, core_of
 from Rattle.assembler.specs.Lemmas.Running use processor_of
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use Core, load
@@ -52,7 +52,7 @@ from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 abbrev pub site_of : {linked : Linked} {address : ℕ} {Code : Fragment} (image : Image)
-    → HasCode image linked
+    → HasX86Code image linked
     → HasFragment linked address Code
     → Site
 site_of {linked} {address} image has_code has = record {

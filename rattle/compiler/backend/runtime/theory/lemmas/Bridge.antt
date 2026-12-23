@@ -4,7 +4,7 @@
 -- From the small machine to the processor.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
-from Rattle.assembler.specs.Follows use AllPass, Allows, Chip, Follows, Shows, core_of
+from Rattle.assembler.specs.Follows use AllPass, Allows, Chip, FollowsEach, Shows, core_of
 from Rattle.assembler.specs.Machine use Core, access_of, execute, load, stored
 from Rattle.assembler.types use
     Add, Alu, Call, CallIndirect, Locked, Relative, Shift, ShiftImm, Shl, Store, StoreWide,
@@ -20,7 +20,7 @@ from std.Bool use Bool, true
 from std.List use all
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use refl, subst⁻¹, ◌≡◌
+from std.Path use refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 abbrev pub AreBytes : (ℕ → ℕ) → Type 0
 AreBytes bytes = (address : ℕ) → bytes address < 256
@@ -95,7 +95,7 @@ At chip Condition pc s =
     → Shows chip registers pc s
     → Condition (record { registers = registers; bytes = s.bytes })
 
-mod _ {chip : Chip} (follows : Follows chip) where
+mod _ {chip : Chip} (follows : FollowsEach chip) where
   pub shows_itself : (cpu : Cpu chip.Registers)
       → Shows chip cpu.registers (chip.program_counter cpu.registers) (core_of chip cpu)
   shows_itself cpu = record {
@@ -136,7 +136,8 @@ mod _ {chip : Chip} (follows : Follows chip) where
     before_run {pc} {s} (goes_on {at} {i} {to} has_code is can allowed rest) are_bytes afterwards =
         λ registers shows.
           let (may_run, steps) =
-            follows.executes image at (plain may_read may_write) i pc to registers s has_code is
+            follows.executes image at (plain may_read may_write) i pc to registers s
+              (has_code.is_x86 ∙ sym follows.is_x86) has_code.has_code is
               shows are_bytes has_bytes can (allows_more (access_of i s) allowed) tt in
           before_step _ may_run λ after step.
             let (result, _, shows_next, same_bytes) = steps after step in

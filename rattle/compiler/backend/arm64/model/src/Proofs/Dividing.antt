@@ -1,0 +1,606 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `Div` and `Idiv`: by one word where the dividend is of 64 bits, and otherwise one bit at a time.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.arm64.types use AddOp, Cond, Inst, MoveOp, Reg, TwoOp
+from Rattle.assembler.specs.Assembler use Placement
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Follows use HasCode
+from Rattle.assembler.specs.Instructions use
+    Div, Idiv, R10, R11, R12, R13, R14, R15, R8, R9, Rax, Rbp, Rbx, Rcx, Rdi, Rdx, Register, Rsi,
+    Rsp
+from Rattle.assembler.specs.Loaded use Linked, Text
+from Rattle.assembler.specs.Lowering use add, divide, divide_round, first, second, w64, x
+from Rattle.assembler.specs.Machine use
+    Core, compute, set_register, signed_div, signed_rem, unknown_flags
+from RattleArm64.Arithmetic use inverted, negated, signed_quotient, sum_flags
+from RattleArm64.Execute use access_of, branch_if, is_aligned, moved, run
+from RattleArm64.Follows use Executes, HasInsts, HasWord, Outcome
+from RattleArm64.Processor use Permits
+from RattleArm64.Proofs.Division use
+    Halfway, advances, bit_out, finishes, goes_in, quotients, rests, starts as begins
+from RattleArm64.Proofs.Frame use
+    Matches, Way, arrives, carried as code_of, ends, goes_on, onto, sets_flags, starts, writes,
+    writes_scratch
+from RattleArm64.Proofs.Integers use ends_in, goes_through, nothing_known
+from RattleArm64.State use Registers, State
+from RattleFunction.Processor use Image, Rights
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from native.Bits use zero-bit_or
+from native.Bool use eqb, leb
+from native.Nat use div-add-mod', div-le_self, mod-lt, mod-mod
+from std.Bool use Bool, cond, false, not, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ## Signed
+
+pub idiv : (r : Register) → Executes (Idiv r)
+idiv r image at rights from to registers s has_code code shown bytes can allows is_plain =
+    let has = code_of _ refl code in
+    let is_low = code.in_user_space in
+    let way = starts image rights shown code.is_multiple in
+    let m = way.matches in
+    let a = registers.x 0 % 2 ^ 64 in
+    let b = registers.x (number r) % 2 ^ 64 in
+    let quotient =
+      onto at.image has_code _ {next = from + 4} way has.0 tt refl refl
+        (arrives (writes_scratch way.it 16 _ _ m omega) (omega (m.is_at, has.1.1.1, is_low)))
+        (omega way.is_multiple) in
+    let some : b ≢ 0 = λ is. can.1 (sym (m.register r) ∙ is) in
+    let q = signed_quotient 64 a b in
+    let b_stays : quotient.it.registers.x (number r) % 2 ^ 64 ≡ b =
+      quotient.matches.register r ∙ sym (m.register r) in
+    let rest =
+      goes_through at.image has_code _ {to = to} {rest = []} Rdx _
+        (signed_rem (s.register Rax) (s.register r)) registers.flags unknown_flags quotient has.1.0
+        (omega (has.1.1.1, is_low)) tt refl refl
+        (ap (λ n. (a + negated 64 (q % 2 ^ 64 % 2 ^ 64 * n % 2 ^ 64)) % 2 ^ 64 % 2 ^ 64) b_stays
+          ∙ ap (λ n. (a + negated 64 (n * b % 2 ^ 64)) % 2 ^ 64 % 2 ^ 64) (mod-mod q (2 ^ 64))
+          ∙ mod-mod (a + negated 64 (q % 2 ^ 64 * b % 2 ^ 64)) (2 ^ 64)
+          ∙ rests a b omega omega some
+          ∙ λ i. signed_rem (m.register Rax i) (m.register r i))
+        (nothing_known quotient.it.registers) in
+    ends_in at.image has_code _ Rax _ (signed_div (s.register Rax) (s.register r)) 0 _ _ rest
+      has.1.1 is_low tt refl refl
+      (omega (zero-bit_or (q % 2 ^ 64 % 2 ^ 64 * 2 ^ 0 % 2 ^ 64), quotients a b omega omega some)
+        ∙ λ i. signed_div (m.register Rax i) (m.register r i))
+      (nothing_known rest.it.registers) tt refl refl
+
+-- ## One bit at a time
+
+-- The small machine with a dividend's halves in rax and rdx, in the middle of a division or after it.
+abbrev halves : (low high : ℕ) → Core → Core
+halves low high s = compute Rax low (set_register Rdx high s)
+
+overwritten : (is : Bool) (new old other : ℕ) → cond is new (cond is old other) ≡ cond is new other
+overwritten true new old other = refl
+overwritten false new old other = refl
+
+sets_low : {it : State} {pc low high : ℕ} {s : Core} (new : ℕ)
+    → Matches it pc (set_register Rax new (halves low high s))
+    → Matches it pc (halves new high s)
+sets_low {low = low} {high} {s} new m = record {
+  is_at = m.is_at;
+  register = λ r. m.register r ∙ overwritten (eqb (number r) 0) new low _;
+  xmm = m.xmm;
+  wide = m.wide;
+  flags = m.flags;
+  bytes = m.bytes;
+}
+
+sets_high : {it : State} {pc low high : ℕ} {s : Core} (new : ℕ)
+    → Matches it pc (set_register Rdx new (halves low high s))
+    → Matches it pc (halves low new s)
+sets_high {low = low} {high} {s} new m = record {
+  is_at = m.is_at;
+  register = λ r. m.register r ∙ under r (eqb (number r) 0) refl;
+  xmm = m.xmm;
+  wide = m.wide;
+  flags = m.flags;
+  bytes = m.bytes;
+}
+  where
+    under : (r : Register) (is : Bool)
+        → eqb (number r) 0 ≡ is
+        → cond (eqb (number r) 2) new (cond is low (cond (eqb (number r) 2) high (s.register r)))
+          ≡ cond is low (cond (eqb (number r) 2) new (s.register r))
+    under r true is = let other : eqb (number r) 2 ≡ false = grind_qf only is in rw other refl
+    under r false is = overwritten (eqb (number r) 2) new high (s.register r)
+
+-- Where a division is: the halves, how many bits are left in x16, and the divisor in x17.
+record Stage (image : Image) (rights : Rights) (before : State) (s : Core)
+    (divisor pc low high left : ℕ) : Type 0 where
+  way : Way image rights before pc (halves low high s)
+  first_is : way.it.registers.x 16 % 2 ^ 64 ≡ left
+  second_is : way.it.registers.x 17 % 2 ^ 64 ≡ divisor
+
+carry_of : (a : ℕ) → a < 2 ^ 64 → cond (leb (2 ^ 64) (a + a * 2 ^ 0 % 2 ^ 64 + 0)) 1 0 ≡ bit_out a
+carry_of a is_word = grind_qf
+
+-- `subs` leaves the carry set if it takes nothing below 0.
+carry_goes : (high divisor : ℕ)
+    → divisor < 2 ^ 64
+    → leb (2 ^ 64) (high + inverted 64 divisor + 1) ≡ leb divisor high
+carry_goes high divisor is_word = grind_qf
+
+-- The words of one round, but for the branch back.
+record Words (text : Text) (from : ℕ) : Type 0 where
+  word_0 : HasWord text from (add AddOp.Adds (x Rax) (x Rax) (x Rax))
+  word_1 : HasWord text (from + 4) (Inst.AddCarry AddOp.Adds w64 (x Rdx) (x Rdx) (x Rdx))
+  word_2 : HasWord text (from + 8) (Inst.BranchIf Cond.Cs (pos 12))
+  word_3 : HasWord text (from + 8 + 4) (add AddOp.Subs Reg.Zr (x Rdx) second)
+  word_4 : HasWord text (from + 8 + 8) (Inst.BranchIf Cond.Cc (pos 12))
+  word_5 : HasWord text (from + 20) (add AddOp.Sub (x Rdx) (x Rdx) second)
+  word_6 : HasWord text (from + 20 + 4) (Inst.AddImm AddOp.Add w64 (x Rax) (x Rax) 1 false)
+  word_7 : HasWord text (from + 28) (Inst.AddImm AddOp.Sub w64 first first 1 false)
+
+moved_fits : (low : ℕ) (goes : Bool) → 2 * low % 2 ^ 64 + cond goes 1 0 < 2 ^ 64
+moved_fits low true = omega
+moved_fits low false = omega
+
+mod _ {image : Image} {rights : Rights} (linked : Linked) (has_code : HasCode image linked)
+    (before : State) (s : Core) (divisor : ℕ) where
+  abbrev At : (pc low high left : ℕ) → Type 0
+  At = Stage image rights before s divisor
+
+  -- Both halves move up by one bit, and the carry is the bit that leaves them.
+  record Doubled (pc low high left : ℕ) : Type 0 where
+    stage : At pc (2 * low % 2 ^ 64) ((2 * high + bit_out low) % 2 ^ 64) left
+    carries : stage.way.it.registers.flags.c ≡ leb (2 ^ 64) (2 * high + bit_out low)
+
+  doubles : {pc low high left : ℕ}
+      → At pc low high left
+      → HasWord linked.text pc (add AddOp.Adds (x Rax) (x Rax) (x Rax))
+      → HasWord linked.text (pc + 4) (Inst.AddCarry AddOp.Adds w64 (x Rdx) (x Rdx) (x Rdx))
+      → pc + 8 < 2 ^ 47
+      → Doubled (pc + 8) low high left
+  doubles {pc} {low} {high} {left} stage is_first is_second is_low =
+      let it = stage.way.it.registers in
+      let m = stage.way.matches in
+      let a = it.x 0 % 2 ^ 64 in
+      let up =
+        onto linked has_code _ {next = pc + 4} stage.way is_first tt refl refl
+          (sets_low {s = s} (2 * low % 2 ^ 64) (
+            arrives
+              (sets_flags _ (sum_flags 64 a (a * 2 ^ 0 % 2 ^ 64) 0) unknown_flags
+                (writes stage.way.it Rax _ (2 * low % 2 ^ 64) _ m (omega only (m.register Rax)))
+                (nothing_known it))
+              (omega only (m.is_at, is_low))))
+          (omega only stage.way.is_multiple) in
+      let b = it.x 2 % 2 ^ 64 in
+      let carry = cond (leb (2 ^ 64) (a + a * 2 ^ 0 % 2 ^ 64 + 0)) 1 0 in
+      let carry_is : carry ≡ bit_out low = carry_of a omega ∙ ap bit_out (m.register Rax) in
+      let total : b + b + carry ≡ 2 * high + bit_out low = omega only (m.register Rdx, carry_is) in
+      let upper =
+        onto linked has_code _ {next = pc + 8} up is_second tt refl refl
+          (sets_high {s = s} ((2 * high + bit_out low) % 2 ^ 64) (
+            arrives
+              (sets_flags _ (sum_flags 64 b b carry) unknown_flags
+                (writes up.it Rdx _ ((2 * high + bit_out low) % 2 ^ 64) _ up.matches
+                  (omega only total))
+                (nothing_known up.it.registers))
+              (omega only (m.is_at, is_low))))
+          (omega only stage.way.is_multiple) in
+      record {
+        stage = record { way = upper; first_is = stage.first_is; second_is = stage.second_is };
+        carries = λ i. leb (2 ^ 64) (total i);
+      }
+
+  -- What stays when a word writes neither the halves nor x16 and x17.
+  abbrev same_stage :
+      {pc next low high left : ℕ} (stage : At pc low high left)
+      (way : Way image rights before next (halves low high s))
+      → way.it.registers.x ≡ stage.way.it.registers.x
+      → At next low high left
+  same_stage stage way is = record {
+    way = way;
+    first_is = ap (λ (f : ℕ → ℕ). f 16 % 2 ^ 64) is ∙ stage.first_is;
+    second_is = ap (λ (f : ℕ → ℕ). f 17 % 2 ^ 64) is ∙ stage.second_is;
+  }
+
+  -- A branch that is taken, and one that isn't.
+  lands_on : {pc low high left : ℕ} (i : Inst) (offset : ℤ) (to : ℕ) (stage : At pc low high left)
+      → HasWord linked.text pc i
+      → Permits rights (access_of i stage.way.it.registers)
+      → is_aligned i stage.way.it.registers ≡ true
+      → run i stage.way.it ≡ branch_if true offset stage.way.it
+      → moved pc offset ≡ to
+      → to % 4 ≡ 0
+      → At to low high left
+  lands_on i offset to stage has permitted aligned runs is_there multiple =
+      same_stage stage
+        (onto linked has_code i stage.way has permitted aligned runs
+          (arrives (goes_on stage.way.it _ stage.way.matches)
+            ((λ i. moved (stage.way.matches.is_at i) offset) ∙ is_there))
+          multiple)
+        refl
+
+  passes : {pc low high left : ℕ} (i : Inst) (offset : ℤ) (next : ℕ) (stage : At pc low high left)
+      → HasWord linked.text pc i
+      → Permits rights (access_of i stage.way.it.registers)
+      → is_aligned i stage.way.it.registers ≡ true
+      → run i stage.way.it ≡ branch_if false offset stage.way.it
+      → pc + 4 ≡ next
+      → next < 2 ^ 47
+      → At next low high left
+  passes i offset next stage has permitted aligned runs follows is_low =
+      same_stage stage
+        (onto linked has_code i stage.way has permitted aligned runs
+          (arrives (goes_on stage.way.it _ stage.way.matches)
+            (omega only (stage.way.matches.is_at, follows, is_low)))
+          (omega only (stage.way.is_multiple, follows)))
+        refl
+
+  -- Whether the divisor goes into the high half, with the bit that left it.
+  abbrev Compared : (pc whole low left : ℕ) (goes : Bool) → Type 0
+  Compared pc whole low left goes = At (cond goes (pc + 12) (pc + 20)) low (whole % 2 ^ 64) left
+
+  compares : (pc low whole left : ℕ) (carry : Bool) (stage : At pc low (whole % 2 ^ 64) left)
+      → stage.way.it.registers.flags.c ≡ leb (2 ^ 64) whole
+      → leb (2 ^ 64) whole ≡ carry
+      → divisor < 2 ^ 64
+      → HasWord linked.text pc (Inst.BranchIf Cond.Cs (pos 12))
+      → HasWord linked.text (pc + 4) (add AddOp.Subs Reg.Zr (x Rdx) second)
+      → HasWord linked.text (pc + 8) (Inst.BranchIf Cond.Cc (pos 12))
+      → pc + 20 < 2 ^ 47
+      → Compared pc whole low left (leb divisor whole)
+  compares pc low whole left true stage c_is is is_word is_first is_second is_third is_low =
+      let goes : true ≡ leb divisor whole = grind_qf only (is, is_word) in
+      subst (Compared pc whole low left) goes (
+        lands_on _ (pos 12) (pc + 12) stage is_first tt refl
+          (λ i. branch_if ((c_is ∙ is) i) (pos 12) stage.way.it) (omega only is_low)
+          (omega only stage.way.is_multiple))
+  compares pc low whole left false stage c_is is is_word is_first is_second is_third is_low =
+      let next =
+        passes _ (pos 12) (pc + 4) stage is_first tt refl
+          (λ i. branch_if ((c_is ∙ is) i) (pos 12) stage.way.it) refl (omega only is_low) in
+      let m = next.way.matches in
+      let it = next.way.it.registers in
+      let a = it.x 2 % 2 ^ 64 in
+      let b = it.x 17 % 2 ^ 64 * 2 ^ 0 % 2 ^ 64 in
+      let is_low_word : whole < 2 ^ 64 = grind_qf only is in
+      let a_is : a ≡ whole = omega only (m.register Rdx, is_low_word) in
+      let b_is : b ≡ divisor = omega only (next.second_is, is_word) in
+      let flags = sum_flags 64 a (inverted 64 b) 1 in
+      let third =
+        same_stage next
+          (onto linked has_code _ {next = pc + 8} next.way is_second tt refl refl
+            (arrives (goes_on _ _ (sets_flags next.way.it flags unknown_flags m (nothing_known it)))
+              (omega only (m.is_at, is_low)))
+            (omega only stage.way.is_multiple))
+          refl in
+      let c_goes : flags.c ≡ leb divisor whole =
+        (λ i. leb (2 ^ 64) (a_is i + inverted 64 (b_is i) + 1))
+        ∙ carry_goes whole divisor is_word in
+      by_answer third (leb divisor whole) c_goes
+    where
+      by_answer : (third : At (pc + 8) low (whole % 2 ^ 64) left) (goes : Bool)
+          → third.way.it.registers.flags.c ≡ goes
+          → Compared pc whole low left goes
+      by_answer third true is =
+          passes _ (pos 12) (pc + 12) third is_third tt refl
+            (λ i. branch_if (not (is i)) (pos 12) third.way.it) omega (omega only is_low)
+      by_answer third false is =
+          lands_on _ (pos 12) (pc + 20) third is_third tt refl
+            (λ i. branch_if (not (is i)) (pos 12) third.way.it) (omega only is_low)
+            (omega only stage.way.is_multiple)
+
+  subtracts : (pc low whole left : ℕ) (goes : Bool)
+      → leb divisor whole ≡ goes
+      → At (cond goes pc (pc + 8)) low (whole % 2 ^ 64) left
+      → low + 1 < 2 ^ 64
+      → divisor < 2 ^ 64
+      → whole < 2 * divisor
+      → HasWord linked.text pc (add AddOp.Sub (x Rdx) (x Rdx) second)
+      → HasWord linked.text (pc + 4) (Inst.AddImm AddOp.Add w64 (x Rax) (x Rax) 1 false)
+      → pc + 8 < 2 ^ 47
+      → At (pc + 8) (low + cond goes 1 0) (whole - cond goes divisor 0) left
+  subtracts pc low whole left false is stage room is_word small is_first is_second is_low =
+      let under : whole < divisor = grind_qf only is in
+      let same : whole % 2 ^ 64 ≡ whole = omega only (under, is_word) in
+      let kept : low ≡ low + 0 = omega in
+      let none : whole % 2 ^ 64 ≡ whole - 0 = omega only same in
+      subst (λ high. At (pc + 8) (low + 0) high left) none
+        (subst (λ low. At (pc + 8) low (whole % 2 ^ 64) left) kept stage)
+  subtracts pc low whole left true is stage room is_word small is_first is_second is_low =
+      let m = stage.way.matches in
+      let it = stage.way.it.registers in
+      let fits : divisor ≤ whole = grind_qf only is in
+      let less =
+        onto linked has_code _ {next = pc + 4} stage.way is_first tt refl refl
+          (sets_high {s = s} (whole - divisor) (
+            arrives
+              (writes stage.way.it Rdx _ (whole - divisor) _ m
+                (omega only (m.register Rdx, stage.second_is, fits, small, is_word)))
+              (omega only (m.is_at, is_low))))
+          (omega only stage.way.is_multiple) in
+      let one =
+        onto linked has_code _ {next = pc + 8} less is_second tt refl refl
+          (sets_low {s = s} (low + 1) (
+            arrives
+              (writes less.it Rax _ (low + 1) _ less.matches
+                (omega only (less.matches.register Rax, room)))
+              (omega only (less.matches.is_at, is_low))))
+          (omega only stage.way.is_multiple) in
+      record { way = one; first_is = stage.first_is; second_is = stage.second_is }
+
+  counts_down : (pc low high left : ℕ)
+      → At pc low high (suc left)
+      → HasWord linked.text pc (Inst.AddImm AddOp.Sub w64 first first 1 false)
+      → pc + 4 < 2 ^ 47
+      → At (pc + 4) low high left
+  counts_down pc low high left stage has is_low =
+      let m = stage.way.matches in
+      let way =
+        onto linked has_code _ {next = pc + 4} stage.way has tt refl refl
+          (arrives (writes_scratch stage.way.it 16 _ _ m omega) (omega only (m.is_at, is_low)))
+          (omega only stage.way.is_multiple) in
+      record { way = way; first_is = omega only stage.first_is; second_is = stage.second_is }
+
+  relocated : {a b low high left : ℕ} → a ≡ b → At a low high left → At b low high left
+  relocated is stage = subst (λ pc. At pc _ _ _) is stage
+
+  -- One round takes one bit.
+  record Round (from low high left : ℕ) : Type 0 where
+    next :
+        At
+          (from + 32)
+          (2 * low % 2 ^ 64 + cond (goes_in low high divisor) 1 0)
+          (2 * high + bit_out low - cond (goes_in low high divisor) divisor 0)
+          left
+
+  rounds : (from low high left : ℕ)
+      → At from low high (suc left)
+      → divisor < 2 ^ 64
+      → high < divisor
+      → bit_out low < 2
+      → from + 32 < 2 ^ 47
+      → Words linked.text from
+      → Round from low high left
+  rounds from low high left stage is_word is_high is_bit is_low words =
+      let whole = 2 * high + bit_out low in
+      let doubled = doubles stage words.word_0 words.word_1 (omega only is_low) in
+      let goes = goes_in low high divisor in
+      let compared =
+        compares (from + 8) (2 * low % 2 ^ 64) whole (suc left) (leb (2 ^ 64) whole) doubled.stage
+          doubled.carries refl is_word words.word_2 words.word_3 words.word_4 (omega only is_low) in
+      let eight : from + 20 + 8 ≡ from + 28 = omega in
+      let last : from + 28 + 4 ≡ from + 32 = omega in
+      let twelve : from + 8 + 12 ≡ from + 20 = omega in
+      let twenty : from + 8 + 20 ≡ from + 20 + 8 = omega in
+      let there : cond goes (from + 8 + 12) (from + 8 + 20)
+          ≡ cond goes (from + 20) (from + 20 + 8) =
+        λ i. cond goes (twelve i) (twenty i) in
+      let taken =
+        subtracts (from + 20) (2 * low % 2 ^ 64) whole (suc left) goes refl
+          (subst (λ pc. At pc (2 * low % 2 ^ 64) (whole % 2 ^ 64) (suc left)) there compared) omega
+          is_word (omega only (is_high, is_bit)) words.word_5 words.word_6 (omega only is_low) in
+      record {
+        next = relocated last (
+            counts_down (from + 28) _ _ left (relocated eight taken) words.word_7
+              (omega only is_low));
+      }
+
+  -- The loop up to its last branch, which goes on.
+  loops : (dividend from left low high done : ℕ)
+      → At from low high (suc left)
+      → Halfway dividend divisor low high done
+      → suc left + done ≡ 64
+      → low < 2 ^ 64
+      → divisor < 2 ^ 64
+      → from + 32 < 2 ^ 47
+      → Words linked.text from
+      → HasWord linked.text (from + 32) (Inst.BranchZero true w64 first (negsuc 31))
+      → At (from + 32) (dividend / divisor) (dividend % divisor) 0
+  loops dividend from zero low high done stage half is low_fits is_word is_low words back =
+      let round = rounds from low high 0 stage is_word half.is_high omega is_low words in
+      let all : suc done ≡ 64 = omega only is in
+      let last = advances half (omega only is) in
+      let goes = goes_in low high divisor in
+      let low' = 2 * low % 2 ^ 64 + cond goes 1 0 in
+      let high' = 2 * high + bit_out low - cond goes divisor 0 in
+      let both = finishes (subst (Halfway dividend divisor low' high') all last) in
+      subst (λ low. At (from + 32) low (dividend % divisor) 0) both.0
+        (subst (λ high. At (from + 32) low' high 0) both.1 round.next)
+  loops dividend from (suc left) low high done stage half is low_fits is_word is_low words back =
+      let round = rounds from low high (suc left) stage is_word half.is_high omega is_low words in
+      let more : not (eqb (round.next.way.it.registers.x 16 % 2 ^ 64) 0) ≡ true =
+        grind_qf only round.next.first_is in
+      let again =
+        lands_on _ (negsuc 31) from round.next back tt refl
+          (λ i. branch_if (more i) (negsuc 31) round.next.way.it) (omega only is_low)
+          (omega only stage.way.is_multiple) in
+      let goes = goes_in low high divisor in
+      loops dividend from left (2 * low % 2 ^ 64 + cond goes 1 0)
+        (2 * high + bit_out low - cond goes divisor 0) (suc done) again
+        (advances half (omega only is)) (omega only is) (moved_fits low goes) is_word is_low words
+        back
+
+-- ## Unsigned
+
+-- What rax and rdx hold is what `halves` puts there.
+as_halves : {it : State} {pc : ℕ} {s : Core}
+    → Matches it pc s
+    → Matches it pc (halves (s.register Rax) (s.register Rdx) s)
+as_halves {it} {s = s} m = record {
+  is_at = m.is_at;
+  register = λ r. m.register r ∙ same r;
+  xmm = m.xmm;
+  wide = m.wide;
+  flags = nothing_known it.registers;
+  bytes = m.bytes;
+}
+  where
+    same : (r : Register) → s.register r ≡ (halves (s.register Rax) (s.register Rdx) s).register r
+    same Rax = refl
+    same Rcx = refl
+    same Rdx = refl
+    same Rbx = refl
+    same Rsp = refl
+    same Rbp = refl
+    same Rsi = refl
+    same Rdi = refl
+    same R8 = refl
+    same R9 = refl
+    same R10 = refl
+    same R11 = refl
+    same R12 = refl
+    same R13 = refl
+    same R14 = refl
+    same R15 = refl
+
+unsigned_rest : (a b : ℕ) → a < 2 ^ 64 → (a + negated 64 (a / b * b % 2 ^ 64)) % 2 ^ 64 ≡ a % b
+unsigned_rest a b is_word = omega only (div-add-mod' a b, is_word)
+
+relocates : {text : Text} {a b : ℕ} {i : Inst} → a ≡ b → HasWord text a i → HasWord text b i
+relocates {text} {i = i} is has = subst (λ a. HasWord text a i) is has
+
+mod _ (r : Register) (image : Image) (at : Placement) (rights : Rights) (from to : ℕ)
+    (registers : Registers) (s : Core) (has_code : HasCode image at.image) (is_low : to < 2 ^ 47)
+    (fits : s.register Rdx < s.register r) where
+  abbrev start : State
+  start = record { registers = registers; bytes = s.bytes }
+
+  -- With rdx = 0 one word divides, and a branch passes over the loop.
+  divides_short : (way : Way image rights start (from + 8) s)
+      → way.it.registers.x 17 % 2 ^ 64 ≡ s.register r
+      → s.register Rdx ≡ 0
+      → HasInsts at.image.text
+          (from + 8)
+          (divide TwoOp.Udiv second ++ [ Inst.Branch false (pos 44) ])
+          (from + 24)
+      → to ≡ from + 64
+      → Outcome image rights (Div r) to start s
+  divides_short way second_is none has is_end =
+      let m = way.matches in
+      let it = way.it.registers in
+      let a = it.x 0 % 2 ^ 64 in
+      let b = it.x 17 % 2 ^ 64 in
+      let q = a / b in
+      let quotient =
+        onto at.image has_code _ {next = from + 8 + 4} way has.0 tt refl refl
+          (arrives (writes_scratch way.it 16 (q % 2 ^ 64) _ m omega)
+            (omega (m.is_at, is_end, is_low)))
+          (omega way.is_multiple) in
+      let whole = s.register Rdx * 2 ^ 64 + s.register Rax in
+      let a_is : a ≡ whole = omega only (m.register Rax, none) in
+      let q_is : q % 2 ^ 64 % 2 ^ 64 ≡ q =
+        omega only (div-le_self a b, mod-lt (it.x 0) {m = 2 ^ 64} omega) in
+      let rest =
+        goes_through at.image has_code _ {to = to} {rest = []} Rdx _ (whole % s.register r) it.flags
+          unknown_flags quotient has.1.0 (omega (is_end, is_low)) tt refl refl
+          (ap (λ n. (a + negated 64 (n * b % 2 ^ 64)) % 2 ^ 64 % 2 ^ 64) q_is
+            ∙ mod-mod (a + negated 64 (q * b % 2 ^ 64)) (2 ^ 64)
+            ∙ unsigned_rest a b omega
+            ∙ λ i. a_is i % second_is i)
+          (nothing_known quotient.it.registers) in
+      let both =
+        goes_through at.image has_code _ {to = to} {rest = []} Rax _ (whole / s.register r) it.flags
+          unknown_flags rest has.1.1.0 (omega (is_end, is_low)) tt refl refl
+          (omega only (zero-bit_or (q % 2 ^ 64 % 2 ^ 64 * 2 ^ 0 % 2 ^ 64), q_is) ∙ λ i.
+            a_is i / second_is i)
+          (nothing_known rest.it.registers) in
+      ends at.image has_code _ 0 both has.1.1.1.0 tt refl refl tt
+        (arrives (goes_on both.it _ both.matches) (omega only (both.matches.is_at, is_end, is_low)))
+
+  -- Otherwise the loop, from its count on.
+  divides_long : (way : Way image rights start (from + 24) s)
+      → way.it.registers.x 17 % 2 ^ 64 ≡ s.register r
+      → HasInsts at.image.text (from + 24) (Inst.Move MoveOp.Movz w64 first 64 0 ∷ divide_round) to
+      → Outcome image rights (Div r) to start s
+  divides_long way second_is has =
+      let m = way.matches in
+      let is_end : to ≡ from + 64 = omega only has.1.1.1.1.1.1.1.1.1.1 in
+      let counted =
+        onto at.image has_code _ {next = from + 28} way has.0 tt refl refl
+          (as_halves
+            (arrives (writes_scratch way.it 16 _ _ m omega) (omega only (m.is_at, is_end, is_low))))
+          (omega only way.is_multiple) in
+      let is_word : s.register r < 2 ^ 64 =
+        omega only (second_is, mod-lt (way.it.registers.x 17) {m = 2 ^ 64} omega) in
+      let is_low_half : s.register Rax < 2 ^ 64 =
+        omega only (m.register Rax, mod-lt (way.it.registers.x 0) {m = 2 ^ 64} omega) in
+      let done =
+        loops at.image has_code start s (s.register r) (s.register Rdx * 2 ^ 64 + s.register Rax)
+          (from + 28) 63 (s.register Rax) (s.register Rdx) 0
+          (record { way = counted; first_is = refl; second_is = second_is })
+          (begins (s.register Rax) (s.register Rdx) (s.register r) is_low_half fits) refl
+          is_low_half is_word (omega only (is_end, is_low))
+          (record {
+            word_0 = relocates omega has.1.0;
+            word_1 = relocates omega has.1.1.0;
+            word_2 = relocates omega has.1.1.1.0;
+            word_3 = relocates omega has.1.1.1.1.0;
+            word_4 = relocates omega has.1.1.1.1.1.0;
+            word_5 = relocates omega has.1.1.1.1.1.1.0;
+            word_6 = relocates omega has.1.1.1.1.1.1.1.0;
+            word_7 = relocates omega has.1.1.1.1.1.1.1.1.0;
+          })
+          (relocates omega has.1.1.1.1.1.1.1.1.1.0) in
+      let last = done.way in
+      let over : not (eqb (last.it.registers.x 16 % 2 ^ 64) 0) ≡ false =
+        grind_qf only done.first_is in
+      ends at.image has_code (Inst.BranchZero true w64 first (negsuc 31)) 0 last
+        (relocates omega has.1.1.1.1.1.1.1.1.1.0) tt refl
+        (λ i. branch_if (over i) (negsuc 31) last.it) tt
+        (arrives (goes_on last.it _ last.matches) (omega only (last.matches.is_at, is_end, is_low)))
+
+  -- What comes after the divisor's copy.
+  Rest : List Inst
+  Rest =
+      Inst.BranchZero true w64 (x Rdx) (pos 20) ∷ divide TwoOp.Udiv second
+      ++ (Inst.Branch false (pos 44) ∷ Inst.Move MoveOp.Movz w64 first 64 0 ∷ divide_round)
+
+  divides : (is_zero : Bool) (copied : Way image rights start (from + 4) s)
+      → copied.it.registers.x 17 % 2 ^ 64 ≡ s.register r
+      → HasInsts at.image.text (from + 4) Rest to
+      → eqb (copied.it.registers.x 2 % 2 ^ 64) 0 ≡ is_zero
+      → Outcome image rights (Div r) to start s
+  unfolding Rest
+  divides true copied second_is has is =
+      let is_end : to ≡ from + 64 = omega only has.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1 in
+      let m = copied.matches in
+      let next =
+        onto at.image has_code (Inst.BranchZero true w64 (x Rdx) (pos 20)) {next = from + 8} copied
+          has.0 tt refl (λ i. branch_if (not (is i)) (pos 20) copied.it)
+          (arrives (goes_on copied.it _ m) (omega only (m.is_at, is_end, is_low)))
+          (omega only copied.is_multiple) in
+      let zero_is : copied.it.registers.x 2 % 2 ^ 64 ≡ 0 = grind_qf only is in
+      divides_short next second_is (sym (m.register Rdx) ∙ zero_is) (relocates omega has.1.0,
+          (relocates omega has.1.1.0, (relocates omega has.1.1.1.0, (relocates omega has.1.1.1.1.0,
+          omega))))
+        is_end
+  divides false copied second_is has is =
+      let is_end : to ≡ from + 64 = omega only has.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1 in
+      let m = copied.matches in
+      let next =
+        onto at.image has_code (Inst.BranchZero true w64 (x Rdx) (pos 20)) {next = from + 24} copied
+          has.0 tt refl (λ i. branch_if (not (is i)) (pos 20) copied.it)
+          (arrives (goes_on copied.it _ m) (omega only (m.is_at, is_end, is_low)))
+          (omega only copied.is_multiple) in
+      let there : from + 4 + 4 + 4 + 4 + 4 + 4 ≡ from + 24 = omega in
+      divides_long next second_is (
+        subst
+          (λ a. HasInsts at.image.text a (Inst.Move MoveOp.Movz w64 first 64 0 ∷ divide_round) to)
+          there has.1.1.1.1.1)
+
+pub div : (r : Register) → Executes (Div r)
+unfolding Rest
+div r image at rights from to registers s has_code code shown bytes can allows is_plain =
+    let has = code_of _ refl code in
+    let is_low = code.in_user_space in
+    let way = starts image rights shown code.is_multiple in
+    let m = way.matches in
+    let a = registers.x (number r) % 2 ^ 64 in
+    let copied =
+      onto at.image has_code _ {next = from + 4} way has.0 tt refl refl
+        (arrives (writes_scratch way.it 17 _ _ m omega)
+          (omega only (m.is_at, has.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1, is_low)))
+        (omega only way.is_multiple) in
+    divides r image at rights from to registers s has_code is_low can
+      (eqb (registers.x 2 % 2 ^ 64) 0) copied
+      (omega (zero-bit_or (a * 2 ^ 0 % 2 ^ 64), m.register r)) has.1 refl

@@ -140,7 +140,7 @@ mod _ {linked : Linked} (this : Activation linked) where
 
     -- Stores a register this far below another, which is in the top of the frame.
     saves : (base r : Register) (offset address from : ℕ) (s : Core)
-        → At linked.text (emit (Store Bits64 (below base offset) r)) from
+        → At linked (emit (Store Bits64 (below base offset) r)) from
         → address + offset ≡ s.register base
         → (frame_pointer this ≤ address + 64) × (address ≤ frame_pointer this)
         → (s.register r < 2 ^ 64
@@ -162,7 +162,7 @@ mod _ {linked : Linked} (this : Activation linked) where
           refl (rw is_address (rest (words.register r)))
 
     pub runs_spills : (count from : ℕ) (s : Core)
-        → At linked.text (spill_registers count) from
+        → At linked (spill_registers count) from
         → IsOpen 0 s
         → ((t : Core) → IsOpen count t → Reaching (past (spill_registers count) from) t)
         → Reaching from s
@@ -176,7 +176,7 @@ mod _ {linked : Linked} (this : Activation linked) where
         by_register : (test : Bool)
             → ltb index 6 ≡ test
             → (at : ℕ) (t : Core) → IsOpen index t
-            → At linked.text (spill_if index test) at
+            → At linked (spill_if index test) at
             → ((u : Core) → IsOpen (suc index) u → Reaching (past (spill_if index test) at) u)
             → Reaching at t
         by_register false fails _ t now _ next = same_address (omega only size_of-nothing) (
@@ -237,7 +237,7 @@ mod _ {linked : Linked} (this : Activation linked) where
     pub runs_opening : (here from : ℕ) (later : Code) (s : Core)
         → past link from ≡ linked.start + here
         → let code = refer (LoadAddress Rax) 7 here 0 in
-          At linked.text (link ++ code ++ notes ++ later) from
+          At linked (link ++ code ++ notes ++ later) from
           → (s.register ≡ (set_register Rax (stack_pointer this) (entry_core this)).register)
           → s.bytes ≡ this.start.cpu.bytes
           → ((t : Core) → IsOpen 0 t → Reaching (past notes (past code (past link from))) t)

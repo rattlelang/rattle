@@ -6,8 +6,10 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use
     Appends, Draft, Fragment, Is, IsPlaced, Meets, Placement, Separately, empty, ◌▹◌
+from Rattle.assembler.specs.Here use IsHere, on_here
 from Rattle.assembler.specs.Lemmas.Detours use loaded_directly
-from Rattle.assembler.specs.Lemmas.Lengths use has_bytes
+from Rattle.assembler.specs.Lemmas.Here use empty_here, nothing_here
+from Rattle.assembler.specs.Lemmas.Lengths use takes_room
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.types use instruction-Instruction as Instruction
 from Rattle.layout.specs.Layouts use IsFor
@@ -15,7 +17,7 @@ from Rattle.mir.specs.Items use enter, function_of
 from Rattle.mir.specs.Types.Items.ItemEntry use Entry
 from Rattle.mir.specs.Types.Items.ItemFunction use Function
 from Rattle.mir.types use item-Entry as Entry-variants
-from Rattle.object.specs.Code use AreInside, Code
+from Rattle.object.specs.Code use AreInside, Code, relocate
 from Rattle.object.specs.Lemmas.Relocate use length-relocate
 from Rattle.x64_backend.specs.Compiled use HaveShapes, IsCompiledWith
 from Rattle.x64_backend.specs.Emits use Agrees, AreFixed, HasHomes
@@ -58,6 +60,7 @@ from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 abbrev nowhere : Linked
 nowhere = record {
+  translation = on_here;
   text = λ _. none;
   address = λ _. 0;
   start = 0;
@@ -67,10 +70,14 @@ nowhere = record {
 }
 
 from_empty : {new : Draft} (at : Placement) → IsPlaced at new → IsPlaced at empty
-from_empty at placed =
+from_empty {new = new} at placed =
     let inside = placed.is_loaded.is_inside in
     record {
       is_loaded = record {
+        is_here =
+            nothing_here {address = at.image.address} {base = at.base}
+              (length (relocate at.offset 0 new.jumps new.code.bytes)) new.code.relocations
+              placed.is_loaded.is_here;
         detours = λ _. none;
         is_inside = omega only inside;
         has_text = record {
@@ -99,14 +106,20 @@ is_not_empty {last} code ends meets inside =
         (record { keeps = from_empty; adds = λ at placed. (_, ends.adds at placed) }) in
     let size = length-relocate nowhere.address 0 code.relocations code.bytes inside in
     let never : length code.bytes ≤ 0 → ⊥ = λ is_empty.
+      let none_long : 0 ≡ length code.bytes = omega only is_empty in
       let found = both nowhere 0 (
-        loaded_directly code (omega only is_empty)
+        loaded_directly code
+          (subst (λ n. IsHere on_here (λ _. 0) 0 n code.relocations) none_long
+            (empty_here code.relocations λ k default is_index.
+              omega only (is_empty, inside k default is_index)))
+          (omega only is_empty)
           (record {
             in_user_space = omega only (is_empty, size);
             byte = λ _ is_index. absurd (omega only (is_empty, size, is_index));
           })
           λ _. omega only) in
-      let first_byte = found.meets.rest.meets.1.has_text.byte 0 (has_bytes last) in
+      let end_code = found.meets.rest.meets.1 in
+      let first_byte = end_code.has_text.byte 0 (omega only (end_code.ends, takes_room end_code)) in
       cc only first_byte in
     grind only never
 

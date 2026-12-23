@@ -1,0 +1,58 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The processor of our model can go only one way, so what is proved of a run holds of every run.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.arm64.specs.Codec use decode
+from Rattle.arm64.types use Inst
+from RattleArm64.Execute use run
+from RattleArm64.Follows use Steps
+from RattleArm64.Processor use Fetches, Step
+from RattleArm64.State use State
+from RattleFunction.Processor use Image, Rights
+from std.Option use some-injective
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+same_word :
+    {image : Image} {pc : ℕ} {i j : Inst} (one : Fetches image pc i) (two : Fetches image pc j)
+    → one.word ≡ two.word
+same_word one two =
+    let same : (k : ℕ) → k < 4 → one.word / 256 ^ k % 256 ≡ two.word / 256 ^ k % 256 =
+      λ k less. some-injective _ _ (sym (one.is_there k less) ∙ two.is_there k less) in
+    omega (same 0 omega, same 1 omega, same 2 omega, same 3 omega, one.is_word, two.is_word)
+
+pub same_inst :
+    {image : Image} {pc : ℕ} {i j : Inst} → Fetches image pc i → Fetches image pc j → i ≡ j
+same_inst one two = some-injective _ _ (sym one.means ∙ ap decode (same_word one two) ∙ two.means)
+
+pub step-unique : {image : Image} {rights : Rights} {before one two : State}
+    → Step image rights before one
+    → Step image rights before two
+    → one ≡ two
+step-unique {before = before} first second =
+    some-injective _ _ (
+      sym first.runs
+      ∙ ap (λ i. run i before) (same_inst first.fetched second.fetched)
+      ∙ second.runs)
+
+-- Steps that are only taken, whether or not they may be.
+abbrev pub Goes : (count : ℕ) → Image → Rights → (before after : State) → Type 0
+Goes zero _ _ before after = before ≡ after
+Goes (suc more) image rights before after =
+    (middle : State) × Step image rights before middle × Goes more image rights middle after
+
+pub steps-unique : {image : Image} {rights : Rights} (count : ℕ) {before one two : State}
+    → Steps count image rights before one
+    → Goes count image rights before two
+    → one ≡ two
+steps-unique zero same other = sym same ∙ other
+steps-unique {image} {rights} (suc more) {before} {one} (middle, (may, is), rest)
+      (there, step, goes) =
+    let step_one : Step image rights before may.after = record {
+      inst = may.inst;
+      fetched = may.fetched;
+      runs = may.runs;
+    } in
+    let same : middle ≡ there = sym is ∙ step-unique step_one step in
+    steps-unique more (std.Path.subst (λ it. Steps more image rights it one) same rest) goes

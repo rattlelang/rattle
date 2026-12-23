@@ -149,8 +149,8 @@ mod _ (source : Behavior.Source) (choices : Choices) (mapped : Mapped) (space : 
     starts_zeroed =
         λ address inside. starts_zeroed tables_are_linked address (grind_qf only inside);
     has_words = has_shared_words tables_are_linked (image_in choices mapped space) (refl, refl);
-    has_runtime = λ chip follows region has_code.
-        has_table_runtime (linked_of mapped) chip follows
+    has_runtime = λ chip follows is_for region has_code.
+        has_table_runtime (linked_of mapped) chip follows is_for
           (linking_for source choices mapped space growth_for)
           (setting_at source choices mapped space region) has_code
           (record (has_runtime region) { is_linked = tables_are_linked }) refl;

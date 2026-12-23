@@ -1,0 +1,337 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Data processing: which operands each form has, its word, and its operands from a word.
+
+from Rattle.arm64.specs.Fields use
+    add_bits, bit, cond_bits, extend_bits, field_bits, logic_bits, long_bits, mask_bits, move_bits,
+    mul_bits, one_bits, or_sp, or_zero, reg, select_bits, shift_bits, sp_ok, to_add_op, to_cond,
+    to_extend, to_field_op, to_logic_op, to_long_op, to_mask_op, to_move_op, to_mul_op, to_one_op,
+    to_select_op, to_shift, to_two_op, to_width, two_bits, width_bits, zero_ok
+from Rattle.arm64.types use
+    AddOp, Cond, Extend, FieldOp, Inst, LogicOp, LongOp, Mask, MaskOp, MoveOp, MulOp, OneOp, Reg,
+    SelectOp, Shift, TwoOp, Width
+from RattleGenerated.Prelude use
+    Bool, cond, eqb, false, leb, ltb, not, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌||◌
+
+abbrev pub bits_of : Width → ℕ
+bits_of Width.W32 = 32
+bits_of Width.W64 = 64
+
+-- The base of an addition, or a result that leaves the flags alone, may be the stack pointer. A result
+-- that sets the flags may be zero instead.
+abbrev pub sets_flags : AddOp → Bool
+sets_flags AddOp.Add = false
+sets_flags AddOp.Sub = false
+sets_flags AddOp.Adds = true
+sets_flags AddOp.Subs = true
+
+abbrev pub mask_sets_flags : MaskOp → Bool
+mask_sets_flags MaskOp.And = false
+mask_sets_flags MaskOp.Orr = false
+mask_sets_flags MaskOp.Eor = false
+mask_sets_flags MaskOp.Ands = true
+
+abbrev pub result_ok : Bool → Reg → Bool
+result_ok flags rd = cond flags (zero_ok rd) (sp_ok rd)
+
+abbrev pub to_result : Bool → ℕ → Reg
+to_result flags n = cond flags (or_zero n) (or_sp n)
+
+abbrev pub move_ok : Width → Reg → ℕ → ℕ → Bool
+move_ok width rd value shift =
+    zero_ok rd && ltb value 65536 && ltb shift (bits_of width) && eqb (shift % 16) 0
+
+abbrev pub move_word : MoveOp → Width → Reg → ℕ → ℕ → ℕ
+move_word op width rd value shift =
+    (width_bits width * 2 ^ 31)
+    + (move_bits op * 2 ^ 29)
+    + (37 * 2 ^ 23)
+    + ((shift / 16) * 2 ^ 21)
+    + (value * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_move : ℕ → Inst
+to_move word =
+    Inst.Move (to_move_op ((word / 2 ^ 29) % 4)) (to_width (word / 2 ^ 31)) (or_zero (word % 32))
+      ((word / 2 ^ 5) % 65536) (((word / 2 ^ 21) % 4) * 16)
+
+abbrev pub add_imm_ok : AddOp → Reg → Reg → ℕ → Bool
+add_imm_ok op rd rn value = result_ok (sets_flags op) rd && sp_ok rn && ltb value 4096
+
+abbrev pub add_imm_word : AddOp → Width → Reg → Reg → ℕ → Bool → ℕ
+add_imm_word op width rd rn value high =
+    (width_bits width * 2 ^ 31)
+    + (add_bits op * 2 ^ 29)
+    + (17 * 2 ^ 24)
+    + (bit high * 2 ^ 22)
+    + (value * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_add_imm : ℕ → Inst
+to_add_imm word =
+    let op = to_add_op ((word / 2 ^ 29) % 4) in
+    Inst.AddImm op (to_width (word / 2 ^ 31)) (to_result (sets_flags op) (word % 32))
+      (or_sp ((word / 2 ^ 5) % 32)) ((word / 2 ^ 10) % 4096) (eqb ((word / 2 ^ 22) % 2) 1)
+
+abbrev pub add_reg_ok : Width → Reg → Reg → Reg → Shift → ℕ → Bool
+add_reg_ok width rd rn rm shift amount =
+    zero_ok rd && zero_ok rn && zero_ok rm && ltb (shift_bits shift) 3 && ltb amount (bits_of width)
+
+abbrev pub add_reg_word : AddOp → Width → Reg → Reg → Reg → Shift → ℕ → ℕ
+add_reg_word op width rd rn rm shift amount =
+    (width_bits width * 2 ^ 31)
+    + (add_bits op * 2 ^ 29)
+    + (11 * 2 ^ 24)
+    + (shift_bits shift * 2 ^ 22)
+    + (reg rm * 2 ^ 16)
+    + (amount * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_add_reg : ℕ → Inst
+to_add_reg word =
+    Inst.AddReg (to_add_op ((word / 2 ^ 29) % 4)) (to_width (word / 2 ^ 31)) (or_zero (word % 32))
+      (or_zero ((word / 2 ^ 5) % 32)) (or_zero ((word / 2 ^ 16) % 32))
+      (to_shift ((word / 2 ^ 22) % 4)) ((word / 2 ^ 10) % 64)
+
+abbrev pub add_extended_ok : AddOp → Reg → Reg → Reg → ℕ → Bool
+add_extended_ok op rd rn rm amount =
+    result_ok (sets_flags op) rd && sp_ok rn && zero_ok rm && ltb amount 5
+
+abbrev pub add_extended_word : AddOp → Width → Reg → Reg → Reg → Extend → ℕ → ℕ
+add_extended_word op width rd rn rm extend amount =
+    (width_bits width * 2 ^ 31)
+    + (add_bits op * 2 ^ 29)
+    + (89 * 2 ^ 21)
+    + (reg rm * 2 ^ 16)
+    + (extend_bits extend * 2 ^ 13)
+    + (amount * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_add_extended : ℕ → Inst
+to_add_extended word =
+    let op = to_add_op ((word / 2 ^ 29) % 4) in
+    Inst.AddExtended op (to_width (word / 2 ^ 31)) (to_result (sets_flags op) (word % 32))
+      (or_sp ((word / 2 ^ 5) % 32)) (or_zero ((word / 2 ^ 16) % 32))
+      (to_extend ((word / 2 ^ 13) % 8)) ((word / 2 ^ 10) % 8)
+
+-- How many bits the mask repeats after. A mask that has no meaning gives 1.
+abbrev pub period : Mask → ℕ
+period mask = cond mask.wide 64 (
+    cond (ltb mask.size 32) 32 (
+      cond (ltb mask.size 48) 16
+        (cond (ltb mask.size 56) 8 (cond (ltb mask.size 60) 4 (cond (ltb mask.size 62) 2 1)))))
+
+-- The mask has some ones and some zeros in each period, and turns by less than that.
+abbrev pub mask_ok : Width → Mask → Bool
+mask_ok width mask =
+    ltb mask.size 64
+    && ltb mask.turn (period mask)
+    && ltb (mask.size % period mask + 1) (period mask)
+    && leb (bit mask.wide) (width_bits width)
+
+abbrev pub logic_imm_ok : MaskOp → Width → Reg → Reg → Mask → Bool
+logic_imm_ok op width rd rn mask =
+    result_ok (mask_sets_flags op) rd && zero_ok rn && mask_ok width mask
+
+abbrev pub logic_imm_word : MaskOp → Width → Reg → Reg → Mask → ℕ
+logic_imm_word op width rd rn mask =
+    (width_bits width * 2 ^ 31)
+    + (mask_bits op * 2 ^ 29)
+    + (36 * 2 ^ 23)
+    + (bit mask.wide * 2 ^ 22)
+    + (mask.turn * 2 ^ 16)
+    + (mask.size * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_logic_imm : ℕ → Inst
+to_logic_imm word =
+    let op = to_mask_op ((word / 2 ^ 29) % 4) in
+    Inst.LogicImm op (to_width (word / 2 ^ 31)) (to_result (mask_sets_flags op) (word % 32))
+      (or_zero ((word / 2 ^ 5) % 32))
+      (record {
+        wide = eqb ((word / 2 ^ 22) % 2) 1;
+        turn = (word / 2 ^ 16) % 64;
+        size = (word / 2 ^ 10) % 64;
+      })
+
+abbrev pub logic_reg_ok : Width → Reg → Reg → Reg → ℕ → Bool
+logic_reg_ok width rd rn rm amount =
+    zero_ok rd && zero_ok rn && zero_ok rm && ltb amount (bits_of width)
+
+-- The operation's lowest bit, which inverts `rm`, stands apart from the others.
+abbrev pub logic_reg_word : LogicOp → Width → Reg → Reg → Reg → Shift → ℕ → ℕ
+logic_reg_word op width rd rn rm shift amount =
+    (width_bits width * 2 ^ 31)
+    + ((logic_bits op / 2) * 2 ^ 29)
+    + (10 * 2 ^ 24)
+    + (shift_bits shift * 2 ^ 22)
+    + ((logic_bits op % 2) * 2 ^ 21)
+    + (reg rm * 2 ^ 16)
+    + (amount * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_logic_reg : ℕ → Inst
+to_logic_reg word =
+    Inst.LogicReg (to_logic_op (((word / 2 ^ 29) % 4) * 2 + (word / 2 ^ 21) % 2))
+      (to_width (word / 2 ^ 31)) (or_zero (word % 32)) (or_zero ((word / 2 ^ 5) % 32))
+      (or_zero ((word / 2 ^ 16) % 32)) (to_shift ((word / 2 ^ 22) % 4)) ((word / 2 ^ 10) % 64)
+
+abbrev pub field_ok : Width → Reg → Reg → ℕ → ℕ → Bool
+field_ok width rd rn turn last =
+    zero_ok rd && zero_ok rn && ltb turn (bits_of width) && ltb last (bits_of width)
+
+abbrev pub field_word : FieldOp → Width → Reg → Reg → ℕ → ℕ → ℕ
+field_word op width rd rn turn last =
+    (width_bits width * 2 ^ 31)
+    + (field_bits op * 2 ^ 29)
+    + (38 * 2 ^ 23)
+    + (width_bits width * 2 ^ 22)
+    + (turn * 2 ^ 16)
+    + (last * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_field : ℕ → Inst
+to_field word =
+    Inst.Field (to_field_op ((word / 2 ^ 29) % 4)) (to_width (word / 2 ^ 31)) (or_zero (word % 32))
+      (or_zero ((word / 2 ^ 5) % 32)) ((word / 2 ^ 16) % 64) ((word / 2 ^ 10) % 64)
+
+abbrev pub extract_ok : Width → Reg → Reg → Reg → ℕ → Bool
+extract_ok width rd rn rm low = zero_ok rd && zero_ok rn && zero_ok rm && ltb low (bits_of width)
+
+abbrev pub extract_word : Width → Reg → Reg → Reg → ℕ → ℕ
+extract_word width rd rn rm low =
+    (width_bits width * 2 ^ 31)
+    + (39 * 2 ^ 23)
+    + (width_bits width * 2 ^ 22)
+    + (reg rm * 2 ^ 16)
+    + (low * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_extract : ℕ → Inst
+to_extract word =
+    Inst.Extract (to_width (word / 2 ^ 31)) (or_zero (word % 32)) (or_zero ((word / 2 ^ 5) % 32))
+      (or_zero ((word / 2 ^ 16) % 32)) ((word / 2 ^ 10) % 64)
+
+abbrev pub two_ok : Reg → Reg → Reg → Bool
+two_ok rd rn rm = zero_ok rd && zero_ok rn && zero_ok rm
+
+abbrev pub two_word : TwoOp → Width → Reg → Reg → Reg → ℕ
+two_word op width rd rn rm =
+    (width_bits width * 2 ^ 31)
+    + (214 * 2 ^ 21)
+    + (reg rm * 2 ^ 16)
+    + (two_bits op * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_two : ℕ → Inst
+to_two word =
+    Inst.Two (to_two_op ((word / 2 ^ 10) % 64)) (to_width (word / 2 ^ 31)) (or_zero (word % 32))
+      (or_zero ((word / 2 ^ 5) % 32)) (or_zero ((word / 2 ^ 16) % 32))
+
+abbrev pub one_ok : OneOp → Width → Reg → Reg → Bool
+one_ok op width rd rn =
+    zero_ok rd && zero_ok rn && (not (eqb (one_bits op) 3) || eqb (width_bits width) 1)
+
+abbrev pub one_word : OneOp → Width → Reg → Reg → ℕ
+one_word op width rd rn =
+    (width_bits width * 2 ^ 31)
+    + (726 * 2 ^ 21)
+    + (one_bits op * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_one : ℕ → Inst
+to_one word =
+    Inst.One (to_one_op ((word / 2 ^ 10) % 64)) (to_width (word / 2 ^ 31)) (or_zero (word % 32))
+      (or_zero ((word / 2 ^ 5) % 32))
+
+abbrev pub multiply_ok : Reg → Reg → Reg → Reg → Bool
+multiply_ok rd rn rm ra = zero_ok rd && zero_ok rn && zero_ok rm && zero_ok ra
+
+abbrev pub multiply_word : MulOp → Width → Reg → Reg → Reg → Reg → ℕ
+multiply_word op width rd rn rm ra =
+    (width_bits width * 2 ^ 31)
+    + (216 * 2 ^ 21)
+    + (reg rm * 2 ^ 16)
+    + (mul_bits op * 2 ^ 15)
+    + (reg ra * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_multiply : ℕ → Inst
+to_multiply word =
+    Inst.Multiply (to_mul_op ((word / 2 ^ 15) % 2)) (to_width (word / 2 ^ 31)) (or_zero (word % 32))
+      (or_zero ((word / 2 ^ 5) % 32)) (or_zero ((word / 2 ^ 16) % 32))
+      (or_zero ((word / 2 ^ 10) % 32))
+
+-- The operation's lowest bit, which subtracts, stands apart from the others.
+abbrev pub multiply_long_word : LongOp → Reg → Reg → Reg → Reg → ℕ
+multiply_long_word op rd rn rm ra =
+    (1240 * 2 ^ 21)
+    + ((long_bits op / 2) * 2 ^ 21)
+    + (reg rm * 2 ^ 16)
+    + ((long_bits op % 2) * 2 ^ 15)
+    + (reg ra * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_multiply_long : ℕ → Inst
+to_multiply_long word =
+    Inst.MultiplyLong (to_long_op (((word / 2 ^ 21) % 8) * 2 + (word / 2 ^ 15) % 2))
+      (or_zero (word % 32)) (or_zero ((word / 2 ^ 5) % 32)) (or_zero ((word / 2 ^ 16) % 32))
+      (or_zero ((word / 2 ^ 10) % 32))
+
+abbrev pub multiply_high_word : Bool → Reg → Reg → Reg → ℕ
+multiply_high_word signed rd rn rm =
+    (1246 * 2 ^ 21)
+    - (bit signed * 2 ^ 23)
+    + (reg rm * 2 ^ 16)
+    + (31 * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_multiply_high : ℕ → Inst
+to_multiply_high word =
+    Inst.MultiplyHigh (eqb ((word / 2 ^ 23) % 2) 0) (or_zero (word % 32))
+      (or_zero ((word / 2 ^ 5) % 32)) (or_zero ((word / 2 ^ 16) % 32))
+
+-- The operation's lowest bit stands apart from the others.
+abbrev pub add_carry_word : AddOp → Width → Reg → Reg → Reg → ℕ
+add_carry_word op width rd rn rm =
+    (width_bits width * 2 ^ 31)
+    + (add_bits op * 2 ^ 29)
+    + (208 * 2 ^ 21)
+    + (reg rm * 2 ^ 16)
+    + (reg rn * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_add_carry : ℕ → Inst
+to_add_carry word =
+    Inst.AddCarry (to_add_op ((word / 2 ^ 29) % 4)) (to_width (word / 2 ^ 31)) (or_zero (word % 32))
+      (or_zero ((word / 2 ^ 5) % 32)) (or_zero ((word / 2 ^ 16) % 32))
+
+abbrev pub select_word : SelectOp → Width → Reg → Reg → Reg → Cond → ℕ
+select_word op width rd rn rm cond =
+    (width_bits width * 2 ^ 31)
+    + ((select_bits op / 2) * 2 ^ 30)
+    + (212 * 2 ^ 21)
+    + (reg rm * 2 ^ 16)
+    + (cond_bits cond * 2 ^ 12)
+    + ((select_bits op % 2) * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_select : ℕ → Inst
+to_select word =
+    Inst.Select (to_select_op (((word / 2 ^ 30) % 2) * 2 + (word / 2 ^ 10) % 2))
+      (to_width (word / 2 ^ 31)) (or_zero (word % 32)) (or_zero ((word / 2 ^ 5) % 32))
+      (or_zero ((word / 2 ^ 16) % 32)) (to_cond ((word / 2 ^ 12) % 16))

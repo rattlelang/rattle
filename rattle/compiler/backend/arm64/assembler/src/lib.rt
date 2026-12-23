@@ -1,0 +1,23 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Turns the instructions of the baseline generator into ARM64 code.
+//!
+//! It has the name and the interface of `../../x86/assembler`, so that the generator needn't know the
+//! processor. `specs/Lowering.antt` says what each instruction becomes.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod assembler;
+mod instruction;
+mod lower;
+mod refused;
+mod words;
+
+pub use assembler::{Assembler, JUMP_BYTES, Label, TooLarge, Unbound};
+pub use instruction::{
+    Address, AluOp, BitsOp, Condition, FloatOp, Instruction, LockedOp, Precision, Register,
+    RelativeOp, Rounding, ShiftOp, Source, Width, Xmm,
+};
+pub use refused::{ATOMIC, FLOAT, OPERAND, PARITY, TOO_FAR, WIDE};

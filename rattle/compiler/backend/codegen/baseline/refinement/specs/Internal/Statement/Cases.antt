@@ -70,14 +70,15 @@ abbrev pub Subtract : (first : ℕ) → Fragment
 Subtract first =
     When (not (eqb first 0)) (PrepareWord first Rcx ▹ Is (Alu Sub Rax (word_source first Rcx)))
 
--- An entry has five bytes.
+-- An entry is one jump.
 abbrev pub JumpToEntry : Fragment
-JumpToEntry = WithLabel λ table.
+JumpToEntry at = (WithLabel λ table.
     RefersToLabel (LoadAddress Rcx) table
-    ▹ Is (Imul Rax (small 5))
+    ▹ Is (Imul Rax (small at.image.translation.jump_size))
     ▹ Is (Alu Add Rax (Reg Rcx))
     ▹ Is (JumpIndirect Rax)
-    ▹ Binds table
+    ▹ Binds table)
+  at
 
 abbrev pub EnterTable : (is_long : Bool) (first count : ℕ) (default : Label) → Fragment
 EnterTable is_long first count default =

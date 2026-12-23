@@ -117,7 +117,7 @@ mod _ {linked : Linked} {runner : Runner linked} (w : World runner) where
 mod _ {linked : Linked} {runner : Runner linked} {goal : Goal runner} {w : World runner} {from : ℕ}
     {s : Core} where
   pub step_any : (i : Instruction)
-      → At linked.text (emit i) from
+      → At linked (emit i) from
       → CanExecute i (past (emit i) from) s
       → MayAccess w (access_of i s)
       → ((result : ℕ)
@@ -132,7 +132,7 @@ mod _ {linked : Linked} {runner : Runner linked} {goal : Goal runner} {w : World
 
   -- For an instruction that has only one result. The equation holds by `refl`.
   pub step : (i : Instruction)
-      → At linked.text (emit i) from
+      → At linked (emit i) from
       → CanExecute i (past (emit i) from) s
       → MayAccess w (access_of i s)
       → ◌≡◌ {A = ℕ → Core}
@@ -146,7 +146,7 @@ mod _ {linked : Linked} {runner : Runner linked} {goal : Goal runner} {w : World
           is_fixed rest
 
   pub step_jump : (distance to : ℕ)
-      → At linked.text (jump distance) from
+      → At linked (jump distance) from
       → (size_of (jump distance) ≡ jump_size → to ≡ from + jump_size + distance)
       → IsUserAddress to
       → From goal w to s
@@ -157,7 +157,7 @@ mod _ {linked : Linked} {runner : Runner linked} {goal : Goal runner} {w : World
         (forget_instruction (same_address (lands sized) rest))
 
   pub step_back : (distance to : ℕ)
-      → At linked.text (jump_back distance) from
+      → At linked (jump_back distance) from
       → to + distance ≡ from + jump_size
       → From goal w to s
       → From goal w from s
@@ -167,7 +167,7 @@ mod _ {linked : Linked} {runner : Runner linked} {goal : Goal runner} {w : World
         (forget_instruction (same_address (omega only lands) rest))
 
   pub step_branch : (c : Condition) (distance to : ℕ)
-      → At linked.text (jump_if c distance) from
+      → At linked (jump_if c distance) from
       → (size_of (jump_if c distance) ≡ jump_if_size → to ≡ from + jump_if_size + distance)
       → IsUserAddress to
       → is_known c s.flags ≡ true

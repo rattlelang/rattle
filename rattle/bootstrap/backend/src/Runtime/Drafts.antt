@@ -7,7 +7,8 @@ from Prim.Native.Nat use ◌+◌, ◌^◌
 from Rattle.assembler.specs.Assembler use Draft, empty, label_offset
 from Rattle.assembler.specs.Encoding use encode, relative_opcode
 from Rattle.assembler.specs.Labels use is_unbound
-from Rattle.assembler.specs.Lemmas.Appends use with_binding, with_bytes, with_jump
+from Rattle.assembler.specs.Lemmas.Appends use with_binding, with_bytes
+from Rattle.assembler.specs.Lemmas.Emits use with_jump
 from Rattle.assembler.specs.Lemmas.Symbols use with_reference
 from Rattle.object.specs.Code use Code, relocate
 from RattleLanguage.Options use bind, only_if

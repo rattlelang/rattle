@@ -1,0 +1,169 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Whether the model does to a state what a real processor did. `tests/compare.py` writes the cases.
+--
+-- A case is one number, whose digits in base 2 ^ 64 are named below. The harness sets up the state by the
+-- same rules, runs the word, and gives what changed.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.arm64.specs.Codec use decode
+from Rattle.arm64.types use Inst
+from RattleArm64.Execute use access_of, is_aligned, run
+from RattleArm64.State use Flags, State
+from RattleFunction.Processor use Access, reads, updates, writes
+from RattleLanguage.Bytes use Range, end_of
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+abbrev digit : (case place : ℕ) → ℕ
+digit case place = case / 2 ^ (64 * place) % 2 ^ 64
+
+-- ## The state before
+
+abbrev word : ℕ → ℕ
+word case = digit case 0 % 2 ^ 32
+
+-- A register that no field names.
+abbrev filler : (case n : ℕ) → ℕ
+filler case n = (digit case 1 * (2 * n + 1) + n * 0x9E3779B97F4A7C15) % 2 ^ 64
+
+-- The registers at bits 5, 16, 10 and 0 of the word have values of their own.
+abbrev general : (case n : ℕ) → ℕ
+general case n = cond (eqb n (word case / 2 ^ 5 % 32)) (digit case 4) (
+    cond (eqb n (word case / 2 ^ 16 % 32)) (digit case 6) (
+      cond (eqb n (word case / 2 ^ 10 % 32)) (digit case 5)
+        (cond (eqb n (word case % 32)) (digit case 3) (filler case n))))
+
+abbrev vector : (case n : ℕ) → ℕ
+vector case n = cond (eqb n (word case / 2 ^ 5 % 32)) (digit case 4 + 2 ^ 64 * digit case 6) (
+    cond (eqb n (word case % 32)) (digit case 3 + 2 ^ 64 * digit case 5)
+      (filler case (n + 32) + 2 ^ 64 * filler case (n + 64)))
+
+abbrev flags_of : (bits : ℕ) → Flags
+flags_of bits = record {
+  n = eqb (bits / 8 % 2) 1;
+  z = eqb (bits / 4 % 2) 1;
+  c = eqb (bits / 2 % 2) 1;
+  v = eqb (bits % 2) 1;
+}
+
+abbrev is_read_only : ℕ → Bool
+is_read_only case = eqb (digit case 0 / 2 ^ 40 % 2) 1
+
+-- The page of data, of 16 KB, with nothing mapped on either side. The harness has four places for it.
+abbrev place_of : (which : ℕ) → ℕ
+place_of zero = 0x9000000000
+place_of (suc zero) = 0x12FFFFFC000
+place_of (suc (suc zero)) = 0x5A5A5A5A4000
+place_of _ = 0x2AAAAAAA8000
+
+abbrev page_start : ℕ → ℕ
+page_start case = place_of (digit case 0 / 2 ^ 43 % 4) + cond (is_read_only case) 0x100000 0
+
+abbrev page_end : ℕ → ℕ
+page_end case = page_start case + 16384
+
+-- 32 bytes at the start or the end of the page come from the case.
+abbrev window_of : ℕ → ℕ
+window_of case = cond (eqb (digit case 0 / 2 ^ 45 % 2) 1) (page_start case) (page_end case - 32)
+
+abbrev byte_at : (case start address : ℕ) → ℕ
+byte_at case start address =
+    let window = window_of case in
+    cond (leb window address && ltb address (window + 32))
+      (case / 2 ^ (64 * start) / 256 ^ (address - window) % 256) (address % 251)
+
+abbrev before : ℕ → State
+before case = record {
+  registers = record {
+    x = general case;
+    sp = digit case 2;
+    pc = digit case 11;
+    flags = flags_of (digit case 0 / 2 ^ 32 % 16);
+    v = vector case;
+  };
+  bytes = byte_at case 7;
+}
+
+-- ## The comparison
+
+abbrev same_test : Bool → Bool → Bool
+same_test a b = cond a b (not b)
+
+abbrev same_flags : Flags → Flags → Bool
+same_flags a b = same_test a.n b.n && same_test a.z b.z && same_test a.c b.c && same_test a.v b.v
+
+-- `f` and `g` agree on `count` numbers from `start` on.
+abbrev agree : (count start : ℕ) (f g : ℕ → ℕ) → Bool
+agree zero _ _ _ = true
+agree (suc count) start f g = cond (eqb (f start) (g start)) (agree count (start + 1) f g) false
+
+-- What the processor left. Three registers and one vector register can have changed.
+abbrev general_after : (case n : ℕ) → ℕ
+general_after case n = cond (eqb n (digit case 16)) (digit case 17) (
+    cond (eqb n (digit case 18)) (digit case 19)
+      (cond (eqb n (digit case 20)) (digit case 21) (general case n)))
+
+abbrev vector_after : (case n : ℕ) → ℕ
+vector_after case n =
+    cond (eqb n (digit case 22)) (digit case 23 + 2 ^ 64 * digit case 24) (vector case n)
+
+abbrev same_state : (case : ℕ) → State → Bool
+same_state case after =
+    let r = after.registers in
+    eqb r.pc (digit case 13)
+    && same_flags r.flags (flags_of (digit case 14))
+    && eqb r.sp (digit case 15)
+    && agree 31 0 r.x (general_after case)
+    && agree 32 0 r.v (vector_after case)
+    && agree 96 (window_of case - 32) after.bytes (byte_at case 25)
+
+abbrev leaves_page : (case : ℕ) → Range → Bool
+leaves_page case part = ltb part.start (page_start case) || ltb (page_end case) (end_of part)
+
+-- Whether the page's rights stop this access.
+abbrev is_refused : (case : ℕ) → Option Access → Bool
+is_refused _ none = false
+is_refused case (some (reads part)) = leaves_page case part
+is_refused case (some (writes part)) = is_read_only case || leaves_page case part
+is_refused case (some (updates part)) = is_read_only case || leaves_page case part
+
+-- 0 if they agree, 1 if our decoder refuses the word, 2 if the model has no such instruction, 3 if the
+-- states differ, 4 if one faults and the other doesn't.
+abbrev judge_run : (case : ℕ) (has_faulted is_stopped : Bool) → Option State → ℕ
+judge_run _ _ _ none = 2
+judge_run _ true is_stopped (some _) = cond is_stopped 0 4
+judge_run case false is_stopped (some after) = cond is_stopped 4 (cond (same_state case after) 0 3)
+
+abbrev judge_inst : (case : ℕ) → Option Inst → ℕ
+judge_inst _ none = 1
+judge_inst case (some i) =
+    let r = (before case).registers in
+    judge_run case (eqb (digit case 12) 1) (is_refused case (access_of i r) || not (is_aligned i r))
+      (run i (before case))
+
+abbrev judge : ℕ → ℕ
+judge case = judge_inst case (decode (word case))
+
+-- How many cases have each answer, as digits in base 2 ^ 32, and the last one that is wrong.
+pub record Tally : Type 0 where
+  pub counts : ℕ
+  pub wrong : ℕ  -- its place in the list
+  pub answer : ℕ
+
+abbrev counted : (place answer : ℕ) → Tally → Tally
+counted place answer t = record {
+  counts = t.counts + 2 ^ (32 * answer);
+  wrong = cond (leb 2 answer) place t.wrong;
+  answer = cond (leb 2 answer) answer t.answer;
+}
+
+unfoldable pub tally : List ℕ → (place : ℕ) → Tally → Tally
+tally [] _ t = t
+tally (case ∷ rest) place t = tally rest (place + 1) (counted place (judge case) t)
+
+abbrev pub empty : Tally
+empty = record { counts = 0; wrong = 0; answer = 0 }

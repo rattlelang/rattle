@@ -64,13 +64,13 @@ Rounds old new s word =
 
 mod _ {linked : Linked} {runner : Runner linked} {goal : Goal runner} {w : World runner} where
   next : {from : ℕ} {s : Core} {Then : Core → Type 0} (i : Instruction) (rest : Code)
-      → At linked.text (emit i ++ rest) from
+      → At linked (emit i ++ rest) from
       → CanExecute i (past (emit i) from) s
       → access_of i s ≡ none
       → destination i (past (emit i) from) s ≡ past (emit i) from
       → ((result : ℕ)
           → MayGive i s result
-          → At linked.text rest (past (emit i) from)
+          → At linked rest (past (emit i) from)
           → Runs goal {w = w} rest
               (past (emit i) from)
               (execute i (past (emit i) from) result s)
@@ -95,7 +95,7 @@ mod _ {linked : Linked} {runner : Runner linked} {goal : Goal runner} {w : World
 
     abbrev Gives : List Instruction → (ℕ → Type 0) → Type 0
     Gives code Result =
-        At linked.text (assemble code) from
+        At linked (assemble code) from
         → Runs goal {w = w} (assemble code) from s (Leaves Result s)
 
     runs_arithmetic : (op : FloatOp)
@@ -186,7 +186,7 @@ mod _ {linked : Linked} {runner : Runner linked} {goal : Goal runner} {w : World
       pub runs_operator : (op : BinaryOp) (listed : List Instruction)
           → instructions op p ≡ some listed
           → float_binary op (float_type (format_of p) forgets) (seen a x) (seen b y) ≡ some result
-          → At linked.text (assemble listed) from
+          → At linked (assemble listed) from
           → Runs goal {w = w}
               (assemble listed)
               from s
@@ -233,7 +233,7 @@ mod _ {linked : Linked} {runner : Runner linked} {goal : Goal runner} {w : World
   pub runs_conversion : (old new : Precision) {from : ℕ} (s : Core) (listed : List Instruction)
       → IsPattern (format_of old) (float_part old (s.xmm Xmm0))
       → conversion old new ≡ some listed
-      → At linked.text (assemble listed) from
+      → At linked (assemble listed) from
       → Runs goal {w = w} (assemble listed) from s (Leaves (Rounds old new s) s)
   runs_conversion Single Double s listed _ =
       weaken Double s _ (Rounds Single Double s) _ (runs_change Double s) (λ _ it. it) listed

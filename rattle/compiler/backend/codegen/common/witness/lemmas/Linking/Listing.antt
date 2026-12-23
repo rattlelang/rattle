@@ -6,8 +6,9 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.assembler.specs.Assembler use HasFragment, HasLabels, Placement, RefersTo, from_near
 from Rattle.assembler.specs.Encoding use
-    InRange, IsI32, SourceInRange, encode, relative, relative_opcode
+    InRange, IsI32, SourceInRange, encode, on_x86, relative, relative_opcode
 from Rattle.assembler.specs.Lemmas.Appends use displace-distance, split_text
+from Rattle.assembler.specs.Lemmas.Lengths use on_x86_is
 from Rattle.assembler.specs.Loaded use HasText, Linked, displace
 from Rattle.assembler.types use LeaWide, Rorx
 from Rattle.o3_witness.specs.Witness use sample_limits
@@ -236,7 +237,8 @@ assembled_bytes symbol_at lines base = spelled_bytes symbol_at _ lines base
 
 -- ## They are the listing
 
-mod _ (at : Placement) (is_inside : at.image.start ≤ at.base)
+mod _ (at : Placement) (is_x86 : at.image.translation ≡ on_x86)
+    (is_inside : at.image.start ≤ at.base)
     (is_small : at.image.end < at.image.start + 2 ^ 31) where
   abbrev label_at : ℕ → ℕ
   label_at name = at.base + at.offset name
@@ -251,11 +253,8 @@ mod _ (at : Placement) (is_inside : at.image.start ≤ at.base)
       let to = from + (length (relative_opcode op) + 4) in
       let from_zero : to ≡ 0 + to = omega only in
       (distance to target,
-        record {
-          has_text = text;
-          ends = ap (from +◌) (sym (length-reaching at.image.address label_at op from target));
-          in_range = omega only;
-        },
+        on_x86_is is_x86 (omega only) text
+          (ap (from +◌) (sym (length-reaching at.image.address label_at op from target))),
         ap (λ it. displace it (distance to target)) from_zero
           ∙ displace-distance 0 to target
               (omega only (starts, ends, is_small, at.image.in_user_space))
@@ -267,16 +266,8 @@ mod _ (at : Placement) (is_inside : at.image.start ≤ at.base)
       → ((i : Instruction) → line ≡ Emit i → InRange i)
       → ((name : ℕ) → binds name line ≡ true → label_at name ≡ from)
       → IsListed sample_limits (λ name. name) line at from (from + size_of line)
-  is_listed (Emit i) _ text _ fits _ = record {
-    has_text = text;
-    ends = refl;
-    in_range = fits i refl;
-  }
-  is_listed (LoadLimit _ which) _ text _ _ _ = record {
-    has_text = text;
-    ends = refl;
-    in_range = limit_fits which;
-  }
+  is_listed (Emit i) _ text _ fits _ = on_x86_is is_x86 (fits i refl) text refl
+  is_listed (LoadLimit _ which) _ text _ _ _ = on_x86_is is_x86 (limit_fits which) text refl
   is_listed (Bind name) _ _ _ _ placed = (omega only, placed name grind_qf)
   is_listed (Goto op name) from text inside _ _ =
       refers op from _ text inside (omega only (is_inside, at.has_label name))
@@ -314,14 +305,15 @@ mod _ (at : Placement) (is_inside : at.image.start ≤ at.base)
                 placed name (rw (not_here, later)) ∙ rw not_here);
       }
 
-pub has_listing : (linked : Linked) (lines : List Line) (base : ℕ)
+pub has_listing : (linked : Linked) → linked.translation ≡ on_x86
+    → (lines : List Line) (base : ℕ)
     → are_fine lines ≡ true
     → linked.end < linked.start + 2 ^ 31
     → (linked.start ≤ base) × (base + total_size lines ≤ linked.end)
     → HasText linked.text base (assembled linked.address lines base)
     → HasFragment linked base (AreListed sample_limits (λ name. name) lines)
 unfolding assembled
-has_listing linked lines base fine is_small inside text =
+has_listing linked is_x86 lines base fine is_small inside text =
     let offset = λ (name : ℕ). place_of name lines base - base in
     let has_label : HasLabels linked base offset =
       λ name. omega only (is_small, inside, place_is_inside name lines base) in
@@ -332,6 +324,6 @@ has_listing linked lines base fine is_small inside text =
       meets =
           are_listed
             (record { image = linked; base = base; offset = offset; has_label = has_label })
-            inside.0 is_small lines base fine text inside
+            is_x86 inside.0 is_small lines base fine text inside
             λ name _. omega only (place_is_inside name lines base);
     }

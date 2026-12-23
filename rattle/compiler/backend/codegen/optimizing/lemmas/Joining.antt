@@ -49,13 +49,14 @@ mod _ (first second : Code) (first_whole : IsWhole first) (second_whole : IsWhol
         labels_agree = λ _ _ found. absurd cc;
         is_short = is_short;
       } in
-      let appends = appends_code second (is_valid first first_whole) second_whole in
+      let appends = appends_code second (is_valid first first_whole) second_whole tt in
       ((appends.keeps at placed).is_loaded, appends.adds at placed)
 
 pub nothing_first :
     (first second : Code) → IsWhole first → length first.bytes ≡ 0 → IsJoinOf first second second
 nothing_first record { bytes = []; relocations = [] } second _ _ = λ linked address loaded.
     (record {
+      is_here = loaded.is_here;
       detours = loaded.detours;
       is_inside = omega only loaded.is_inside;
       has_text = record {

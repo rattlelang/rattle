@@ -1,0 +1,290 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Each instruction that `lower` gives has a word, so `Carries` can hold.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.arm64.specs.Flow use reaches
+from Rattle.arm64.specs.Whole use valid
+from Rattle.arm64.types use Access, AddOp, Cond, Extend, Inst, LogicOp, MoveOp, Near, Reg
+from Rattle.assembler.specs.Encoding use number
+from Rattle.assembler.specs.Instructions use
+    Adc, Add, Address, Alu, And, Bits, Bits16, Bits32, Bits64, Bits8, Call, CallIndirect, Cmov, Cmp,
+    Cqo, Div, Idiv, Imm, Imul, Instruction, Jump, JumpIf, JumpIndirect, Lea, LeaWide, Load,
+    LoadAddress, Locked, LockedOp, Lzcnt, Mem, Mov, MovAbs, Mul, Or, Pause, Popcnt, Reg as Direct,
+    Register, Relative, Ret, Rorx, Sar, Sbb, Set, Shift as Shift-by, ShiftImm, Shl, Shr, SignExtend,
+    Source, Store, Sub, Syscall, Tzcnt, Ud2, Xor, ZeroExtend
+from Rattle.assembler.specs.Loaded use sign_extend
+from Rattle.assembler.specs.Lowering use
+    access_at, add, address_to_first, also, back_from_end, call_through, constant, fetch_operand,
+    given, in_parts, is_near, jump, last_of, load_of, locked, logic, lower, lower_atomic, operand, opposite,
+    push_link, second, skipping, store_of, times, w64, x
+from Rattle.assembler.specs.Machine use immediate_word
+from Rattle.assembler.types use instruction-Width as Small-Width
+from RattleArm64.Proofs.Flow use also-is, branch, skipping-is
+from RattleArm64.Proofs.Frame use number-lt
+from native.Bool use eqb, ltb
+from native.Nat use mod-lt
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some, some-injective
+from std.Path use refl, subst, sym, ◌≡◌
+
+abbrev pub AllValid : List Inst → Type 0
+AllValid [] = Unit
+AllValid (i ∷ rest) = (valid i ≡ true) × AllValid rest
+
+both : (first rest : List Inst) → AllValid first → AllValid rest → AllValid (first ++ rest)
+both [] rest _ last = last
+both (_ ∷ more) rest first last = (first.0, both more rest first.1 last)
+
+constant-valid : (n value : ℕ) → n < 31 → AllValid (constant (Reg.X n) value)
+constant-valid n value small = by_test (ltb value 65536) (ltb (2 ^ 64 - 1 - value) 65536) refl refl
+  where
+    by_test : (is_small is_high : Bool)
+        → ltb value 65536 ≡ is_small
+        → ltb (2 ^ 64 - 1 - value) 65536 ≡ is_high
+        → AllValid (
+            cond is_small [ Inst.Move MoveOp.Movz w64 (Reg.X n) value 0 ] (
+              cond is_high
+                [ Inst.Move MoveOp.Movn w64 (Reg.X n) (2 ^ 64 - 1 - value) 0 ]
+                (in_parts (Reg.X n) value)))
+    by_test true _ is _ = (grind_qf, tt)
+    by_test false true _ is = (grind_qf, tt)
+    by_test false false _ _ = (grind_qf, (grind_qf, (grind_qf, (grind_qf, tt))))
+
+access-valid :
+    (access : Access) (n : ℕ) (a : Address) → n < 31 → AllValid (access_at access (Reg.X n) a)
+access-valid access n a small = by_test (is_near a.offset) refl
+  where
+    by_test : (is_here : Bool)
+        → is_near a.offset ≡ is_here
+        → AllValid (
+            cond is_here [ Inst.MemoryNear Near.Offset access (Reg.X n) (x a.base) a.offset ] (
+              constant second (immediate_word a.offset)
+              ++ [ Inst.MemoryIndexed access (Reg.X n) (x a.base) second Extend.Uxtx false ]))
+    by_test true is = (grind_qf only (is, small, number-lt a.base), tt)
+    by_test false _ =
+        both (constant second (immediate_word a.offset))
+          [ Inst.MemoryIndexed access (Reg.X n) (x a.base) second Extend.Uxtx false ]
+          (constant-valid 17 (immediate_word a.offset) omega)
+          (grind_qf only (small, number-lt a.base), tt)
+
+operand-valid : (from : Source) → AllValid (fetch_operand from)
+operand-valid (Direct _) = tt
+operand-valid (Mem a) = access-valid Access.Load64 17 a omega
+operand-valid (Imm n) = constant-valid 17 (immediate_word n) omega
+
+add-valid :
+    (op : AddOp) (r : Register) (from : Source) → valid (add op (x r) (x r) (operand from)) ≡ true
+add-valid op r (Direct q) = grind_qf only (number-lt r, number-lt q)
+add-valid op r _ = grind_qf only (number-lt r)
+
+cmp-valid :
+    (r : Register) (from : Source) → valid (add AddOp.Subs Reg.Zr (x r) (operand from)) ≡ true
+cmp-valid r (Direct q) = grind_qf only (number-lt r, number-lt q)
+cmp-valid r _ = grind_qf only (number-lt r)
+
+registers-valid : (op : AddOp) (r : Register) (from : Source)
+    → valid (Inst.AddCarry op w64 (x r) (x r) (operand from)) ≡ true
+registers-valid op r (Direct q) = grind_qf only (number-lt r, number-lt q)
+registers-valid op r (Mem _) = grind_qf only (number-lt r)
+registers-valid op r (Imm _) = grind_qf only (number-lt r)
+
+logic-valid : (op : LogicOp) (r : Register) (from : Source)
+    → valid (logic op (x r) (x r) (operand from)) ≡ true
+logic-valid op r (Direct q) = grind_qf only (number-lt r, number-lt q)
+logic-valid op r _ = grind_qf only (number-lt r)
+
+times-valid : (r : Register) (from : Source) → valid (times (x r) (x r) (operand from)) ≡ true
+times-valid r (Direct q) = grind_qf only (number-lt r, number-lt q)
+times-valid r _ = grind_qf only (number-lt r)
+
+last-lt : (w : Small-Width) → last_of w < 64
+last-lt Bits8 = omega
+last-lt Bits16 = omega
+last-lt Bits32 = omega
+last-lt Bits64 = omega
+
+given-valid : (test : Option Cond) (make : Cond → List Inst) {insts : List Inst}
+    → given test make ≡ some insts
+    → ((test : Cond) → AllValid (make test))
+    → AllValid insts
+given-valid (some test) make is are = subst AllValid (some-injective _ _ is) (are test)
+given-valid none _ is _ = absurd (grind_qf only is)
+
+register-lt : (r : Register) → number r < 31
+register-lt r = omega (number-lt r)
+
+branch-valid : (before : List Inst) (distance : ℕ) {insts : List Inst}
+    → also before (jump distance) ≡ some insts
+    → valid (branch distance) ≡ true
+branch-valid before distance {insts} = by_test (reaches (back_from_end distance) (2 ^ 28)) refl
+  where
+    by_test : (can : Bool)
+        → reaches (back_from_end distance) (2 ^ 28) ≡ can
+        → also before (cond can (some (branch distance)) none) ≡ some insts
+        → valid (branch distance) ≡ true
+    by_test true can _ = can
+    by_test false _ is = absurd (grind_qf only is)
+
+skipped-valid : (test : Option Cond) (distance : ℕ) {insts : List Inst}
+    → skipping test (jump distance) ≡ some insts
+    → AllValid insts
+skipped-valid none _ is = absurd (grind_qf only is)
+skipped-valid (some test) distance {insts} is =
+    subst AllValid (sym (skipping-is test distance is))
+      (refl, (by_jump (jump distance) refl is, tt))
+  where
+    by_jump : (last : Option Inst)
+        → jump distance ≡ last
+        → skipping (some test) last ≡ some insts
+        → valid (branch distance) ≡ true
+    by_jump (some last) is_last _ =
+        branch-valid [] distance {insts = [ last ]} λ i. also [] (is_last i)
+    by_jump none _ is = absurd (grind_qf only is)
+
+address-valid : (a : Address) → AllValid (address_to_first a)
+address-valid a =
+    both (constant second (immediate_word a.offset)) _
+      (constant-valid 17 (immediate_word a.offset) omega) (grind_qf only (number-lt a.base), tt)
+
+locked-valid :
+    (op : LockedOp) (w : Small-Width) (a : Address) (r : Register) → AllValid (locked op w a r)
+locked-valid LockedOp.Swap w a r =
+    (refl, both (address_to_first a) _ (address-valid a) (grind_qf only (number-lt r), tt))
+locked-valid LockedOp.Add w a r =
+    (refl, both (address_to_first a) _ (address-valid a) (grind_qf only (number-lt r), tt))
+locked-valid LockedOp.CompareSwap w a r = (refl,
+    both (address_to_first a) _ (address-valid a)
+      (grind_qf only (last-lt w), (grind_qf only (number-lt r), (refl, tt))))
+
+pub all_valid : (i : Instruction) (insts : List Inst) → lower i ≡ some insts → AllValid insts
+all_valid (Mov r (Direct q)) insts is =
+    subst AllValid (some-injective _ _ is) (grind_qf only (number-lt r, number-lt q), tt)
+all_valid (Mov r (Mem a)) insts is =
+    subst AllValid (some-injective _ _ is) (access-valid Access.Load64 (number r) a (register-lt r))
+all_valid (Mov r (Imm n)) insts is =
+    subst AllValid (some-injective _ _ is)
+      (constant-valid (number r) (immediate_word n) (register-lt r))
+all_valid (MovAbs r n) insts is =
+    subst AllValid (some-injective _ _ is) (constant-valid (number r) n (register-lt r))
+all_valid (Lea r a) insts is = subst AllValid (some-injective _ _ is) (
+    both (constant second (immediate_word a.offset)) _
+      (constant-valid 17 (immediate_word a.offset) omega)
+      (grind_qf only (number-lt r, number-lt a.base), tt))
+all_valid (LeaWide r n) insts is = subst AllValid (some-injective _ _ is) (
+    both (constant second (sign_extend 32 n)) _ (constant-valid 17 (sign_extend 32 n) omega)
+      (grind_qf only (number-lt r), tt))
+all_valid (Load r w a) insts is =
+    subst AllValid (some-injective _ _ is) (access-valid (load_of w) (number r) a (register-lt r))
+all_valid (Store w a r) insts is =
+    subst AllValid (some-injective _ _ is) (access-valid (store_of w) (number r) a (register-lt r))
+all_valid (Alu Add r from) insts is = subst AllValid (some-injective _ _ is) (
+    both (fetch_operand from) _ (operand-valid from)
+      (add-valid AddOp.Adds r from, (refl, (refl, tt))))
+all_valid (Alu Sub r from) insts is =
+    subst AllValid (some-injective _ _ is)
+      (both (fetch_operand from) _ (operand-valid from) (add-valid AddOp.Subs r from, tt))
+all_valid (Alu Cmp r from) insts is =
+    subst AllValid (some-injective _ _ is)
+      (both (fetch_operand from) _ (operand-valid from) (cmp-valid r from, tt))
+all_valid (Alu Adc r from) insts is = subst AllValid (some-injective _ _ is) (
+    both (fetch_operand from) _ (operand-valid from)
+      (refl, (refl, (registers-valid AddOp.Adds r from, (refl, (refl, tt))))))
+all_valid (Alu Sbb r from) insts is =
+    subst AllValid (some-injective _ _ is)
+      (both (fetch_operand from) _ (operand-valid from) (registers-valid AddOp.Subs r from, tt))
+all_valid (Alu And r from) insts is =
+    subst AllValid (some-injective _ _ is)
+      (both (fetch_operand from) _ (operand-valid from) (logic-valid LogicOp.Ands r from, tt))
+all_valid (Alu Xor r from) insts is =
+    subst AllValid (some-injective _ _ is)
+      (both (fetch_operand from) _ (operand-valid from) (logic-valid LogicOp.Eor r from, tt))
+all_valid (Alu Or r from) insts is = subst AllValid (some-injective _ _ is) (
+    both (fetch_operand from) _ (operand-valid from)
+      (logic-valid LogicOp.Orr r from, (grind_qf only (number-lt r), tt)))
+all_valid (Imul r from) insts is =
+    subst AllValid (some-injective _ _ is)
+      (both (fetch_operand from) _ (operand-valid from) (times-valid r from, tt))
+all_valid (Mul r) insts is =
+    subst AllValid (some-injective _ _ is)
+      (grind_qf only (number-lt r), (grind_qf only (number-lt r), (refl, tt)))
+all_valid (Div r) insts is = subst AllValid (some-injective _ _ is) (grind_qf only (number-lt r),
+    (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl, (refl,
+    (refl, (refl, tt))))))))))))))))
+all_valid (Idiv r) insts is =
+    subst AllValid (some-injective _ _ is)
+      (grind_qf only (number-lt r), (grind_qf only (number-lt r), (refl, tt)))
+all_valid (ZeroExtend r w) insts is =
+    subst AllValid (some-injective _ _ is) (grind_qf only (number-lt r, last-lt w), tt)
+all_valid (SignExtend r w) insts is =
+    subst AllValid (some-injective _ _ is) (grind_qf only (number-lt r, last-lt w), tt)
+all_valid Cqo insts is = subst AllValid (some-injective _ _ is) (refl, tt)
+all_valid (Shift-by op r) insts is =
+    subst AllValid (some-injective _ _ is) (grind_qf only (number-lt r), tt)
+all_valid (ShiftImm Shl r count) insts is =
+    subst AllValid (some-injective _ _ is)
+      (grind_qf only
+          (number-lt r, mod-lt count {m = 64} omega, mod-lt (64 - count % 64) {m = 64} omega),
+        tt)
+all_valid (ShiftImm Shr r count) insts is =
+    subst AllValid (some-injective _ _ is)
+      (grind_qf only (number-lt r, mod-lt count {m = 64} omega), tt)
+all_valid (ShiftImm Sar r count) insts is =
+    subst AllValid (some-injective _ _ is)
+      (grind_qf only (number-lt r, mod-lt count {m = 64} omega), tt)
+all_valid (Rorx r count) insts is =
+    subst AllValid (some-injective _ _ is)
+      (grind_qf only (number-lt r, mod-lt count {m = 64} omega), tt)
+all_valid (Set c r) insts is =
+    given-valid (opposite c) _ is λ test. (refl, (grind_qf only (number-lt r), tt))
+all_valid (Cmov c r q) insts is =
+    given-valid (opposite c) _ is λ test. (grind_qf only (number-lt r, number-lt q), tt)
+all_valid (Bits Popcnt r q) insts is =
+    subst AllValid (some-injective _ _ is)
+      (grind_qf only (number-lt q), (refl, (refl, (grind_qf only (number-lt r), tt))))
+all_valid (Bits Lzcnt r q) insts is =
+    subst AllValid (some-injective _ _ is) (grind_qf only (number-lt r, number-lt q), tt)
+all_valid (Bits Tzcnt r q) insts is =
+    subst AllValid (some-injective _ _ is)
+      (grind_qf only (number-lt q), (grind_qf only (number-lt r), tt))
+all_valid (Relative (LoadAddress r) distance) insts is =
+    subst AllValid (some-injective _ _ is)
+      (grind_qf, (grind_qf, (refl, (grind_qf only (number-lt r), tt))))
+all_valid Pause insts is = subst AllValid (some-injective _ _ is) (refl, tt)
+all_valid Ud2 insts is = subst AllValid (some-injective _ _ is) (refl, tt)
+all_valid Syscall insts is = subst AllValid (some-injective _ _ is) (refl, tt)
+all_valid (Locked op w a r) insts is =
+    subst AllValid (some-injective _ _ is) (locked-valid op w a r)
+all_valid (Relative Jump distance) insts is =
+    subst AllValid (sym (also-is [] distance is)) (branch-valid [] distance is, tt)
+all_valid (Relative (JumpIf c) distance) insts is = skipped-valid (opposite c) distance is
+all_valid (Relative Call distance) insts is =
+    subst AllValid (sym (also-is push_link distance is))
+      (refl, (refl, (branch-valid push_link distance is, tt)))
+all_valid (CallIndirect r) insts is =
+    subst AllValid (some-injective _ _ is) (by_test (eqb (number r) 4))
+  where
+    by_test : (is_top : Bool) → AllValid (call_through is_top r)
+    by_test true = (grind_qf only (number-lt r), (refl, (refl, (refl, tt))))
+    by_test false = (refl, (refl, (grind_qf only (number-lt r), tt)))
+all_valid (JumpIndirect r) insts is =
+    subst AllValid (some-injective _ _ is) (grind_qf only (number-lt r), tt)
+all_valid Ret insts is = subst AllValid (some-injective _ _ is) (refl, (refl, tt))
+all_valid _ insts is = absurd (grind_qf only is)
+
+pub all_valid_atomic :
+    (i : Instruction) (insts : List Inst) → lower_atomic i ≡ some insts → AllValid insts
+all_valid_atomic (Load r w a) insts is =
+    subst AllValid (some-injective _ _ is)
+      (both (address_to_first a) _ (address-valid a) (grind_qf only (number-lt r), tt))
+all_valid_atomic (Mov r (Mem a)) insts is =
+    subst AllValid (some-injective _ _ is)
+      (both (address_to_first a) _ (address-valid a) (grind_qf only (number-lt r), tt))
+all_valid_atomic (Store w a r) insts is =
+    subst AllValid (some-injective _ _ is)
+      (both (address_to_first a) _ (address-valid a) (grind_qf only (number-lt r), tt))
+all_valid_atomic (Locked op w a r) insts is =
+    subst AllValid (some-injective _ _ is) (locked-valid op w a r)
+all_valid_atomic _ insts is = absurd (grind_qf only is)

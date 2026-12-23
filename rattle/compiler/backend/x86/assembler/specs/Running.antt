@@ -24,6 +24,7 @@ from RattleMemory.Memory use Memory
 from RattleTrees.Node use choose, ω
 from std.Bool use Bool, true, ◌&&◌, ◌||◌
 from std.List use List, []
+from std.Path use ◌≡◌
 
 -- The rest of a `Processor`.
 pub record Abi (chip : Chip) : Type 1 where
@@ -62,6 +63,7 @@ pub record Runner (linked : Linked) : Type 1 where
   pub chip : Chip
   pub abi : Abi chip
   pub follows : Follows chip
+  pub is_for : linked.translation ≡ chip.translation
   pub setting : Setting
   pub has_code : HasCode setting.image linked
 

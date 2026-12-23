@@ -18,6 +18,9 @@ use limits::MAX_OFFSET;
 use object::{Code, Field, Relocation, Symbol};
 use std::marker::Model;
 
+/// How many bytes a jump takes in a table of them.
+pub const JUMP_BYTES: i32 = 5;
+
 /// A place in the code. A jump may name it before it is bound.
 #[derive(Clone, Copy)]
 pub struct Label {
@@ -86,8 +89,8 @@ impl Assembler {
     ghost { from RattleLemmas.Results use IfOk, IsOk };
     ghost {
       from Rattle.assembler.specs.Assembler use
-        AddsAtMost, Appends, Binds, Contains, Fragment, Is, IsValid, Meets, Nothing, RefersToLabel,
-        RefersToSymbol, Separately, empty, ◌▹◌
+        AddsAtMost, Appends, Binds, Contains, Fragment, Is, IsSynced, IsValid, Meets, Nothing,
+        RefersToLabel, RefersToSymbol, Separately, empty, ◌▹◌
     };
     ghost {
       from Rattle.assembler.specs.Labels use Closes, IsComplete, IsMade, IsOpen, Opens, Settles
@@ -113,6 +116,17 @@ impl Assembler {
         ensures size { AddsAtMost self.old self.new 15 }
     {
         encode::encode(&mut self.bytes, instruction);
+    }
+
+    /// Emits a load, a store or an update that other threads may see. x86-64 has the same instructions
+    /// for these, and ARM64 has others.
+    #[inline(always)]
+    pub fn emit_atomic(&mut self, instruction: Instruction)
+        ensures appends { Appends self.old self.new (IsSynced instruction) }
+        ensures labels { Settles self.old self.new }
+        ensures size { AddsAtMost self.old self.new 15 }
+    {
+        self.emit(instruction);
     }
 
     /// Emits an instruction that refers to a symbol. A call, or a jump that is taken, may overwrite

@@ -7,12 +7,12 @@ from Prim use grind_qf, omega
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Prim.Native.String use String
 from Rattle.assembler.specs.Assembler use Fragment, HasFragment
-from Rattle.assembler.specs.Follows use Follows, core_of
+from Rattle.assembler.specs.Follows use Follows, FollowsEach, core_of, each_follows
 use Rattle.assembler.specs.Lemmas.Running
 from Rattle.assembler.specs.Lemmas.Running use processor_of
 from Rattle.assembler.specs.Loaded use Linked
 from Rattle.assembler.specs.Machine use load
-from Rattle.assembler_theory.specs.Lemmas.Chip use x86_chip, x86_follows
+from Rattle.assembler_theory.specs.Lemmas.Chip use x86_chip, x86_follows_each
 from Rattle.base.specs.Item use item_id
 from Rattle.link.specs.Lemmas.Loadable use static_pie_is_loadable
 from Rattle.link.specs.Link use CanLink, definitions_of, is_from_linux
@@ -125,7 +125,7 @@ from std.Option use Option, bind, some, some-injective
 from std.Path use ap, refl, subst⁻¹, sym, ◌∙◌, ◌≡◌
 
 mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
-    (follows : Follows (x86_chip host)) (runtime : IsServed given mapped.objects) (size : ℕ)
+    (follows : FollowsEach (x86_chip host)) (runtime : IsServed given mapped.objects) (size : ℕ)
     (has_room : locals_size (linked_of mapped) ≤ bytes_for size)
     (compiled : IsBacked
       (launched mapped.launch size given)
@@ -177,7 +177,7 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
               provides (
                 (provides_calls runtime.wanted runtime.object runtime.is_runtime.calls).0 clock_row
                   (in_front rows _ clock_is_listed) wanted)) in
-          let (last, is_before, found) = returns_inside has in
+          let (last, is_before, found) = returns_inside refl has in
           let is_low =
             present_is_low mapped last
               (grind_qf only (found, is_in_some_item mapped is_fixed last)) in
@@ -236,7 +236,7 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
           is_linux = model_is_linux host (abi_at space cache_at) clock build_in.host.image;
           is_for_x86 = compiled.is_for_x86;
           has_calls = compiled.has_calls;
-          has_code = image_has_code mapped space symbol_for;
+          has_code = record { has_code = image_has_code mapped space symbol_for; is_x86 = refl };
           has_bytes = image_has_bytes mapped space symbol_for;
           entry = λ _ has_symbol. rw has_symbol;
           routines = record {
@@ -419,7 +419,7 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
       record {
         follows = follows;
         is_linux = model_is_linux host first_abi clock loading.image;
-        has_code = image_has_code mapped no_space symbol_for;
+        has_code = record { has_code = image_has_code mapped no_space symbol_for; is_x86 = refl };
         has_bytes = image_has_bytes mapped no_space symbol_for;
         are_bytes = ram_has_bytes mapped.process;
         has_clock = wants_clock runtime.wanted;
@@ -472,7 +472,7 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
     can_run_tables = record {
       same_code = layouts.has_same_code (space, claimed);
       overflows = λ registers is_at.
-          can_start.is_linux.overflows registers _ linked can_start.has_code can_start.overflow
+          can_start.is_linux.overflows registers _ linked can_start.has_code.has_code can_start.overflow
             (sym (some-injective _ _ is_at));
       has_image = image_is_present mapped space symbol_for;
       has_cache = λ address inside.
@@ -563,9 +563,9 @@ mod _ (given : Behavior.Source) {host : Processor.Host} {mapped : Mapped}
         let in_file = λ (address : ℕ).
           cache_starts_zeroed mapped space symbol_for (build_in space is_space).host.kernel source
             is_space address in
-        compiled.can_start space is_space region follows built.has_code first_abi
+        compiled.can_start space is_space region follows built.has_code.has_code first_abi
           (linux_host host abi loading) (can_run_tables space claimed) Then
-          (can_start.has_code, can_start.has_bytes) (main_stack linked reserve space)
+          (can_start.has_code.has_code, can_start.has_bytes) (main_stack linked reserve space)
           (refl, refl, refl) at is_ours _ _ code.first s on_stack
           (record {
             well_formed =
@@ -696,7 +696,7 @@ pub backed_is_executable :
     → (instances : Instances)
     → ((host : Linux.Host) (launch : Launch) (size : ℕ)
           (is_host : IsHost (declaring (launched launch size given) instances) host launch)
-        → Follows (x86_chip (chip_of is_host))
+        → FollowsEach (x86_chip (chip_of is_host))
         → (mapped : Mapped) → mapped.objects ≡ objects
         → mapped.instances ≡ instances
         → HasOffsets Known mapped.program.offset
@@ -713,7 +713,7 @@ backed_is_executable given objects bytes can_link is_pie Known when_loaded runti
     linked_is_executable (declaring given instances) (Loading.file_of bytes)
       (static_pie_is_loadable is_pie) (has_no_writable_code is_pie) size needed
       λ host process launch is_host safe is_valid well_formed.
-        let follows = x86_follows (chip_of is_host) (record {
+        let follows = x86_follows_each (chip_of is_host) (record {
           has_features = λ core. grind_qf only (is_host.has_features core);
           enables_avx = is_host.enables_avx;
         }) in
