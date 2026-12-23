@@ -8,7 +8,6 @@ rattle_library(
     name = "arm64",
     proves_on_build = False,
     const_eval = True,
-    deps = ["//library/core"],
 )
 
 theorem_test(
