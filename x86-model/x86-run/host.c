@@ -565,6 +565,7 @@ uint8_t host_fork_runner(uint64_t index) {
   stand_in = child->number;
   for (size_t i = 0; i <= NEW_CHILD; i++) forget(&children[i]);
   memset(asking, 0, lines * sizeof *asking);
+  forget_timers();
   shared->signal = 0;
   start_thread(watch, NULL);
   shared->signal = SIGKILL;

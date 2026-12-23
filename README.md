@@ -25,7 +25,7 @@ Web, UI and server frameworks are welcome as separate projects. [Awesome Rattle]
 
 ## Progress
 
-Updated 22 December 2026. Each finished item links to the change or the result, which says how to check it.
+Updated 23 December 2026. Each finished item links to the change or the result, which says how to check it.
 
 **Done**
 
@@ -38,19 +38,24 @@ Updated 22 December 2026. Each finished item links to the change or the result, 
 - [x] Reuse earlier proof results on a Mac, and check again when the checker is rebuilt ([#23](https://github.com/rattlelang/rattle/pull/23))
 - [x] Break and repair `max` on Linux with its promise unchanged ([result](rattle/tests/programs/separate/repair-result.md))
 - [x] Build the compiler from source on Linux, with its last two builds identical ([record](rattle/bootstrap/records/2026-12-20-x86-64-linux.md))
+- [x] Pass all 4,093 of the compiler's tests and all 307 of its proof checks on Linux ([record](rattle/bootstrap/records/2026-12-23-x86-64-linux.md))
 - [x] Install a ready-made proof checker on a Mac, with a way to go back to an earlier version ([rattleup](https://github.com/rattlelang/rattleup), preview)
+- [x] Collect 35 broken programs, and run a first trial of agents repairing them ([results](rattle/tests/repairs/README.md#results-so-far))
 
 **Next**
 
 - [ ] Enforce memory limits on a Mac ([#24](https://github.com/rattlelang/rattle/pull/24), draft)
-- [ ] Collect at least 30 broken programs to test how well agents repair code
-- [ ] Choose a design for a native Mac compiler
+- [ ] Fix the known faults in the proof checker that other Rattle projects have already fixed, with credit
+- [ ] Encode ARM64 instructions in Rattle, as the first piece of a Mac compiler ([#63](https://github.com/rattlelang/rattle/pull/63), draft)
+- [ ] Publish the first lessons of a course for people new to proofs
 
 **Main goals ahead**
 
+- [ ] **Foundations you can trust.** Fix the known faults, run the proofs in public and get a second opinion on the checker
+- [ ] **Learn to prove.** Take someone from no experience to repairing a proved program
 - [ ] **Rattle on your Mac.** Install it, then prove, build and run a program without a Linux machine
-- [ ] **Repairs you can trust.** Publish how often agents fix broken code without weakening its promises
 - [ ] **Downloads you can check.** Confirm what a program does without trusting whoever built it
+- [ ] **Repairs you can trust.** Publish how often agents fix broken code without weakening its promises
 - [ ] **A real Rust library.** Port one and show what is proved
 
 The [roadmap](ROADMAP.md) lists the steps to each goal and how we'll know it's met.

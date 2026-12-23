@@ -22,7 +22,7 @@ jobs:
           body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
           goals = [line.strip() for line in body.splitlines()
                    if line.strip().lower().startswith("roadmap:")]
-          if len(goals) != 1 or goals[0] not in {"Roadmap: AGENT", "Roadmap: MAC", "Roadmap: BASE"}:
+          if len(goals) != 1 or goals[0] not in {"Roadmap: " + goal for goal in ("BASE", "LEARN", "MAC", "VERIFY", "AGENT")}:
               sys.exit("Choose exactly one active goal from ROADMAP.md, e.g. Roadmap: MAC")
           for heading in ("Change and motivation", "How to check it"):
               section = re.search(r"^## " + heading + r" *\r?\n(.*?)(?=^## |\Z)", body, re.M | re.S)

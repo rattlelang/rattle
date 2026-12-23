@@ -1,0 +1,136 @@
+# Copyright 2026 Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# What a change has to pass. docs/ci.md says what a green result means. `required` is the job that
+# branch protection asks for. There is no `paths` filter here, since a workflow that doesn't start
+# would leave that check waiting for ever. .github/ci/plan.py decides what a change needs.
+name: Checks
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch: # runs everything
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # with pipefail, which it lacks unless it is named
+
+concurrency:
+  group: checks-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    if: github.repository == 'rattlelang/rattle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      mac: ${{ steps.plan.outputs.mac }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: python3 .github/ci/plan.py "$EVENT" "$BEFORE"
+
+  quick:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the scripts of these checks
+        run: python3 .github/ci/test_ci.py
+      - name: Check the workflow files
+        env:
+          VERSION: 1.7.12
+          SUM: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          file=$RUNNER_TEMP/actionlint.tar.gz
+          curl --proto '=https' --retry 3 -fsSL -o "$file" "https://github.com/rhysd/actionlint/releases/download/v$VERSION/actionlint_${VERSION}_linux_amd64.tar.gz"
+          echo "$SUM  $file" | sha256sum -c -
+          tar -xzf "$file" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -shellcheck= -pyflakes=
+      - name: Test the repair experiment with simulated builds
+        run: bash rattle/tests/programs/separate/repair_test.sh
+      - name: Test the 35 broken programs with simulated builds
+        run: python3 rattle/tests/repairs/controls_test.py
+      - name: Test the bootstrap driver with simulated stages
+        run: bash rattle/bootstrap/check-stages-test.sh
+      - name: Test the processor check on made-up records
+        run: bash rattle/bootstrap/check-cpu-test.sh
+      - name: Read this runner's processor
+        run: |
+          # Runners need not support every feature. Malformed input must fail.
+          status=0
+          report=$(awk -f rattle/bootstrap/check-cpu.awk /proc/cpuinfo) || status=$?
+          printf '%s\n' "$report"
+          if [ "$status" = 1 ]; then
+            grep -Eq '^CPU [0-9]+ missing [a-z0-9_]+$' <<< "$report"
+          else
+            test "$status" = 0
+          fi
+
+  antt:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps: &antt
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Only downloads. The checker is built afresh, and no proof comes from a cache of another run.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: antt-registry-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('antt/Cargo.lock') }}
+      - name: Build AnTT and run its quick tests
+        run: bash antt/tools/check-portability.sh
+      - name: Test that a cache can't change an answer
+        run: python3 antt/tools/test-check-cache.py
+      - name: Test how the Mathlib checker counts processors
+        run: python3 antt/mathlib/tools/test-check.py
+      - name: Test the tables of the benchmark summary
+        run: python3 antt/bench/cross/test-summarize.py
+      - name: Compare two builds that share a cache
+        run: bash .github/ci/shared-cache.sh
+      - name: Check the course
+        run: bash .github/ci/course.sh
+
+  mac:
+    needs: plan
+    if: needs.plan.outputs.mac == 'true'
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps: *antt
+
+  required:
+    # Not just `always()`: in someone's own fork nothing else runs. Here the first part is always true.
+    if: github.repository == 'rattlelang/rattle' && always()
+    needs: [plan, quick, antt, mac]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Every job passed, or was left out for a reason
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 .github/ci/gate.py

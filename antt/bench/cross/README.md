@@ -81,7 +81,11 @@ What is here:
   thread), hence a /proc poller.
 - `summarize.py OUT.tsv…` — medians, ranges, failures as markdown; the per-definition cost is
   median(case) − median(base) per system, each case matched to its own runner's base, so both
-  runners' TSVs can be passed at once.
+  runners' TSVs can be passed at once. Where that base never succeeded (it failed in every
+  repetition, or has no rows) the cost reads `n/a`; `real.sh`'s rows are run without a base and
+  give their whole wall time, as long as their label has no base rows of its own.
+- `test-summarize.py` — checks the tables `summarize.py` prints for `test-summarize.tsv`, a
+  made-up run whose bases succeed, fail and are missing. It needs only Python 3.
 
 Why subtraction of whole processes rather than each system's profiler: it is the one measurement
 every system supports identically, it includes everything a user waits for when that definition

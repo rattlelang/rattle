@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+# Copyright 2026 Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Tests of the scripts and workflow files here. Needs git and Bash 4 or later, and no compiler or Bazel.
+
+  python3 .github/ci/test_ci.py
+"""
+import json, os, re, shutil, subprocess, sys, tempfile, unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+import gate, plan
+
+JOBS = ['quick', 'antt', 'mac']
+
+
+def needs(planned, **results):
+    """GitHub's `needs` for this plan, where each job did what the plan says unless `results` differs."""
+    found = {'plan': {'result': 'success', 'outputs': {'plan': json.dumps(planned)}}}
+    for job, it in planned['jobs'].items():
+        found[job] = {'result': results.get(job, 'success' if it['run'] else 'skipped'), 'outputs': {}}
+    return found
+
+
+class Folder(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def write(self, name, text, mode=0o644):
+        file = self.dir / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+        file.chmod(mode)
+        return file
+
+
+class Gate(unittest.TestCase):
+    everything = plan.plan(None)
+    small = plan.plan(['README.md'])
+
+    def wrong(self, found):
+        return gate.judge(found)[2]
+
+    def test_all_passed(self):
+        self.assertEqual(self.wrong(needs(self.everything)), [])
+
+    def test_skipped_for_a_reason(self):
+        found = needs(self.small)
+        self.assertEqual([found[job]['result'] for job in JOBS], ['success'] * 2 + ['skipped'] * (len(JOBS) - 2))
+        self.assertEqual(self.wrong(found), [])
+
+    def test_each_job_with_each_bad_result(self):
+        for job in JOBS:
+            for result in ('failure', 'cancelled', 'skipped', 'timed_out', '', None):
+                with self.subTest(job=job, result=result):
+                    wrong = self.wrong(needs(self.everything, **{job: result}))
+                    self.assertEqual(len(wrong), 1)
+                    self.assertTrue(wrong[0].startswith(f'{job}: '))
+
+    def test_a_skip_needs_its_reason(self):
+        for change in ({'why': ''}, {'why': None}, {'run': True}, {'run': None}):
+            planned = json.loads(json.dumps(self.small))
+            planned['jobs']['mac'].update(change)
+            with self.subTest(change=change):
+                self.assertEqual(len(self.wrong(needs(planned, mac='skipped'))), 1)
+
+    def test_a_job_that_need_not_run_may_not_fail_either(self):
+        for result in ('failure', 'cancelled'):
+            self.assertEqual(len(self.wrong(needs(self.small, mac=result))), 1)
+
+    def test_without_a_plan(self):
+        for result in ('failure', 'cancelled', 'skipped'):
+            found = needs(self.small)
+            found['plan']['result'] = result
+            self.assertEqual(len(self.wrong(found)), 1)
+        for outputs in ({}, {'plan': ''}, {'plan': '{}'}, {'plan': 'null'}):
+            found = needs(self.small)
+            found['plan']['outputs'] = outputs
+            self.assertEqual(len(self.wrong(found)), 1)
+        self.assertEqual(len(self.wrong({})), 1)
+
+    def test_a_job_that_the_plan_or_the_gate_forgot(self):
+        found = needs(self.everything)
+        found['new'] = {'result': 'skipped'}
+        self.assertEqual(len(self.wrong(found)), 1)
+        found = needs(self.everything)
+        del found['mac']
+        self.assertEqual(len(self.wrong(found)), 1)
+
+    def test_the_exit_status(self):
+        for result, status in (('success', 0), ('failure', 1), ('skipped', 1)):
+            env = {**os.environ, 'NEEDS': json.dumps(needs(self.everything, mac=result))}
+            env.pop('GITHUB_STEP_SUMMARY', None)
+            done = subprocess.run([sys.executable, str(HERE / 'gate.py')], env=env, stdout=subprocess.PIPE)
+            self.assertEqual(done.returncode, status)
+
+
+class Plan(Folder):
+    def test_paths(self):
+        used = 'x86-model/' + (ROOT / plan.LOCKS[0]).read_text().split()[1]
+        for path, expected in {
+            'README.md': '', 'rattle/docs/GUIDE.md': '', '.github/ci/plan.py': '', 'skills/antt/SKILL.md': '',
+            'docs/learn/01.md': 'mac', 'antt/docs/x.txt': 'mac', 'antt/crates/antt/tests/cli_flags.rs': 'mac',
+            'antt/crates/antt-elab/src/lib.rs': 'mac compiler all', 'antt/lib/src/Path.antt': 'mac compiler all',
+            'antt/Cargo.lock': 'mac compiler all', 'x86-model/x86-run/host.c': '', used: 'compiler all',
+            'rattle/library/core/src/lib.rt': 'compiler all', 'rattle/logic/sep/src/Lib.antt': 'compiler all',
+            'rattle/bazel/proofs.bzl': 'compiler all', 'rattle/bootstrap.sh': 'compiler all', 'rattle/MODULE.bazel': 'compiler all',
+            'rattle/compiler/lower/src/lib.rt': 'compiler', 'rattle/tests/deep/src/main.rt': 'compiler',
+            'rattle/bootstrap/check-cpu.awk': '', 'rattle/compiler/proving/proof-terms/README.md': 'compiler',
+            'something/new': 'mac compiler all', 'Makefile': 'mac compiler all',
+        }.items():
+            with self.subTest(path=path):
+                result = plan.plan([path])
+                self.assertEqual(result['needs'], sorted(expected.split()))
+                self.assertEqual(result['jobs']['mac']['run'], 'mac' in expected)
+                self.assertTrue(all(it['why'] for it in result['jobs'].values()))
+
+    def test_one_file_among_many_counts(self):
+        self.assertIn('all', plan.plan(['README.md'] * 50 + ['rattle/library/core/src/lib.rt'])['needs'])
+
+    def test_a_path_cannot_write_in_the_summary(self):
+        why = plan.plan(['antt/x |\n# All **passed** <b>`'])['jobs']['mac']['why']
+        self.assertNotRegex(why, r'[|\n#*<>`]')
+
+    def test_everything(self):
+        self.assertEqual(plan.plan(None)['needs'], ['all', 'compiler', 'mac'])
+        self.assertTrue(all(it['run'] for it in plan.plan(None)['jobs'].values()))
+
+    def test_notes(self):
+        for path in ('x86-model/x86-run/host.c', 'rattle/reference/x.antt', '.github/ci/gate.py', 'rattle/tests/outside/a'):
+            self.assertTrue(plan.plan([path])['notes'], path)
+
+    def git(self, *words):
+        done = subprocess.run(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', *words],
+                              cwd=self.dir / 'repo', check=True, stdout=subprocess.PIPE)
+        return done.stdout.decode().strip()
+
+    def run_script(self, *words):
+        out = self.write('out', '')
+        subprocess.run([sys.executable, str(self.dir / 'repo/.github/ci/plan.py'), *words], check=True, stdout=subprocess.PIPE,
+                       env={**os.environ, 'GITHUB_OUTPUT': str(out)})
+        return dict(line.split('=', 1) for line in out.read_text().splitlines())
+
+    def test_a_merged_pull_request_and_a_push(self):
+        for lock in plan.LOCKS:
+            self.write('repo/' + lock, '0 x86/a\n')
+        self.write('repo/.github/ci/plan.py', (HERE / 'plan.py').read_text())
+        self.git('init', '-q', '-b', 'main')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'Base')
+        self.git('checkout', '-qb', 'change')
+        self.write('repo/rattle/tests/evil\nall=false/x', '')  # a name that would forge a line of the output
+        self.git('add', '.')
+        self.git('commit', '-qm', 'Change')
+        self.git('checkout', '-q', 'main')
+        self.write('repo/rattle/library/x', '')  # on main since: not part of the change
+        self.git('add', '.')
+        self.git('commit', '-qm', 'Meanwhile')
+        before = self.git('rev-parse', 'HEAD')
+        self.git('merge', '-q', '--no-edit', 'change')
+        self.git('remote', 'add', 'origin', '.')
+        for words in (['pull_request', ''], ['push', before]):
+            found = self.run_script(*words)
+            self.assertEqual((found['mac'], json.loads(found['plan'])['needs']), ('false', ['compiler']))
+        for words in (['push', '0' * 40], ['push', 'f' * 40], ['workflow_dispatch', '']):
+            self.assertIn('all', json.loads(self.run_script(*words)['plan'])['needs'], words)
+
+
+class Scripts(Folder):
+    def test_the_course(self):
+        self.write('.github/ci/course.sh', (HERE / 'course.sh').read_text())
+        self.write('antt/target/debug/antt', '#!/bin/bash\n', 0o755)
+
+        def status():
+            env = {key: value for key, value in os.environ.items() if key not in ('ANTT', 'GITHUB_STEP_SUMMARY')}
+            return subprocess.run(['bash', str(self.dir / '.github/ci/course.sh')], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env).returncode
+
+        self.assertEqual(status(), 0)
+        self.write('docs/learn/01.md', '')
+        self.assertEqual(status(), 1, 'a course that nobody checks')
+        good, bad = ('import os, sys\nsys.exit(0 if os.access(sys.argv[sys.argv.index("--antt") + 1], os.X_OK) else 9)\n', 'import sys\nsys.exit(3)\n')
+        for check, test, wanted in ((bad, good, 3), (good, bad, 3), (good, good, 0)):
+            self.write('docs/learn/check.py', check)
+            self.write('docs/learn/check_test.py', test)
+            self.assertEqual(status(), wanted)
+
+
+class Workflows(unittest.TestCase):
+    """Reads the files as lines, since Python has no YAML of its own. The quick job runs actionlint as well."""
+    files = {file.name: file.read_text() for file in (ROOT / '.github/workflows').glob('*.yml')}
+
+    def jobs(self, name):
+        text = self.files[name].split('\njobs:\n')[1]
+        return dict(re.findall(r'^  (\w+):\n((?:(?:    .*|)\n)+)', text + '\n', re.M))
+
+    def test_every_job_is_planned_and_required(self):
+        jobs = self.jobs('checks.yml')
+        self.assertEqual(sorted(jobs), sorted(['plan', 'required', *JOBS]))
+        self.assertEqual(sorted(plan.plan(None)['jobs']), sorted(JOBS))
+        self.assertIn(f'needs: [{", ".join(["plan", *JOBS])}]\n', jobs['required'])
+        self.assertIn("if: github.repository == 'rattlelang/rattle' && always()\n", jobs['required'])
+
+    def test_a_job_is_left_out_only_by_the_plan(self):
+        for name, text in self.jobs('checks.yml').items():
+            found = re.findall(r'^    if: (.*)$', text, re.M)
+            planned = {'mac': 'mac'}
+            if name in planned:
+                self.assertEqual(found, [f"needs.plan.outputs.{planned[name]} == 'true'"])
+            elif name in ('quick', 'antt'):
+                self.assertEqual(found, [])
+
+    def test_no_path_filter(self):
+        self.assertNotIn('paths', self.files['checks.yml'].split('\njobs:\n')[0].replace('`paths`', ''))
+
+    def test_pins_permissions_and_limits(self):
+        for name, text in self.files.items():
+            with self.subTest(name=name):
+                for used in re.findall(r'uses: *(.*)', text):
+                    self.assertRegex(used, r'^[\w-]+/[\w-]+@[0-9a-f]{40} # v[\d.]+$')
+                self.assertEqual(text.count('uses: actions/checkout@'), text.count('persist-credentials: false'))
+                self.assertNotRegex(text, r'pull_request_target|workflow_run:|secrets\.|: write|self-hosted|continue-on-error')
+                self.assertRegex(text, r'(?m)^permissions:( \{\}|\n  contents: read)$')
+                for job in self.jobs(name).values():
+                    self.assertRegex(job, r'(?m)^    timeout-minutes: \d+$')
+
+    def test_a_failure_inside_a_pipe_counts(self):
+        """GitHub gives Bash `-o pipefail` only where a workflow names the shell."""
+        for name in ('checks.yml',):
+            self.assertRegex(self.files[name], r'\ndefaults:\n  run:\n    shell: bash\b')
+            self.assertNotRegex(self.files[name].split('\njobs:\n')[1], r' shell:')
+
+    def test_no_expression_inside_a_script(self):
+        """A title or a branch name could be a command there. They go through `env`."""
+        for name, text in self.files.items():
+            lines = text.splitlines()
+            for i, line in enumerate(lines):
+                begin = re.match(r'( *)(- )?run: *(.*)', line)
+                if begin:
+                    script, depth = [begin[3]], len(begin[1]) + len(begin[2] or '')
+                    for after in lines[i + 1:]:
+                        if after.strip() and len(after) - len(after.lstrip()) <= depth:
+                            break
+                        script.append(after)
+                    self.assertNotIn('${{', '\n'.join(script), f'{name}:{i + 1}')
+
+
+if __name__ == '__main__':
+    unittest.main()

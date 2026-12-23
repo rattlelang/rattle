@@ -1,19 +1,43 @@
 # Rattle roadmap
 
-We want people and coding agents to write fast systems software and show exactly which promises it keeps. We have four goals. Each one ends with something you can try yourself.
+We want people and coding agents to write fast systems software and show exactly which promises it keeps. We work on the foundations first: a proof checker you can trust, a compiler you can check, and lessons that anyone can follow. Each goal ends with something you can try yourself.
 
 ## Goals
 
 | ID | Goal | Stage |
 | --- | --- | --- |
-| `MAC` | [Prove, build and run Rattle programs on your Mac](#1-rattle-on-your-mac) | Now |
-| `AGENT` | [Agents repair broken code without weakening its promises](#2-repairs-you-can-trust) | Now |
-| `VERIFY` | [Check a downloaded program without trusting whoever built it](#3-downloads-you-can-check) | Next |
-| `PORT` | [Port a real Rust library and show what is proved](#4-a-real-rust-library) | Next |
+| `BASE` | [Make the checker and the compiler worth trusting](#1-foundations-you-can-trust) | Now |
+| `LEARN` | [Go from no experience to repairing a proved program](#2-learn-to-prove) | Now |
+| `MAC` | [Prove, build and run Rattle programs on your Mac](#3-rattle-on-your-mac) | Now |
+| `VERIFY` | [Check a downloaded program without trusting whoever built it](#4-downloads-you-can-check) | Now |
+| `AGENT` | [Agents repair broken code without weakening its promises](#5-repairs-you-can-trust) | Next |
+| `PORT` | [Port a real Rust library and show what is proved](#6-a-real-rust-library) | Later |
 
-One standing check, **`BASE`**, supports all four. It keeps the Linux build reproducible and catches regressions. In our [first recorded build](rattle/bootstrap/records/2026-12-20-x86-64-linux.md), the compiler's last two builds matched byte for byte. The next step is to record the compiler's tests and proof checks.
+### 1. Foundations you can trust
 
-### 1. Rattle on your Mac
+A proof is only as good as the program that checks it. The [soundness record](antt/docs/soundness-record.md) lists the ways that were known at release to make AnTT accept something it shouldn't. Fixing those, and the ones found since, comes before new features.
+
+**Done when** every known way to get a wrong "yes" is fixed, refused or clearly reported, each with a test. A change that breaks a proof can't be merged. A second checker, written separately, agrees with AnTT on its whole library.
+
+- [x] Build the compiler from source on Linux, with its last two builds identical ([record](rattle/bootstrap/records/2026-12-20-x86-64-linux.md))
+- [x] Record the compiler's own tests and proof checks on Linux ([record](rattle/bootstrap/records/2026-12-23-x86-64-linux.md): all 4,093 tests and all 307 proof checks passed)
+- [ ] Bring in the fixes for known faults that other Rattle projects have already made, with credit to their authors
+- [ ] Build the compiler and run its proofs in public, on each change that can affect them
+- [ ] Build from nothing on a schedule, and compare the result with other people's builds
+- [ ] Finish a second proof checker, written in Rattle, that shares no code with AnTT's own
+
+### 2. Learn to prove
+
+You shouldn't need a mathematics degree, or a build that takes hours, to understand what a proof tells you.
+
+**Done when** someone who has never written a proof can finish a short course in an afternoon, without help, and then repair a broken program they haven't seen before.
+
+- [ ] Publish the first lessons, which need only the ready-made proof checker on a Mac or a build of it on Linux
+- [ ] Add lessons on contracts, loops and repairs. These need the full compiler, so they stay Linux-only until the Mac goal is met
+- [ ] Check every example, mistake and solution automatically on each change
+- [ ] Have five people who are new to proofs finish it, and fix the places where they got stuck
+
+### 3. Rattle on your Mac
 
 Today the proof checker, AnTT, runs on Apple Silicon. The compiler in this repository still needs x86-64 Linux and a build that takes hours.
 
@@ -23,12 +47,26 @@ Today the proof checker, AnTT, runs on Apple Silicon. The compiler in this repos
 - [x] Reuse earlier proof results safely on a Mac ([#23](https://github.com/rattlelang/rattle/pull/23))
 - [x] Install a pinned proof checker on a Mac and check that it works ([rattleup](https://github.com/rattlelang/rattleup), preview)
 - [ ] Enforce memory limits on a Mac ([#24](https://github.com/rattlelang/rattle/pull/24))
-- [ ] Choose a compiler design, after comparing it with the public [xymoxy/rattle](https://github.com/xymoxy/rattle) port
+- [ ] Write ARM64 instructions and signed Mac programs from Rattle, with proofs ([#63](https://github.com/rattlelang/rattle/pull/63) has the instructions)
+- [ ] Publish our own Mac code generator, and compare its answers with other public ports such as [xymoxy/rattle](https://github.com/xymoxy/rattle)
+- [ ] Prove that our ARM64 code follows the small abstract machine that the Linux code generator is already proved against
+- [ ] Compare our model of the processor with real Macs
 - [ ] Rebuild the compiler from its own source on a Mac, twice, with identical results
 - [ ] Give the same answers as Linux on the shared tests, including programs that must be rejected
 - [ ] Publish a download that a second person has installed and checked
 
-### 2. Repairs you can trust
+### 4. Downloads you can check
+
+A signature tells you who published a program. We want you to be able to check what the program does.
+
+**Done when** someone on a clean machine can check that the exact file they downloaded keeps a promise they chose, without trusting the publisher's compiler or build machine.
+
+- [ ] Start with one small x86-64 Linux program and the existing [recheck tool](rattle/bootstrap/recheck/README.md)
+- [ ] Check the proof, regenerate the program from what was proved and compare it with the download byte for byte
+- [ ] Refuse a changed program, a proof of a different program and a proof of a weaker promise
+- [ ] Publish the time, memory and proof size this takes, and what the recipient still has to trust
+
+### 5. Repairs you can trust
 
 When an agent fixes code, the promise must stay the same. Changing the specification to fit the bug doesn't count.
 
@@ -43,18 +81,7 @@ When an agent fixes code, the promise must stay the same. Changing the specifica
 
 Each run fixes the specification, the settings and the limits on time and attempts. A timeout, a missing report or a proof with holes never counts as a success.
 
-### 3. Downloads you can check
-
-A signature tells you who published a program. We want you to be able to check what the program does.
-
-**Done when** someone on a clean machine can check that the exact file they downloaded keeps a promise they chose, without trusting the publisher's compiler or build machine.
-
-- [ ] Start with one small x86-64 Linux program and the existing [recheck tool](rattle/bootstrap/recheck/README.md)
-- [ ] Check the proof, regenerate the program from what was proved and compare it with the download byte for byte
-- [ ] Refuse a changed program, a proof of a different program and a proof of a weaker promise
-- [ ] Publish the time, memory and proof size this takes, and what the recipient still has to trust
-
-### 4. A real Rust library
+### 6. A real Rust library
 
 **Done when** one small, published Rust library passes the same tests in Rust and in Rattle, with a list of what is proved, what is only tested and what is missing.
 
@@ -86,10 +113,10 @@ Web, UI and server frameworks, phones and GPUs are outside this roadmap. They ca
 
 ## How we work
 
-- Put one ID on each pull request: `MAC`, `AGENT` or `BASE`. `VERIFY` and `PORT` open when their first task starts. To begin one sooner, [open a proposal](https://github.com/rattlelang/rattle/issues/new?template=proposal.yml).
+- Put one ID on each pull request: `BASE`, `LEARN`, `MAC`, `VERIFY` or `AGENT`. `PORT` opens when its first task starts. To begin it sooner, [open a proposal](https://github.com/rattlelang/rattle/issues/new?template=proposal.yml).
 - Say what changes for users and how someone else can check it. Work from people, agents and [upstream proposals](https://github.com/anthropics/rattle/pulls) gets the same review.
 - Tick an item in the pull request that finishes it, with a link to the evidence.
-- Maintainers keep at most one pull request open per goal, and three in total. We merge one at a time and recheck the rest.
+- Maintainers keep at most one pull request open per goal, and four in total. We merge one at a time and recheck the rest.
 - Propose new goals, breaking changes, weaker guarantees and changes to trusted code before writing them.
 
 [Contributing](CONTRIBUTING.md) · [Open pull requests](https://github.com/rattlelang/rattle/pulls) · [Known limitations](rattle/docs/THREAT_MODEL.md)

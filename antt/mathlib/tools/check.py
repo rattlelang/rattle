@@ -45,8 +45,16 @@ EPS = f'axiom "{CHOICE}.eps" {{ℓ}} : "{CHOICE}.Eps" {{ℓ}}\n'
 EPS_EXISTS = f' : "Prim.∥◌∥₁" {{ℓ + 1}} ("{CHOICE}.Eps" {{ℓ}})\n'
 GRH = '"bridge.Riemann.grh" : "bridge.Statement.GeneralizedRiemannHypothesis"\n'
 TOP = Path(__file__).resolve().parent.parent
+
+
+def processors():
+    """How many processors this process may use, or all of them where Python can't tell, as on macOS."""
+    ours = getattr(os, "sched_getaffinity", None)
+    return len(ours(0)) if ours else os.cpu_count() or 1
+
+
 try:
-    JOBS = int(os.environ.get("JOBS") or len(os.sched_getaffinity(0)))
+    JOBS = int(os.environ.get("JOBS") or processors())
     BATCH = int(os.environ.get("BATCH_MB") or 400) * 10**6
 except ValueError:
     print("JOBS and BATCH_MB must be whole numbers", file=sys.stderr)

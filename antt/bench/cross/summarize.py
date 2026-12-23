@@ -13,7 +13,11 @@ start-up, library loading and prelude checking cancel. run.sh names that case "b
 run_negpath.sh names it "<system>_base" and its cases "<system>_<form>_<n>", and each case is
 matched to the base of its own kind, so the two runners' files may be summarized together. A row
 where every repetition failed says why instead of giving a number; a row where some failed gives
-the median of the rest and counts the failures. Output: a markdown table per quantity on stdout.
+the median of the rest and counts the failures. A case whose base never succeeded (it failed in
+every repetition, or has no rows) says "n/a" in place of the difference and keeps its own range
+and counts; real.sh's cases ("real-…") are run without a base, and under a label that has no
+base rows (real.sh's default) they give their whole wall time.
+Output: a markdown table per quantity on stdout.
 """
 
 import csv
@@ -95,7 +99,8 @@ def main():
     print("|---|" + "---|" * len(systems))
 
     # run.sh's cases subtract the case "base"; run_negpath.sh's ("<family>_<form>_<n>") subtract
-    # "<family>_base", family being the case's own prefix (antt_nf_1000 → antt_base)
+    # "<family>_base", family being the case's own prefix (antt_nf_1000 → antt_base); real.sh's
+    # ("real-…") are run without a base, under a label that normally has no base rows
     negpath_case = re.compile(r"^([a-z]+)_(base|nf|conv|elab)(_|$)")
 
     def base_of(s, c):
@@ -113,10 +118,13 @@ def main():
             else:
                 bs = base_of(s, c)
                 is_base = c == "base" or c.endswith("_base")
-                b = bs["med"] if (bs and bs["med"] is not None and not is_base) else 0.0
-                cell = (
-                    f"{st['med'] - b:.3f} [{st['lo']:.2f}–{st['hi']:.2f}] n={st['n']}"
-                )
+                if is_base or (bs is None and c.startswith("real-")):
+                    cost = f"{st['med']:.3f}"  # its own wall time: nothing to subtract
+                elif bs and bs["med"] is not None:
+                    cost = f"{st['med'] - bs['med']:.3f}"
+                else:
+                    cost = "n/a"  # no run of its base succeeded
+                cell = f"{cost} [{st['lo']:.2f}–{st['hi']:.2f}] n={st['n']}"
                 if st["bad"]:
                     cell += f" ({len(st['bad'])}× {fail_text(st)})"
                 cells.append(cell)
