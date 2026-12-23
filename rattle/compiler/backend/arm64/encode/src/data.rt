@@ -1,0 +1,539 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Data processing. Each form has three functions: whether its operands have a word, that word, and
+//! the operands from a word.
+
+use crate::fields::{
+    add_bits, bit, cond_bits, extend_bits, field_bits, logic_bits, long_bits, mask_bits, move_bits,
+    mul_bits, one_bits, or_sp, or_zero, reg, select_bits, shift_bits, sp_ok, to_add_op, to_cond,
+    to_extend, to_field_op, to_logic_op, to_long_op, to_mask_op, to_move_op, to_mul_op, to_one_op,
+    to_select_op, to_shift, to_two_op, to_width, two_bits, width_bits, zero_ok,
+};
+use crate::{
+    AddOp, Cond, Extend, FieldOp, Inst, LogicOp, LongOp, Mask, MaskOp, MoveOp, MulOp, OneOp, Reg,
+    SelectOp, Shift, TwoOp, Width,
+};
+
+pub(crate) fn bits_of(width: Width) -> u32
+    ensures { result ≡ specs.bits_of width }
+{
+    match width {
+        Width::W32 => 32,
+        Width::W64 => 64,
+    }
+}
+
+/// The base of an addition, or a result that leaves the flags alone, may be the stack pointer. A result
+/// that sets the flags may be zero instead.
+pub(crate) fn sets_flags(op: AddOp) -> bool
+    ensures { result ≡ specs.sets_flags op }
+{
+    match op {
+        AddOp::Add | AddOp::Sub => false,
+        AddOp::Adds | AddOp::Subs => true,
+    }
+}
+
+pub(crate) fn mask_sets_flags(op: MaskOp) -> bool
+    ensures { result ≡ specs.mask_sets_flags op }
+{
+    match op {
+        MaskOp::And | MaskOp::Orr | MaskOp::Eor => false,
+        MaskOp::Ands => true,
+    }
+}
+
+pub(crate) fn result_ok(flags: bool, rd: Reg) -> bool
+    ensures { result ≡ specs.result_ok flags rd }
+{
+    if flags { zero_ok(rd) } else { sp_ok(rd) }
+}
+
+pub(crate) fn to_result(flags: bool, n: u32) -> Reg
+    ensures { result ≡ specs.to_result flags n }
+{
+    if flags { or_zero(n) } else { or_sp(n) }
+}
+
+pub(crate) fn move_ok(width: Width, rd: Reg, value: u32, shift: u32) -> bool
+    ensures { result ≡ specs.move_ok width rd value shift }
+{
+    zero_ok(rd) && value < 65536 && shift < bits_of(width) && shift % 16 == 0
+}
+
+pub(crate) fn move_word(op: MoveOp, width: Width, rd: Reg, value: u32, shift: u32) -> u32
+    requires { specs.move_ok width rd value shift ≡ true }
+    ensures { result ≡ specs.move_word op width rd value shift }
+{
+    (width_bits(width) << 31)
+        + (move_bits(op) << 29)
+        + (37 << 23)
+        + (shift / 16 << 21)
+        + (value << 5)
+        + reg(rd)
+}
+
+pub(crate) fn to_move(word: u32) -> Inst
+    ensures { result ≡ specs.to_move word }
+{
+    Inst::Move {
+        op: to_move_op((word >> 29) % 4),
+        width: to_width(word >> 31),
+        rd: or_zero(word % 32),
+        value: (word >> 5) % 65536,
+        shift: (word >> 21) % 4 * 16,
+    }
+}
+
+pub(crate) fn add_imm_ok(op: AddOp, rd: Reg, rn: Reg, value: u32) -> bool
+    ensures { result ≡ specs.add_imm_ok op rd rn value }
+{
+    result_ok(sets_flags(op), rd) && sp_ok(rn) && value < 4096
+}
+
+pub(crate) fn add_imm_word(op: AddOp, width: Width, rd: Reg, rn: Reg, value: u32, high: bool) -> u32
+    requires { specs.add_imm_ok op rd rn value ≡ true }
+    ensures { result ≡ specs.add_imm_word op width rd rn value high }
+{
+    (width_bits(width) << 31)
+        + (add_bits(op) << 29)
+        + (17 << 24)
+        + (bit(high) << 22)
+        + (value << 10)
+        + (reg(rn) << 5)
+        + reg(rd)
+}
+
+pub(crate) fn to_add_imm(word: u32) -> Inst
+    ensures { result ≡ specs.to_add_imm word }
+{
+    let op = to_add_op((word >> 29) % 4);
+    Inst::AddImm {
+        op,
+        width: to_width(word >> 31),
+        rd: to_result(sets_flags(op), word % 32),
+        rn: or_sp((word >> 5) % 32),
+        value: (word >> 10) % 4096,
+        high: (word >> 22) % 2 == 1,
+    }
+}
+
+pub(crate) fn add_reg_ok(width: Width, rd: Reg, rn: Reg, rm: Reg, shift: Shift, amount: u32) -> bool
+    ensures { result ≡ specs.add_reg_ok width rd rn rm shift amount }
+{
+    zero_ok(rd) && zero_ok(rn) && zero_ok(rm) && shift_bits(shift) < 3 && amount < bits_of(width)
+}
+
+pub(crate) fn add_reg_word(
+    op: AddOp,
+    width: Width,
+    rd: Reg,
+    rn: Reg,
+    rm: Reg,
+    shift: Shift,
+    amount: u32,
+) -> u32
+    requires { specs.add_reg_ok width rd rn rm shift amount ≡ true }
+    ensures { result ≡ specs.add_reg_word op width rd rn rm shift amount }
+{
+    (width_bits(width) << 31)
+        + (add_bits(op) << 29)
+        + (11 << 24)
+        + (shift_bits(shift) << 22)
+        + (reg(rm) << 16)
+        + (amount << 10)
+        + (reg(rn) << 5)
+        + reg(rd)
+}
+
+pub(crate) fn to_add_reg(word: u32) -> Inst
+    ensures { result ≡ specs.to_add_reg word }
+{
+    Inst::AddReg {
+        op: to_add_op((word >> 29) % 4),
+        width: to_width(word >> 31),
+        rd: or_zero(word % 32),
+        rn: or_zero((word >> 5) % 32),
+        rm: or_zero((word >> 16) % 32),
+        shift: to_shift((word >> 22) % 4),
+        amount: (word >> 10) % 64,
+    }
+}
+
+pub(crate) fn add_extended_ok(op: AddOp, rd: Reg, rn: Reg, rm: Reg, amount: u32) -> bool
+    ensures { result ≡ specs.add_extended_ok op rd rn rm amount }
+{
+    result_ok(sets_flags(op), rd) && sp_ok(rn) && zero_ok(rm) && amount < 5
+}
+
+pub(crate) fn add_extended_word(
+    op: AddOp,
+    width: Width,
+    rd: Reg,
+    rn: Reg,
+    rm: Reg,
+    extend: Extend,
+    amount: u32,
+) -> u32
+    requires { specs.add_extended_ok op rd rn rm amount ≡ true }
+    ensures { result ≡ specs.add_extended_word op width rd rn rm extend amount }
+{
+    (width_bits(width) << 31)
+        + (add_bits(op) << 29)
+        + (89 << 21)
+        + (reg(rm) << 16)
+        + (extend_bits(extend) << 13)
+        + (amount << 10)
+        + (reg(rn) << 5)
+        + reg(rd)
+}
+
+pub(crate) fn to_add_extended(word: u32) -> Inst
+    ensures { result ≡ specs.to_add_extended word }
+{
+    let op = to_add_op((word >> 29) % 4);
+    Inst::AddExtended {
+        op,
+        width: to_width(word >> 31),
+        rd: to_result(sets_flags(op), word % 32),
+        rn: or_sp((word >> 5) % 32),
+        rm: or_zero((word >> 16) % 32),
+        extend: to_extend((word >> 13) % 8),
+        amount: (word >> 10) % 8,
+    }
+}
+
+/// How many bits the mask repeats after. A mask that has no meaning gives 1.
+pub(crate) fn period(mask: Mask) -> u32
+    ensures { result ≡ specs.period mask }
+{
+    if mask.wide {
+        64
+    } else if mask.size < 32 {
+        32
+    } else if mask.size < 48 {
+        16
+    } else if mask.size < 56 {
+        8
+    } else if mask.size < 60 {
+        4
+    } else if mask.size < 62 {
+        2
+    } else {
+        1
+    }
+}
+
+/// The mask has some ones and some zeros in each period, and turns by less than that.
+pub(crate) fn mask_ok(width: Width, mask: Mask) -> bool
+    ensures { result ≡ specs.mask_ok width mask }
+{
+    mask.size < 64
+        && mask.turn < period(mask)
+        && mask.size % period(mask) + 1 < period(mask)
+        && bit(mask.wide) <= width_bits(width)
+}
+
+pub(crate) fn logic_imm_ok(op: MaskOp, width: Width, rd: Reg, rn: Reg, mask: Mask) -> bool
+    ensures { result ≡ specs.logic_imm_ok op width rd rn mask }
+{
+    result_ok(mask_sets_flags(op), rd) && zero_ok(rn) && mask_ok(width, mask)
+}
+
+pub(crate) fn logic_imm_word(op: MaskOp, width: Width, rd: Reg, rn: Reg, mask: Mask) -> u32
+    requires { specs.logic_imm_ok op width rd rn mask ≡ true }
+    ensures { result ≡ specs.logic_imm_word op width rd rn mask }
+{
+    (width_bits(width) << 31)
+        + (mask_bits(op) << 29)
+        + (36 << 23)
+        + (bit(mask.wide) << 22)
+        + (mask.turn << 16)
+        + (mask.size << 10)
+        + (reg(rn) << 5)
+        + reg(rd)
+}
+
+pub(crate) fn to_logic_imm(word: u32) -> Inst
+    ensures { result ≡ specs.to_logic_imm word }
+{
+    let op = to_mask_op((word >> 29) % 4);
+    Inst::LogicImm {
+        op,
+        width: to_width(word >> 31),
+        rd: to_result(mask_sets_flags(op), word % 32),
+        rn: or_zero((word >> 5) % 32),
+        mask: Mask {
+            wide: (word >> 22) % 2 == 1,
+            turn: (word >> 16) % 64,
+            size: (word >> 10) % 64,
+        },
+    }
+}
+
+pub(crate) fn logic_reg_ok(width: Width, rd: Reg, rn: Reg, rm: Reg, amount: u32) -> bool
+    ensures { result ≡ specs.logic_reg_ok width rd rn rm amount }
+{
+    zero_ok(rd) && zero_ok(rn) && zero_ok(rm) && amount < bits_of(width)
+}
+
+/// The operation's lowest bit, which inverts `rm`, stands apart from the others.
+pub(crate) fn logic_reg_word(
+    op: LogicOp,
+    width: Width,
+    rd: Reg,
+    rn: Reg,
+    rm: Reg,
+    shift: Shift,
+    amount: u32,
+) -> u32
+    requires { specs.logic_reg_ok width rd rn rm amount ≡ true }
+    ensures { result ≡ specs.logic_reg_word op width rd rn rm shift amount }
+{
+    (width_bits(width) << 31)
+        + (logic_bits(op) / 2 << 29)
+        + (10 << 24)
+        + (shift_bits(shift) << 22)
+        + (logic_bits(op) % 2 << 21)
+        + (reg(rm) << 16)
+        + (amount << 10)
+        + (reg(rn) << 5)
+        + reg(rd)
+}
+
+pub(crate) fn to_logic_reg(word: u32) -> Inst
+    ensures { result ≡ specs.to_logic_reg word }
+{
+    Inst::LogicReg {
+        op: to_logic_op((word >> 29) % 4 * 2 + (word >> 21) % 2),
+        width: to_width(word >> 31),
+        rd: or_zero(word % 32),
+        rn: or_zero((word >> 5) % 32),
+        rm: or_zero((word >> 16) % 32),
+        shift: to_shift((word >> 22) % 4),
+        amount: (word >> 10) % 64,
+    }
+}
+
+pub(crate) fn field_ok(width: Width, rd: Reg, rn: Reg, turn: u32, last: u32) -> bool
+    ensures { result ≡ specs.field_ok width rd rn turn last }
+{
+    zero_ok(rd) && zero_ok(rn) && turn < bits_of(width) && last < bits_of(width)
+}
+
+pub(crate) fn field_word(op: FieldOp, width: Width, rd: Reg, rn: Reg, turn: u32, last: u32) -> u32
+    requires { specs.field_ok width rd rn turn last ≡ true }
+    ensures { result ≡ specs.field_word op width rd rn turn last }
+{
+    (width_bits(width) << 31)
+        + (field_bits(op) << 29)
+        + (38 << 23)
+        + (width_bits(width) << 22)
+        + (turn << 16)
+        + (last << 10)
+        + (reg(rn) << 5)
+        + reg(rd)
+}
+
+pub(crate) fn to_field(word: u32) -> Inst
+    ensures { result ≡ specs.to_field word }
+{
+    Inst::Field {
+        op: to_field_op((word >> 29) % 4),
+        width: to_width(word >> 31),
+        rd: or_zero(word % 32),
+        rn: or_zero((word >> 5) % 32),
+        turn: (word >> 16) % 64,
+        last: (word >> 10) % 64,
+    }
+}
+
+pub(crate) fn extract_ok(width: Width, rd: Reg, rn: Reg, rm: Reg, low: u32) -> bool
+    ensures { result ≡ specs.extract_ok width rd rn rm low }
+{
+    zero_ok(rd) && zero_ok(rn) && zero_ok(rm) && low < bits_of(width)
+}
+
+pub(crate) fn extract_word(width: Width, rd: Reg, rn: Reg, rm: Reg, low: u32) -> u32
+    requires { specs.extract_ok width rd rn rm low ≡ true }
+    ensures { result ≡ specs.extract_word width rd rn rm low }
+{
+    (width_bits(width) << 31)
+        + (39 << 23)
+        + (width_bits(width) << 22)
+        + (reg(rm) << 16)
+        + (low << 10)
+        + (reg(rn) << 5)
+        + reg(rd)
+}
+
+pub(crate) fn to_extract(word: u32) -> Inst
+    ensures { result ≡ specs.to_extract word }
+{
+    Inst::Extract {
+        width: to_width(word >> 31),
+        rd: or_zero(word % 32),
+        rn: or_zero((word >> 5) % 32),
+        rm: or_zero((word >> 16) % 32),
+        low: (word >> 10) % 64,
+    }
+}
+
+pub(crate) fn two_ok(rd: Reg, rn: Reg, rm: Reg) -> bool
+    ensures { result ≡ specs.two_ok rd rn rm }
+{
+    zero_ok(rd) && zero_ok(rn) && zero_ok(rm)
+}
+
+pub(crate) fn two_word(op: TwoOp, width: Width, rd: Reg, rn: Reg, rm: Reg) -> u32
+    requires { specs.two_ok rd rn rm ≡ true }
+    ensures { result ≡ specs.two_word op width rd rn rm }
+{
+    (width_bits(width) << 31)
+        + (214 << 21)
+        + (reg(rm) << 16)
+        + (two_bits(op) << 10)
+        + (reg(rn) << 5)
+        + reg(rd)
+}
+
+pub(crate) fn to_two(word: u32) -> Inst
+    ensures { result ≡ specs.to_two word }
+{
+    Inst::Two {
+        op: to_two_op((word >> 10) % 64),
+        width: to_width(word >> 31),
+        rd: or_zero(word % 32),
+        rn: or_zero((word >> 5) % 32),
+        rm: or_zero((word >> 16) % 32),
+    }
+}
+
+pub(crate) fn one_ok(op: OneOp, width: Width, rd: Reg, rn: Reg) -> bool
+    ensures { result ≡ specs.one_ok op width rd rn }
+{
+    zero_ok(rd) && zero_ok(rn) && (one_bits(op) != 3 || width_bits(width) == 1)
+}
+
+pub(crate) fn one_word(op: OneOp, width: Width, rd: Reg, rn: Reg) -> u32
+    requires { specs.one_ok op width rd rn ≡ true }
+    ensures { result ≡ specs.one_word op width rd rn }
+{
+    (width_bits(width) << 31) + (726 << 21) + (one_bits(op) << 10) + (reg(rn) << 5) + reg(rd)
+}
+
+pub(crate) fn to_one(word: u32) -> Inst
+    ensures { result ≡ specs.to_one word }
+{
+    Inst::One {
+        op: to_one_op((word >> 10) % 64),
+        width: to_width(word >> 31),
+        rd: or_zero(word % 32),
+        rn: or_zero((word >> 5) % 32),
+    }
+}
+
+pub(crate) fn multiply_ok(rd: Reg, rn: Reg, rm: Reg, ra: Reg) -> bool
+    ensures { result ≡ specs.multiply_ok rd rn rm ra }
+{
+    zero_ok(rd) && zero_ok(rn) && zero_ok(rm) && zero_ok(ra)
+}
+
+pub(crate) fn multiply_word(op: MulOp, width: Width, rd: Reg, rn: Reg, rm: Reg, ra: Reg) -> u32
+    requires { specs.multiply_ok rd rn rm ra ≡ true }
+    ensures { result ≡ specs.multiply_word op width rd rn rm ra }
+{
+    (width_bits(width) << 31)
+        + (216 << 21)
+        + (reg(rm) << 16)
+        + (mul_bits(op) << 15)
+        + (reg(ra) << 10)
+        + (reg(rn) << 5)
+        + reg(rd)
+}
+
+pub(crate) fn to_multiply(word: u32) -> Inst
+    ensures { result ≡ specs.to_multiply word }
+{
+    Inst::Multiply {
+        op: to_mul_op((word >> 15) % 2),
+        width: to_width(word >> 31),
+        rd: or_zero(word % 32),
+        rn: or_zero((word >> 5) % 32),
+        rm: or_zero((word >> 16) % 32),
+        ra: or_zero((word >> 10) % 32),
+    }
+}
+
+/// The operation's lowest bit, which subtracts, stands apart from the others.
+pub(crate) fn multiply_long_word(op: LongOp, rd: Reg, rn: Reg, rm: Reg, ra: Reg) -> u32
+    requires { specs.multiply_ok rd rn rm ra ≡ true }
+    ensures { result ≡ specs.multiply_long_word op rd rn rm ra }
+{
+    (1240 << 21)
+        + (long_bits(op) / 2 << 21)
+        + (reg(rm) << 16)
+        + (long_bits(op) % 2 << 15)
+        + (reg(ra) << 10)
+        + (reg(rn) << 5)
+        + reg(rd)
+}
+
+pub(crate) fn to_multiply_long(word: u32) -> Inst
+    ensures { result ≡ specs.to_multiply_long word }
+{
+    Inst::MultiplyLong {
+        op: to_long_op((word >> 21) % 8 * 2 + (word >> 15) % 2),
+        rd: or_zero(word % 32),
+        rn: or_zero((word >> 5) % 32),
+        rm: or_zero((word >> 16) % 32),
+        ra: or_zero((word >> 10) % 32),
+    }
+}
+
+pub(crate) fn multiply_high_word(signed: bool, rd: Reg, rn: Reg, rm: Reg) -> u32
+    requires { specs.two_ok rd rn rm ≡ true }
+    ensures { result ≡ specs.multiply_high_word signed rd rn rm }
+{
+    (1246 << 21) - (bit(signed) << 23) + (reg(rm) << 16) + (31 << 10) + (reg(rn) << 5) + reg(rd)
+}
+
+pub(crate) fn to_multiply_high(word: u32) -> Inst
+    ensures { result ≡ specs.to_multiply_high word }
+{
+    Inst::MultiplyHigh {
+        signed: (word >> 23) % 2 == 0,
+        rd: or_zero(word % 32),
+        rn: or_zero((word >> 5) % 32),
+        rm: or_zero((word >> 16) % 32),
+    }
+}
+
+/// The operation's lowest bit stands apart from the others.
+pub(crate) fn select_word(op: SelectOp, width: Width, rd: Reg, rn: Reg, rm: Reg, cond: Cond) -> u32
+    requires { specs.two_ok rd rn rm ≡ true }
+    ensures { result ≡ specs.select_word op width rd rn rm cond }
+{
+    (width_bits(width) << 31)
+        + (select_bits(op) / 2 << 30)
+        + (212 << 21)
+        + (reg(rm) << 16)
+        + (cond_bits(cond) << 12)
+        + (select_bits(op) % 2 << 10)
+        + (reg(rn) << 5)
+        + reg(rd)
+}
+
+pub(crate) fn to_select(word: u32) -> Inst
+    ensures { result ≡ specs.to_select word }
+{
+    Inst::Select {
+        op: to_select_op((word >> 30) % 2 * 2 + (word >> 10) % 2),
+        width: to_width(word >> 31),
+        rd: or_zero(word % 32),
+        rn: or_zero((word >> 5) % 32),
+        rm: or_zero((word >> 16) % 32),
+        cond: to_cond((word >> 12) % 16),
+    }
+}

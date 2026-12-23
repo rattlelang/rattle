@@ -1,0 +1,437 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Floating point, and the registers that hold it.
+
+use crate::fields::{
+    bit, cond_bits, float_bits, float_one_bits, float_two_bits, fused_bits, near_bits, or_sp,
+    or_zero, reg, rounding_bits, sp_ok, to_cond, to_float, to_float_one_op, to_float_two_op,
+    to_fused_op, to_near, to_rounding, to_vector_access, to_width, vector_bits, width_bits,
+    zero_ok,
+};
+use crate::memory::{fits, unwrapped, wrapped};
+use crate::{
+    Cond, Float, FloatOneOp, FloatTwoOp, FusedOp, Inst, Near, Reg, Rounding, VectorAccess, Vreg,
+    Width,
+};
+
+pub(crate) fn two_vregs_ok(rd: Vreg, rn: Vreg) -> bool
+    ensures { result ≡ specs.two_vregs_ok rd rn }
+{
+    rd.n < 32 && rn.n < 32
+}
+
+pub(crate) fn three_vregs_ok(rd: Vreg, rn: Vreg, rm: Vreg) -> bool
+    ensures { result ≡ specs.three_vregs_ok rd rn rm }
+{
+    rd.n < 32 && rn.n < 32 && rm.n < 32
+}
+
+pub(crate) fn mixed_ok(general: Reg, float: Vreg) -> bool
+    ensures { result ≡ specs.mixed_ok general float }
+{
+    zero_ok(general) && float.n < 32
+}
+
+pub(crate) fn float_two_word(op: FloatTwoOp, float: Float, rd: Vreg, rn: Vreg, rm: Vreg) -> u32
+    requires { specs.three_vregs_ok rd rn rm ≡ true }
+    ensures { result ≡ specs.float_two_word op float rd rn rm }
+{
+    (241 << 21)
+        + (float_bits(float) << 22)
+        + (rm.n << 16)
+        + (float_two_bits(op) << 12)
+        + (2 << 10)
+        + (rn.n << 5)
+        + rd.n
+}
+
+pub(crate) fn to_float_two(word: u32) -> Inst
+    ensures { result ≡ specs.to_float_two word }
+{
+    Inst::FloatTwo {
+        op: to_float_two_op((word >> 12) % 16),
+        float: to_float((word >> 22) % 4),
+        rd: Vreg { n: word % 32 },
+        rn: Vreg {
+            n: (word >> 5) % 32,
+        },
+        rm: Vreg {
+            n: (word >> 16) % 32,
+        },
+    }
+}
+
+pub(crate) fn float_one_word(op: FloatOneOp, float: Float, rd: Vreg, rn: Vreg) -> u32
+    requires { specs.two_vregs_ok rd rn ≡ true }
+    ensures { result ≡ specs.float_one_word op float rd rn }
+{
+    (241 << 21)
+        + (float_bits(float) << 22)
+        + (float_one_bits(op) << 15)
+        + (16 << 10)
+        + (rn.n << 5)
+        + rd.n
+}
+
+pub(crate) fn to_float_one(word: u32) -> Inst
+    ensures { result ≡ specs.to_float_one word }
+{
+    Inst::FloatOne {
+        op: to_float_one_op((word >> 15) % 64),
+        float: to_float((word >> 22) % 4),
+        rd: Vreg { n: word % 32 },
+        rn: Vreg {
+            n: (word >> 5) % 32,
+        },
+    }
+}
+
+/// The format of the result stands where another operation has its number: 4 for `f32` and 5 for `f64`.
+pub(crate) fn float_convert_word(from: Float, rd: Vreg, rn: Vreg) -> u32
+    requires { specs.two_vregs_ok rd rn ≡ true }
+    ensures { result ≡ specs.float_convert_word from rd rn }
+{
+    (241 << 21)
+        + (float_bits(from) << 22)
+        + (5 - float_bits(from) << 15)
+        + (16 << 10)
+        + (rn.n << 5)
+        + rd.n
+}
+
+pub(crate) fn to_float_convert(word: u32) -> Inst
+    ensures { result ≡ specs.to_float_convert word }
+{
+    Inst::FloatConvert {
+        from: to_float((word >> 22) % 4),
+        rd: Vreg { n: word % 32 },
+        rn: Vreg {
+            n: (word >> 5) % 32,
+        },
+    }
+}
+
+pub(crate) fn float_compare_word(float: Float, rn: Vreg, rm: Vreg) -> u32
+    requires { specs.two_vregs_ok rn rm ≡ true }
+    ensures { result ≡ specs.float_compare_word float rn rm }
+{
+    (241 << 21) + (float_bits(float) << 22) + (rm.n << 16) + (8 << 10) + (rn.n << 5)
+}
+
+pub(crate) fn to_float_compare(word: u32) -> Inst
+    ensures { result ≡ specs.to_float_compare word }
+{
+    Inst::FloatCompare {
+        float: to_float((word >> 22) % 4),
+        rn: Vreg {
+            n: (word >> 5) % 32,
+        },
+        rm: Vreg {
+            n: (word >> 16) % 32,
+        },
+    }
+}
+
+pub(crate) fn float_select_word(float: Float, rd: Vreg, rn: Vreg, rm: Vreg, cond: Cond) -> u32
+    requires { specs.three_vregs_ok rd rn rm ≡ true }
+    ensures { result ≡ specs.float_select_word float rd rn rm cond }
+{
+    (241 << 21)
+        + (float_bits(float) << 22)
+        + (rm.n << 16)
+        + (cond_bits(cond) << 12)
+        + (3 << 10)
+        + (rn.n << 5)
+        + rd.n
+}
+
+pub(crate) fn to_float_select(word: u32) -> Inst
+    ensures { result ≡ specs.to_float_select word }
+{
+    Inst::FloatSelect {
+        float: to_float((word >> 22) % 4),
+        rd: Vreg { n: word % 32 },
+        rn: Vreg {
+            n: (word >> 5) % 32,
+        },
+        rm: Vreg {
+            n: (word >> 16) % 32,
+        },
+        cond: to_cond((word >> 12) % 16),
+    }
+}
+
+pub(crate) fn float_fused_ok(rd: Vreg, rn: Vreg, rm: Vreg, ra: Vreg) -> bool
+    ensures { result ≡ specs.float_fused_ok rd rn rm ra }
+{
+    rd.n < 32 && rn.n < 32 && rm.n < 32 && ra.n < 32
+}
+
+/// The operation's lowest bit, which negates the product, stands apart from the other.
+pub(crate) fn float_fused_word(
+    op: FusedOp,
+    float: Float,
+    rd: Vreg,
+    rn: Vreg,
+    rm: Vreg,
+    ra: Vreg,
+) -> u32
+    requires { specs.float_fused_ok rd rn rm ra ≡ true }
+    ensures { result ≡ specs.float_fused_word op float rd rn rm ra }
+{
+    (31 << 24)
+        + (float_bits(float) << 22)
+        + (fused_bits(op) / 2 << 21)
+        + (rm.n << 16)
+        + (fused_bits(op) % 2 << 15)
+        + (ra.n << 10)
+        + (rn.n << 5)
+        + rd.n
+}
+
+pub(crate) fn to_float_fused(word: u32) -> Inst
+    ensures { result ≡ specs.to_float_fused word }
+{
+    Inst::FloatFused {
+        op: to_fused_op((word >> 21) % 2 * 2 + (word >> 15) % 2),
+        float: to_float((word >> 22) % 4),
+        rd: Vreg { n: word % 32 },
+        rn: Vreg {
+            n: (word >> 5) % 32,
+        },
+        rm: Vreg {
+            n: (word >> 16) % 32,
+        },
+        ra: Vreg {
+            n: (word >> 10) % 32,
+        },
+    }
+}
+
+pub(crate) fn float_to_int_word(
+    rounding: Rounding,
+    signed: bool,
+    width: Width,
+    float: Float,
+    rd: Reg,
+    rn: Vreg,
+) -> u32
+    requires { specs.mixed_ok rd rn ≡ true }
+    ensures { result ≡ specs.float_to_int_word rounding signed width float rd rn }
+{
+    (width_bits(width) << 31)
+        + (241 << 21)
+        + (float_bits(float) << 22)
+        + (rounding_bits(rounding) << 19)
+        + (1 - bit(signed) << 16)
+        + (rn.n << 5)
+        + reg(rd)
+}
+
+pub(crate) fn to_float_to_int(word: u32) -> Inst
+    ensures { result ≡ specs.to_float_to_int word }
+{
+    Inst::FloatToInt {
+        rounding: to_rounding((word >> 19) % 4),
+        signed: (word >> 16) % 2 == 0,
+        width: to_width(word >> 31),
+        float: to_float((word >> 22) % 4),
+        rd: or_zero(word % 32),
+        rn: Vreg {
+            n: (word >> 5) % 32,
+        },
+    }
+}
+
+pub(crate) fn int_to_float_word(signed: bool, width: Width, float: Float, rd: Vreg, rn: Reg) -> u32
+    requires { specs.mixed_ok rn rd ≡ true }
+    ensures { result ≡ specs.int_to_float_word signed width float rd rn }
+{
+    (width_bits(width) << 31)
+        + (241 << 21)
+        + (float_bits(float) << 22)
+        + (3 - bit(signed) << 16)
+        + (reg(rn) << 5)
+        + rd.n
+}
+
+pub(crate) fn to_int_to_float(word: u32) -> Inst
+    ensures { result ≡ specs.to_int_to_float word }
+{
+    Inst::IntToFloat {
+        signed: (word >> 16) % 2 == 0,
+        width: to_width(word >> 31),
+        float: to_float((word >> 22) % 4),
+        rd: Vreg { n: word % 32 },
+        rn: or_zero((word >> 5) % 32),
+    }
+}
+
+pub(crate) fn float_to_bits_word(width: Width, rd: Reg, rn: Vreg) -> u32
+    requires { specs.mixed_ok rd rn ≡ true }
+    ensures { result ≡ specs.float_to_bits_word width rd rn }
+{
+    (width_bits(width) << 31)
+        + (241 << 21)
+        + (width_bits(width) << 22)
+        + (6 << 16)
+        + (rn.n << 5)
+        + reg(rd)
+}
+
+pub(crate) fn to_float_to_bits(word: u32) -> Inst
+    ensures { result ≡ specs.to_float_to_bits word }
+{
+    Inst::FloatToBits {
+        width: to_width(word >> 31),
+        rd: or_zero(word % 32),
+        rn: Vreg {
+            n: (word >> 5) % 32,
+        },
+    }
+}
+
+pub(crate) fn bits_to_float_word(width: Width, rd: Vreg, rn: Reg) -> u32
+    requires { specs.mixed_ok rn rd ≡ true }
+    ensures { result ≡ specs.bits_to_float_word width rd rn }
+{
+    (width_bits(width) << 31)
+        + (241 << 21)
+        + (width_bits(width) << 22)
+        + (7 << 16)
+        + (reg(rn) << 5)
+        + rd.n
+}
+
+pub(crate) fn to_bits_to_float(word: u32) -> Inst
+    ensures { result ≡ specs.to_bits_to_float word }
+{
+    Inst::BitsToFloat {
+        width: to_width(word >> 31),
+        rd: Vreg { n: word % 32 },
+        rn: or_zero((word >> 5) % 32),
+    }
+}
+
+pub(crate) fn count_ones_word(rd: Vreg, rn: Vreg) -> u32
+    requires { specs.two_vregs_ok rd rn ≡ true }
+    ensures { result ≡ specs.count_ones_word rd rn }
+{
+    0x0E20_5800 + (rn.n << 5) + rd.n
+}
+
+pub(crate) fn sum_bytes_word(rd: Vreg, rn: Vreg) -> u32
+    requires { specs.two_vregs_ok rd rn ≡ true }
+    ensures { result ≡ specs.sum_bytes_word rd rn }
+{
+    0x0E31_B800 + (rn.n << 5) + rd.n
+}
+
+pub(crate) fn to_bytes(word: u32) -> Inst
+    ensures { result ≡ specs.to_bytes word }
+{
+    if (word >> 16) % 32 == 0 {
+        Inst::CountOnes {
+            rd: Vreg { n: word % 32 },
+            rn: Vreg {
+                n: (word >> 5) % 32,
+            },
+        }
+    } else {
+        Inst::SumBytes {
+            rd: Vreg { n: word % 32 },
+            rn: Vreg {
+                n: (word >> 5) % 32,
+            },
+        }
+    }
+}
+
+/// The bytes that an access moves. Those of 16 have the numbers that those of 1 leave free.
+pub(crate) fn vector_unit(access: VectorAccess) -> u32
+    ensures { result ≡ specs.vector_unit access }
+{
+    let number = vector_bits(access);
+    if number < 2 {
+        1
+    } else if number < 4 {
+        16
+    } else if number < 8 {
+        2
+    } else if number < 12 {
+        4
+    } else {
+        8
+    }
+}
+
+pub(crate) fn vector_memory_ok(access: VectorAccess, rt: Vreg, rn: Reg, offset: u32) -> bool
+    ensures { result ≡ specs.vector_memory_ok access rt rn offset }
+{
+    rt.n < 32
+        && sp_ok(rn)
+        && offset % vector_unit(access) == 0
+        && offset / vector_unit(access) < 4096
+}
+
+pub(crate) fn vector_memory_word(access: VectorAccess, rt: Vreg, rn: Reg, offset: u32) -> u32
+    requires { specs.vector_memory_ok access rt rn offset ≡ true }
+    ensures { result ≡ specs.vector_memory_word access rt rn offset }
+{
+    (vector_bits(access) / 4 << 30)
+        + (61 << 24)
+        + (vector_bits(access) % 4 << 22)
+        + (offset / vector_unit(access) << 10)
+        + (reg(rn) << 5)
+        + rt.n
+}
+
+pub(crate) fn to_vector_memory(word: u32) -> Inst
+    ensures { result ≡ specs.to_vector_memory word }
+{
+    let access = to_vector_access((word >> 30) * 4 + (word >> 22) % 4);
+    Inst::VectorMemory {
+        access,
+        rt: Vreg { n: word % 32 },
+        rn: or_sp((word >> 5) % 32),
+        offset: (word >> 10) % 4096 * vector_unit(access),
+    }
+}
+
+pub(crate) fn vector_near_ok(rt: Vreg, rn: Reg, offset: i32) -> bool
+    ensures { result ≡ specs.vector_near_ok rt rn offset }
+{
+    rt.n < 32 && sp_ok(rn) && fits(offset, 512)
+}
+
+pub(crate) fn vector_memory_near_word(
+    near: Near,
+    access: VectorAccess,
+    rt: Vreg,
+    rn: Reg,
+    offset: i32,
+) -> u32
+    requires { specs.vector_near_ok rt rn offset ≡ true }
+    ensures { result ≡ specs.vector_memory_near_word near access rt rn offset }
+{
+    (vector_bits(access) / 4 << 30)
+        + (60 << 24)
+        + (vector_bits(access) % 4 << 22)
+        + (wrapped(offset, 512) << 12)
+        + (near_bits(near) << 10)
+        + (reg(rn) << 5)
+        + rt.n
+}
+
+pub(crate) fn to_vector_memory_near(word: u32) -> Inst
+    ensures { result ≡ specs.to_vector_memory_near word }
+{
+    Inst::VectorMemoryNear {
+        near: to_near((word >> 10) % 4),
+        access: to_vector_access((word >> 30) * 4 + (word >> 22) % 4),
+        rt: Vreg { n: word % 32 },
+        rn: or_sp((word >> 5) % 32),
+        offset: unwrapped((word >> 12) % 512, 512),
+    }
+}

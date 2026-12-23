@@ -1,0 +1,19 @@
+# Copyright 2026 Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library")
+load("//tests:defs.bzl", "theorem_test")
+
+rattle_library(
+    name = "arm64",
+    proves_on_build = False,
+    const_eval = True,
+    deps = ["//library/core"],
+)
+
+theorem_test(
+    name = "arm64_test",
+    tags = ["manual"],
+    size = "small",
+    crate = ":arm64",
+)

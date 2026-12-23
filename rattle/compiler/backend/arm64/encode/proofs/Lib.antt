@@ -1,0 +1,28 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Numbers
+pub mod Roundtrip
+from Rattle.arm64.crate.needs use decode-returns-clause-exact-goal, mask-low-returns-goal
+from Rattle.arm64.crate.proofs.Roundtrip use decode-encode, encode-decode
+from Rattle.arm64.specs.Codec use decode
+pub from Rattle.core.specs.Lemmas.Auto use with_powers as default_tactic
+from RattleGenerated.Prelude use inl, inr, ◌<◌, ◌^◌, ◌≡◌
+from native.Bits use two-pow-lt-two-pow
+from std.Path use sym, ◌∙◌
+
+pub mask-low-returns {𝓁} : mask-low-returns-goal {𝓁}
+mask-low-returns known = elim known.if-bits-eq64.branch [
+  | inl way ↦ grind_qf
+  | inr way ↦
+      let fits : 2 ^ known.args.bits < 2 ^ 64 = two-pow-lt-two-pow known.args.bits 64 omega in
+      grind_qf
+]
+
+pub decode-returns-clause-exact {𝓁} : decode-returns-clause-exact-goal {𝓁}
+decode-returns-clause-exact known inst =
+    let same : known.after-if-valid.value ≡ decode known.args.word = grind_qf in
+    (λ is. encode-decode known.args.word inst (sym same ∙ is),
+      λ is. same ∙ decode-encode known.args.word inst is)

@@ -1,0 +1,160 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Branches, addresses near the instruction, and traps. A branch counts instructions, so its offset in
+//! bytes takes two more bits than its field.
+
+use crate::fields::{
+    bit, cond_bits, jump_bits, or_zero, reg, to_cond, to_jump_op, to_width, width_bits, zero_ok,
+};
+use crate::memory::{fits, unwrapped, wrapped};
+use crate::{Cond, Inst, JumpOp, Reg, Width};
+
+pub(crate) fn reaches(offset: i32, span: u32) -> bool
+    ensures { result ≡ specs.reaches offset span }
+{
+    fits(offset, span) && wrapped(offset, span) % 4 == 0
+}
+
+pub(crate) fn branch_word(link: bool, offset: i32) -> u32
+    requires { specs.reaches offset 268435456 ≡ true }
+    ensures { result ≡ specs.branch_word link offset }
+{
+    (bit(link) << 31) + (5 << 26) + wrapped(offset, 268435456) / 4
+}
+
+pub(crate) fn to_branch(word: u32) -> Inst
+    ensures { result ≡ specs.to_branch word }
+{
+    Inst::Branch {
+        link: word >> 31 == 1,
+        offset: unwrapped(word % 67108864 * 4, 268435456),
+    }
+}
+
+pub(crate) fn branch_if_word(cond: Cond, offset: i32) -> u32
+    requires { specs.reaches offset 2097152 ≡ true }
+    ensures { result ≡ specs.branch_if_word cond offset }
+{
+    (84 << 24) + (wrapped(offset, 2097152) / 4 << 5) + cond_bits(cond)
+}
+
+pub(crate) fn to_branch_if(word: u32) -> Inst
+    ensures { result ≡ specs.to_branch_if word }
+{
+    Inst::BranchIf {
+        cond: to_cond(word % 32),
+        offset: unwrapped((word >> 5) % 524288 * 4, 2097152),
+    }
+}
+
+pub(crate) fn branch_zero_word(nonzero: bool, width: Width, rt: Reg, offset: i32) -> u32
+    requires { (specs.zero_ok rt && specs.reaches offset 2097152) ≡ true }
+    ensures { result ≡ specs.branch_zero_word nonzero width rt offset }
+{
+    (width_bits(width) << 31)
+        + (26 << 25)
+        + (bit(nonzero) << 24)
+        + (wrapped(offset, 2097152) / 4 << 5)
+        + reg(rt)
+}
+
+pub(crate) fn to_branch_zero(word: u32) -> Inst
+    ensures { result ≡ specs.to_branch_zero word }
+{
+    Inst::BranchZero {
+        nonzero: (word >> 24) % 2 == 1,
+        width: to_width(word >> 31),
+        rt: or_zero(word % 32),
+        offset: unwrapped((word >> 5) % 524288 * 4, 2097152),
+    }
+}
+
+/// The bit's number has its highest digit at the top of the word.
+pub(crate) fn branch_bit_word(nonzero: bool, rt: Reg, number: u32, offset: i32) -> u32
+    requires { (specs.zero_ok rt && ltb number 64 && specs.reaches offset 65536) ≡ true }
+    ensures { result ≡ specs.branch_bit_word nonzero rt number offset }
+{
+    (number / 32 << 31)
+        + (27 << 25)
+        + (bit(nonzero) << 24)
+        + (number % 32 << 19)
+        + (wrapped(offset, 65536) / 4 << 5)
+        + reg(rt)
+}
+
+pub(crate) fn to_branch_bit(word: u32) -> Inst
+    ensures { result ≡ specs.to_branch_bit word }
+{
+    Inst::BranchBit {
+        nonzero: (word >> 24) % 2 == 1,
+        rt: or_zero(word % 32),
+        bit: (word >> 31) * 32 + (word >> 19) % 32,
+        offset: unwrapped((word >> 5) % 16384 * 4, 65536),
+    }
+}
+
+pub(crate) fn branch_reg_word(op: JumpOp, rn: Reg) -> u32
+    requires { specs.zero_ok rn ≡ true }
+    ensures { result ≡ specs.branch_reg_word op rn }
+{
+    (107 << 25) + (jump_bits(op) << 21) + (31 << 16) + (reg(rn) << 5)
+}
+
+pub(crate) fn to_branch_reg(word: u32) -> Inst
+    ensures { result ≡ specs.to_branch_reg word }
+{
+    Inst::BranchReg {
+        op: to_jump_op((word >> 21) % 4),
+        rn: or_zero((word >> 5) % 32),
+    }
+}
+
+/// The two lowest bits of an address stand apart from the others.
+pub(crate) fn address_word(page: bool, rd: Reg, offset: i32) -> u32
+    requires { (specs.zero_ok rd && specs.fits offset 2097152) ≡ true }
+    ensures { result ≡ specs.address_word page rd offset }
+{
+    (bit(page) << 31)
+        + (wrapped(offset, 2097152) % 4 << 29)
+        + (16 << 24)
+        + (wrapped(offset, 2097152) / 4 << 5)
+        + reg(rd)
+}
+
+pub(crate) fn to_address(word: u32) -> Inst
+    ensures { result ≡ specs.to_address word }
+{
+    let rd = or_zero(word % 32);
+    let offset = unwrapped((word >> 5) % 524288 * 4 + (word >> 29) % 4, 2097152);
+    if word >> 31 == 0 {
+        Inst::Address { rd, offset }
+    } else {
+        Inst::AddressPage { rd, pages: offset }
+    }
+}
+
+pub(crate) fn break_word(code: u32) -> u32
+    requires { ltb code 65536 ≡ true }
+    ensures { result ≡ specs.break_word code }
+{
+    (1697 << 21) + (code << 5)
+}
+
+pub(crate) fn system_call_word(code: u32) -> u32
+    requires { ltb code 65536 ≡ true }
+    ensures { result ≡ specs.system_call_word code }
+{
+    (1696 << 21) + (code << 5) + 1
+}
+
+pub(crate) fn to_trap(word: u32) -> Inst
+    ensures { result ≡ specs.to_trap word }
+{
+    let code = (word >> 5) % 65536;
+    if (word >> 21) % 2 == 1 {
+        Inst::Break { code }
+    } else {
+        Inst::SystemCall { code }
+    }
+}
