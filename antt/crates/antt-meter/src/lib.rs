@@ -14,10 +14,12 @@
 //! A program that links antt and runs its work by `antt_terms::with_large_stack` calls [`run`] in its
 //! place.
 //!
-//! Linux alone ([`resident`]): elsewhere nothing is watched.
+//! The watch uses resident memory on Linux and the process's physical footprint on macOS.
+//! Elsewhere nothing is watched.
 #![forbid(unsafe_code)]
 
 use std::fs::File;
+#[cfg(not(target_os = "macos"))]
 use std::io::Read;
 use std::path::Path;
 #[cfg(test)]
@@ -58,15 +60,22 @@ impl Hold {
     }
 }
 
-/// The bytes of memory that this process holds resident, if the system says.
+/// The process's resident memory on Linux or physical footprint on macOS, in bytes, if the system says.
 /// It allocates nothing and takes no lock, so a host's `fork` on another thread cannot catch it holding one.
 pub fn resident() -> Option<u64> {
-    let mut text = [0u8; 4096];
-    let n = (std::fs::File::open("/proc/self/status")
-        .ok()?
-        .read(&mut text))
-    .ok()?;
-    kib_after(&text[..n], b"VmRSS:")?.checked_mul(1024)
+    #[cfg(target_os = "macos")]
+    {
+        antt_process_sys::footprint()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut text = [0u8; 4096];
+        let n = (std::fs::File::open("/proc/self/status")
+            .ok()?
+            .read(&mut text))
+        .ok()?;
+        kib_after(&text[..n], b"VmRSS:")?.checked_mul(1024)
+    }
 }
 
 /// How many bytes this process may still take: up to `limit`, and so that a tenth of all that it can have stays free. Under a limit on its address space (`ulimit -v`), a quarter of what
@@ -107,9 +116,15 @@ fn kib_after(text: &[u8], key: &[u8]) -> Option<u64> {
 /// least limit on a control group that it stands in (cgroup v2 or v1), which is how a container is
 /// held. `None` where the system does not say how much memory the machine has.
 pub fn default_limit() -> Option<u64> {
-    let groups = groups();
-    let limits = groups.iter().filter_map(Group::limit);
-    Some(limits.fold(of_the_machine(b"MemTotal:")?, u64::min) / 10 * 9)
+    #[cfg(target_os = "macos")]
+    let total = antt_process_sys::memory_of_the_machine()?;
+    #[cfg(not(target_os = "macos"))]
+    let total = {
+        let groups = groups();
+        let limits = groups.iter().filter_map(Group::limit);
+        limits.fold(of_the_machine(b"MemTotal:")?, u64::min)
+    };
+    Some(total / 10 * 9)
 }
 
 /// How much more memory this process could have now: what the machine has available or, if that is less, what such a group has left.
@@ -306,7 +321,7 @@ mod tests {
 
     /// A test holds this lock while it relies on [`resident`] or changes it by tens of MB. All the tests here run in one process
     /// and [`resident`] counts them all, so memory that one takes or frees between another's two readings spoils its sums.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn alone_with_what_is_resident() -> std::sync::MutexGuard<'static, ()> {
         static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
         ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
@@ -371,14 +386,33 @@ mod tests {
         std::fs::remove_dir_all(&root).expect("removed");
     }
 
+    // On macOS the allocator can keep a previous test's freed pages in the footprint.
+    // Touch enough to add 64 MiB even if all of those pages are reused.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn touch_memory(before: u64) -> Vec<u8> {
+        let extra = if cfg!(target_os = "macos") {
+            usize::try_from(before).unwrap()
+        } else {
+            0
+        };
+        std::hint::black_box(vec![1u8; extra + (64 << 20)])
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn the_default_is_nine_tenths_of_physical_memory() {
+        let bytes = antt_process_sys::memory_of_the_machine().expect("macOS says");
+        assert_eq!(default_limit(), Some(bytes / 10 * 9));
+    }
+
     /// What the system says moves with what the process touches.
     #[test]
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn what_is_touched_is_seen() {
         let _alone = alone_with_what_is_resident();
-        let before = resident().expect("Linux says");
-        let held = vec![1u8; 64 << 20];
-        let after = resident().expect("Linux says");
+        let before = resident().expect("system says");
+        let held = touch_memory(before);
+        let after = resident().expect("system says");
         assert!(after >= before + (48 << 20), "{before} {after}");
         drop(held);
         assert!(default_limit().is_some_and(|l| l > after));
@@ -421,7 +455,7 @@ mod tests {
     /// until the thread in [`run`] that watches the limit (the waiter) reaches [`Hold::during`], or `over` has been called, and
     /// then for one fixed sleep. A busy machine cannot fail a sound hold, unless the waiter gets no processor for all of the `TURNS` sleeps.
     #[test]
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn what_is_held_is_finished_before_the_process_is_given_up() {
         use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
         const NOT_BEGUN: u8 = 0;
@@ -435,11 +469,12 @@ mod tests {
         let (sees, writes) = (state.clone(), state);
         let (finds, asks) = (over_found.clone(), over_found.clone());
         let over = move |_| finds.store(sees.load(SeqCst), SeqCst);
-        let limit = resident().expect("Linux says") + (32 << 20);
+        let before = resident().expect("system says");
+        let limit = before + (32 << 20);
         let done = run(Builder::new(), limit, over, move |hold: Hold| {
             hold.during(|| {
                 writes.store(WRITING, SeqCst);
-                let held = vec![1u8; 64 << 20];
+                let held = touch_memory(before);
                 // (the work's own call of `during` is the first)
                 let seen = || hold.1.load(SeqCst) > 1 || asks.load(SeqCst) != NOT_CALLED;
                 let slept = (0..TURNS)
@@ -456,7 +491,7 @@ mod tests {
         let (_held, slept) = done.expect("a thread").expect("no panic");
         assert!(
             slept < TURNS,
-            "the work held 64 MB where the limit left room for 32 MB, and slept {TURNS} times for {LOOK:?}; in that time the \
+            "the work held at least 64 MiB where the limit left room for 32 MiB, and slept {TURNS} times for {LOOK:?}; in that time the \
              waiter neither came to the hold nor called `over`"
         );
         let found = over_found.load(SeqCst);

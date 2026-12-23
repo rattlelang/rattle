@@ -33,8 +33,8 @@ Paths are from AnTT's folder. What AnTT has today is in `docs/overview.md`.
   - `crates/antt-ide/`, `crates/antt-lsp/` — what a front end tells the editor, and the
     language server `antt lsp` that serves it (`docs/tooling.md`);
   - `crates/antt-meter/` — one limit on what a run holds: the thread that waits for the work
-    watches the resident memory of the process (`--process-memory`),
-    for a binary that runs antt;
+    watches the process's resident memory on Linux and its physical footprint on macOS
+    (`--process-memory`). On macOS it uses `antt-process-sys` for both the footprint and the machine's memory;
   - `crates/antt-native/` — the native extensions (`nat`, `list`, `char`, `string`) behind the
     `NativeExtension` trait, enabled per run by `--allow-native-ext` or per project by its file's
     `"native-extensions"`: `nat` is naturals of any size, `char` and

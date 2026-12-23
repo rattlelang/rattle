@@ -83,6 +83,50 @@ pub fn no_huge_pages() {
     }
 }
 
+/// The physical footprint of this process in bytes, including compressed pages.
+/// The memory watch calls this without allocating or taking a lock.
+#[cfg(target_os = "macos")]
+pub fn footprint() -> Option<u64> {
+    // SAFETY: `rusage_info_v4` is a plain C struct of integers; all-zero bytes are valid.
+    let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
+    let out = (&raw mut info).cast::<libc::rusage_info_t>();
+    // SAFETY: `getpid` takes no arguments; `proc_pid_rusage` with `RUSAGE_INFO_V4` writes at most
+    // one `rusage_info_v4` to `out`, which points to `info` on this stack.
+    let rc = unsafe { libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, out) };
+    (rc == 0).then_some(info.ri_phys_footprint)
+}
+
+/// The machine's physical memory in bytes (`hw.memsize`).
+#[cfg(target_os = "macos")]
+pub fn memory_of_the_machine() -> Option<u64> {
+    let mut bytes = 0u64;
+    let mut len = std::mem::size_of::<u64>();
+    // SAFETY: `hw.memsize` is a NUL-terminated C string; `sysctlbyname` writes at most `len` bytes
+    // into `bytes` and stores the written length in `len`.
+    let rc = unsafe {
+        libc::sysctlbyname(
+            c"hw.memsize".as_ptr(),
+            (&raw mut bytes).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    (rc == 0 && len == std::mem::size_of::<u64>() && bytes > 0).then_some(bytes)
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn footprint_rises_with_what_the_process_touches() {
+    let before = footprint().expect("macOS says");
+    let held = std::hint::black_box(vec![1u8; 64 << 20]);
+    let after = footprint().expect("macOS says");
+    assert!(after >= before + (48 << 20), "{before} {after}");
+    drop(held);
+    let machine = memory_of_the_machine().expect("macOS says");
+    assert!(machine > after, "{machine} {after}");
+}
+
 /// Whether another process group is in the foreground of standard error's terminal.
 pub fn is_a_background_job() -> bool {
     // SAFETY: both calls take and return plain numbers and touch no memory of ours.
