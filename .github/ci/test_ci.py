@@ -46,6 +46,7 @@ class Gate(unittest.TestCase):
         return gate.judge(found)[2]
 
     def test_all_passed(self):
+        self.fail('broken on purpose')
         self.assertEqual(self.wrong(needs(self.everything)), [])
 
     def test_skipped_for_a_reason(self):
@@ -250,6 +251,3 @@ class Workflows(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-
-
-assert False, "this line is here to fail"
