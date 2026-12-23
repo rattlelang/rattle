@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 # Copyright 2026 Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Shows that the proofs can fail: breaks a copy of the lowering or of the model, and AnTT has to refuse each.
+"""Shows that the proofs can fail: breaks the lowering or the model, and the model's proofs have to refuse each.
 
-  python3 -B broken.py --antt ANTT --work FOLDER [--capped CAPPED]"""
-import argparse, os, re, shutil, subprocess, sys
+  python3 -B broken.py [--antt ANTT] [--capped CAPPED]
+
+It edits the tree that it is in and puts it back, so it runs only in the copy that `checks/check.sh swap` makes."""
+import argparse, os, re, subprocess, sys
 from pathlib import Path
 
 MODEL = Path(__file__).resolve().parent.parent
@@ -17,7 +19,7 @@ BREAKS = [
      "an addition's carry the wrong way round"),
     ('Lowering', 'Inst.Move MoveOp.Movk w64 rd (part n 32) 32', 'Inst.Move MoveOp.Movk w64 rd (part n 32) 16', 'a constant with a part in the wrong place'),
     ('Lowering', 'load_of Bits32 = Access.Load32', 'load_of Bits32 = Access.Signed32To64', 'a load that extends the sign'),
-    ('Lowering', 'cond (eqb (number r) 4) none', 'cond (eqb (number r) 99) none', 'a call through rsp after rsp has changed'),
+    ('Lowering', 'call_through (eqb (number r) 4) r', 'call_through (eqb (number r) 99) r', 'a call through rsp after rsp has changed'),
     ('Lowering', 'first = Reg.X 16', 'first = Reg.X 15', 'a scratch register that the small machine uses'),
     ('Lowering', 'Inst.Select SelectOp.Csinc w64 first Reg.Zr Reg.Zr Cond.Cs', 'Inst.Select SelectOp.Csinc w64 first Reg.Zr Reg.Zr Cond.Cc',
      'a carry taken the wrong way round'),
@@ -43,41 +45,42 @@ BREAKS = [
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--antt', required=True)
-    ap.add_argument('--work', required=True, type=Path)
-    ap.add_argument('--capped', default='')
+    ap.add_argument('--antt', default='antt')
+    ap.add_argument('--capped', default='', help='a program that runs the checker within limits')
     a = ap.parse_args()
-    copy = a.work.resolve() / 'broken'
+    if not (MODEL.parent / 'assembler/SWAPPED').exists():
+        sys.exit('this edits the tree that it is in, and runs only in the copy that `check.sh swap` makes')
+    specs = MODEL.parent.parent / 'x86/assembler/specs'
 
-    def check(change=None):
-        """How many declarations AnTT refuses, with those that rest on them."""
-        shutil.rmtree(copy, ignore_errors=True)
-        shutil.copytree(MODEL, copy)
-        project = copy / 'antt-project.json'
-        project.write_text(re.sub(r'"(\.\.[^"]+)"', lambda m: f'"{os.path.relpath((MODEL / m[1]).resolve(), copy)}"', project.read_text()))
-        if change:
-            f = copy / f'src/{change[0]}.antt'
-            text = f.read_text()
-            if text.count(change[1]) != 1:
-                sys.exit(f'the text to break is there {text.count(change[1])} times: {change[1]}')
-            f.write_text(text.replace(change[1], change[2]))
-        p = subprocess.run([*([a.capped, '-m', '5', '-t', '1200'] if a.capped else []), a.antt, 'check', '-j', '2', '.'],
-                           cwd=copy, capture_output=True, text=True)
-        m = re.search(r'library `RattleArm64`:.*? (\d+) declaration\(s\) admitted, (\d+) not', p.stdout + p.stderr)
-        if not m:
-            sys.exit(f'antt gave no summary: {(p.stdout + p.stderr)[-800:]}')
-        where = sorted(set(re.findall(r'src/(\S+?)\.antt:\d+:\d+: \w+: in `([^`]+)`', p.stdout + p.stderr)))
-        return p.returncode, int(m[2]), ', '.join(n for _, n in where[:3])
+    def check():
+        """Whether AnTT refuses the model as it is now, and where in its own files."""
+        p = subprocess.run([*([a.capped, '-m', '5', '-t', '1200'] if a.capped else []), a.antt, 'check', '-j', os.environ.get('JOBS', '3'), '.'],
+                           cwd=MODEL, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        out = p.stdout + p.stderr
+        if 'checked together' not in out:
+            sys.exit(f'antt gave no summary: {out[-800:]}')
+        where = re.findall(r'^\./src/(\S+?)\.antt:\d+:\d+: (?!warning|note|DependsOn|Scope|Parse)(\w+): in `([^`]+)`', out, re.M)
+        return p.returncode, list(dict.fromkeys(f'{f}.{name} ({kind})' for f, kind, name in where))
 
-    code, refused, _ = check()
-    if code or refused:
-        sys.exit(f'the proofs fail as they are: {refused} refused')
-    failed = False
-    for change in BREAKS:
-        code, refused, where = check(change)
-        failed |= not (code and refused)
-        print(f'{"refused" if code and refused else "ACCEPTED"}: {change[3]} ({refused} declarations not admitted, first in {where})', flush=True)
-    sys.exit(failed)
+    code, where = check()
+    if code:
+        sys.exit(f'the proofs fail as they are: {where[:3]}')
+    print('accepted as it is', flush=True)
+    failed = 0
+    for file, old, new, what in BREAKS:
+        f = next(d / f'{file}.antt' for d in (MODEL / 'src', specs) if (d / f'{file}.antt').exists())
+        text = f.read_text()
+        if text.count(old) != 1:
+            sys.exit(f'the text to break is there {text.count(old)} times: {old}')
+        try:
+            f.write_text(text.replace(old, new))
+            code, where = check()
+        finally:
+            f.write_text(text)
+        ok = code == 1 and bool(where)
+        failed += not ok
+        print(f'{"refused" if ok else "ACCEPTED"} {what}: {", ".join(where[:3])}', flush=True)
+    sys.exit(bool(failed))
 
 
 main()

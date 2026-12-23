@@ -83,12 +83,23 @@ What the comparison doesn't show:
 - The conditions 14 and 15, which mean always, and pairs whose registers overlap in ways that Arm leaves open.
 - Other processors, other threads, and pages of 4 KB.
 
-The specs of the crates, and their types, have to be laid out as libraries before plain `antt` can check this folder. `tests/mounts.py` does that, in `build/arm-mounts`:
+`compiler/backend/arm64/checks/check.sh` runs all of the checks that need only `antt`. They need a Mac with Apple silicon, its command line tools, and the [public preview of AnTT](https://github.com/rattlelang/rattle/releases/tag/antt-v0.1.0-alpha.1). From the top of a checkout of the whole repository:
 
 ```
-python3 -B compiler/backend/arm64/model/tests/mounts.py .
-cd compiler/backend/arm64/model
-antt check -j 3 --no-cache .
+curl -LO https://github.com/rattlelang/rattle/releases/download/antt-v0.1.0-alpha.1/antt-0.1.0-alpha.1-aarch64-apple-darwin.tar.gz
+tar -xzf antt-0.1.0-alpha.1-aarch64-apple-darwin.tar.gz
+export ANTT=$PWD/antt-0.1.0-alpha.1-aarch64-apple-darwin/bin/antt JOBS=1
+sh=rattle/compiler/backend/arm64/checks/check.sh
+bash $sh layout boot theory refinement
+bash $sh swap assembler generator model
+bash $sh breaks lowering
+python3 -B armed/compiler/backend/arm64/model/tests/compare.py --antt $ANTT --work compared
 ```
+
+The first `bash` line is x86-64, the second ARM64, and the third makes edits that `antt` has to refuse. The last line compares the model with the processor.
+
+The specs of the crates, and their types, first have to be laid out as libraries. `layout` does that for x86-64. `swap` does it for ARM64, in `armed/`, a copy of the tree in which ARM64's assembler and target stand in the place of x86-64's. After these two, each step can be run alone. It prints how many declarations were admitted and how many not, and its exit code is 0 only if none was refused. For the edits it is 0 only if each one was. `breaks` edits the assembler's specs, and `lowering` edits the lowering and the model. Both work in `armed/` and put every file back, so run nothing else there at the same time. To make `armed/` again, delete it first.
+
+The most memory that each step took, with one thread: `boot` 1.3 GB, `theory` 0.8 GB, `refinement` 0.5 GB, `assembler` 0.3 GB, `generator` 0.6 GB, `model` 0.6 GB, `breaks` 0.5 GB, `lowering` 0.2 GB. `JOBS` sets the number of threads, 3 if it isn't set, and more threads take more.
 
 There is no Bazel target, because `antt_library` takes only other AnTT libraries and not the specs of a Rattle crate.
