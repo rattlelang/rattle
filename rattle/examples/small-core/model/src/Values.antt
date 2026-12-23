@@ -1,0 +1,302 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A finite model of the rules in small_core/specs/Lib.antt. It forgets terms and levels, and keeps what a cofibration, a dimension and
+-- a proof are, and which forms are types.
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌
+from std.List use List
+from std.Bool use Bool, true, false, beq, cond, ◌&&◌, ◌||◌
+from std.Option use none, some
+from std.Path use ◌≡◌, refl, sym, ap, fun_ext, ◌∙◌, subst as over
+from Rattle.small_core.specs use Level, Term, Map, app, both, bottom, by, cofs, defined, dims, either, equal, ins,
+  inst, keep, lam, lam_at, leaf, moved, one_end, outs, pi, proof, sealed, shift, sort, star, sub, subst, symbol,
+  top, two, type, up, var, zero_end, Leaf, Op
+
+pub data D : Type 0 where
+  kan form dimT cofT sortT starV bad : D
+  dimV cofV prfT : Bool → D
+
+abbrev pub Env : Type 0
+Env = ℕ → D
+
+abbrev pub cons : D → Env → Env
+cons d ρ zero = d
+cons d ρ (suc i) = ρ i
+
+abbrev pub tail : Env → Env
+tail ρ = λ i. ρ (suc i)
+
+abbrev pub isty : D → Bool
+isty kan = true
+isty form = true
+isty _ = false
+
+abbrev pub isort : D → Bool
+isort kan = true
+isort form = true
+isort dimT = true
+isort cofT = true
+isort (prfT _) = true
+isort _ = false
+
+abbrev pub small : D → Bool
+small kan = true
+small (dimV _) = true
+small (cofV _) = true
+small starV = true
+small _ = false
+
+abbrev pub is_kan : D → Bool
+is_kan kan = true
+is_kan _ = false
+
+abbrev pub is_star : D → Bool
+is_star starV = true
+is_star _ = false
+
+abbrev pub is_dim : D → Bool
+is_dim (dimV _) = true
+is_dim _ = false
+
+abbrev pub is_cof : D → Bool
+is_cof (cofV _) = true
+is_cof _ = false
+
+abbrev pub elem : D → D → Bool
+elem x kan = is_kan x
+elem x form = is_kan x
+elem x dimT = is_dim x
+elem x cofT = is_cof x
+elem x (prfT b) = is_star x && b
+elem x sortT = isort x
+elem x _ = false
+
+abbrev pub kk : D → D
+kk kan = kan
+kk form = form
+kk _ = bad
+
+abbrev pub ff : D → D
+ff kan = form
+ff form = form
+ff _ = bad
+
+abbrev pub ff2 : D → D → D
+ff2 kan y = ff y
+ff2 form y = ff y
+ff2 _ y = bad
+
+abbrev pub piV : D → (D → D) → D
+piV kan g = kk (g kan)
+piV form g = ff (g kan)
+piV dimT g = ff2 (g (dimV false)) (g (dimV true))
+piV cofT g = ff2 (g (cofV false)) (g (cofV true))
+piV (prfT true) g = ff (g starV)
+piV (prfT false) g = form
+piV _ g = bad
+
+abbrev pub subW : D → D → D
+subW (cofV true) u = cond (is_kan u) form bad
+subW (cofV false) u = form
+subW _ u = bad
+
+abbrev pub subV : D → D → D → D
+subV kan f u = subW f u
+subV form f u = subW f u
+subV _ f u = bad
+
+abbrev pub eqV : D → D → D
+eqV (dimV a) (dimV b) = cofV (beq a b)
+eqV _ _ = bad
+
+abbrev pub andV : D → D → D
+andV (cofV a) (cofV b) = cofV (a && b)
+andV _ _ = bad
+
+abbrev pub orV : D → D → D
+orV (cofV a) (cofV b) = cofV (a || b)
+orV _ _ = bad
+
+abbrev pub opV : Op → D → D → D
+opV equal = eqV
+opV both = andV
+opV either = orV
+
+abbrev pub proofV : D → D
+proofV (cofV b) = prfT b
+proofV _ = bad
+
+abbrev pub leafV : Leaf → D
+leafV dims = dimT
+leafV zero_end = dimV false
+leafV one_end = dimV true
+leafV cofs = cofT
+leafV top = cofV true
+leafV bottom = cofV false
+leafV star = starV
+leafV sort = sortT
+
+-- The shape rule, all the way down.
+abbrev pub deep : Term → Bool
+deep (symbol n a) = deep a
+deep (leaf top) = true
+deep (two both a b) = deep a && deep b
+deep _ = false
+
+abbrev pub ev : Term → Env → D
+ev (var i) ρ = ρ i
+ev (type l) ρ = kan
+ev (pi a b) ρ = piV (ev a ρ) (λ d. ev b (cons d ρ))
+ev (lam b) ρ = kan
+ev (lam_at a b) ρ = kan
+ev (app f a) ρ = kan
+ev (defined ty body ls) ρ = kan
+ev (leaf l) ρ = leafV l
+ev (two o a b) ρ = opV o (ev a ρ) (ev b ρ)
+ev (proof a) ρ = proofV (ev a ρ)
+ev (sub a b c) ρ = subV (ev a ρ) (ev b ρ) (ev c ρ)
+ev (ins a) ρ = kan
+ev (outs a) ρ = kan
+ev (sealed n a b c ls) ρ = kan
+ev (symbol n a) ρ = cond (deep a) (cofV true) bad
+
+abbrev pub mapped : Map → ℕ → Env → Env
+mapped keep k ρ = ρ
+mapped (up n) zero ρ = λ i. ρ (i + n)
+mapped (by u) zero ρ = cons (ev u ρ) ρ
+mapped (up n) (suc k) ρ = cons (ρ 0) (mapped (up n) k (tail ρ))
+mapped (by u) (suc k) ρ = cons (ρ 0) (mapped (by u) k (tail ρ))
+
+pub apart : {A : Type 0} → false ≡ true → A
+apart p = absurd (over (λ b. cond b ⊥ Bool) p true)
+
+-- What substitution does to a value.
+shift_var : (k n i : ℕ) (ρ : Env) → ev (shift k n (var i)) ρ ≡ mapped (up n) k ρ i
+shift_var zero n i ρ = go (suc i - 0) omega
+  where
+    go : (d : ℕ) → d ≡ suc i → ev (elim d [ zero ↦ var i | suc _ ↦ var (i + n) ]) ρ ≡ ρ (i + n)
+    go zero e = absurd omega
+    go (suc d) e = refl
+shift_var (suc k) n zero ρ = go (1 - suc k) omega
+  where
+    go : (d : ℕ) → d ≡ 0 → ev (elim d [ zero ↦ var 0 | suc _ ↦ var (0 + n) ]) ρ ≡ ρ 0
+    go zero e = refl
+    go (suc d) e = absurd omega
+shift_var (suc k) n (suc i) ρ = go (suc (suc i) - suc k) (suc i - k) omega (shift_var k n i (tail ρ))
+  where
+    go : (d e : ℕ) → d ≡ e → ev (elim e [ zero ↦ var i | suc _ ↦ var (i + n) ]) (tail ρ) ≡ mapped (up n) k (tail ρ) i
+        → ev (elim d [ zero ↦ var (suc i) | suc _ ↦ var (suc i + n) ]) ρ ≡ mapped (up n) k (tail ρ) i
+    go zero zero p q = q
+    go zero (suc e) p q = absurd omega
+    go (suc d) zero p q = absurd omega
+    go (suc d) (suc e) p q = ap ρ omega ∙ q
+
+pub one_on : (k : ℕ) → k + 1 ≡ suc k
+one_on k = omega
+
+pub under_up : (n k : ℕ) (d : D) (ρ : Env) → mapped (up n) (k + 1) (cons d ρ) ≡ cons d (mapped (up n) k ρ)
+under_up n k d ρ = ap (λ m. mapped (up n) m (cons d ρ)) (one_on k)
+
+pub ev_shift : (t : Term) (k n : ℕ) (ρ : Env) → ev (shift k n t) ρ ≡ ev t (mapped (up n) k ρ)
+ev_shift (var i) k n ρ = shift_var k n i ρ
+ev_shift (type l) k n ρ = refl
+ev_shift (pi a b) k n ρ = λ i. piV (ev_shift a k n ρ i) (λ d. (ev_shift b (k + 1) n (cons d ρ) ∙ ap (ev b) (under_up n k d ρ)) i)
+ev_shift (lam b) k n ρ = refl
+ev_shift (lam_at a b) k n ρ = refl
+ev_shift (app f a) k n ρ = refl
+ev_shift (defined ty body ls) k n ρ = refl
+ev_shift (leaf l) k n ρ = refl
+ev_shift (two o a b) k n ρ = λ i. opV o (ev_shift a k n ρ i) (ev_shift b k n ρ i)
+ev_shift (proof a) k n ρ = λ i. proofV (ev_shift a k n ρ i)
+ev_shift (sub a b c) k n ρ = λ i. subV (ev_shift a k n ρ i) (ev_shift b k n ρ i) (ev_shift c k n ρ i)
+ev_shift (ins a) k n ρ = refl
+ev_shift (outs a) k n ρ = refl
+ev_shift (sealed m a b c ls) k n ρ = refl
+ev_shift (symbol m a) k n ρ = refl
+
+
+pub under_by : (u : Term) (k : ℕ) (d : D) (ρ : Env) → mapped (by u) (k + 1) (cons d ρ) ≡ cons d (mapped (by u) k ρ)
+under_by u k d ρ = ap (λ m. mapped (by u) m (cons d ρ)) (one_on k)
+
+abbrev pub pick : ℕ → ℕ → ℕ → Term → Term
+pick d k i u = elim d [
+  | zero ↦ var i
+  | suc e ↦ elim e [ zero ↦ shift 0 k u | suc _ ↦ var (i - 1) ]
+]
+
+moved_over : (u : Term) (k : ℕ) (ρ : Env) → ev (shift 0 k u) ρ ≡ ev u (λ i. ρ (i + k))
+moved_over u k ρ = ev_shift u 0 k ρ
+
+subst_var : (u : Term) (k i : ℕ) (ρ : Env) (d : ℕ) → d ≡ suc i - k → ev (pick d k i u) ρ ≡ mapped (by u) k ρ i
+subst_var u zero zero ρ zero e = absurd omega
+subst_var u zero zero ρ (suc zero) e = moved_over u 0 ρ ∙ ap (ev u) (fun_ext (λ i. ap ρ (nought i)))
+  where
+    nought : (i : ℕ) → i + 0 ≡ i
+    nought i = omega
+subst_var u zero zero ρ (suc (suc d)) e = absurd omega
+subst_var u zero (suc i) ρ zero e = absurd omega
+subst_var u zero (suc i) ρ (suc zero) e = absurd omega
+subst_var u zero (suc i) ρ (suc (suc d)) e = ap ρ (less i)
+  where
+    less : (i : ℕ) → suc i - 1 ≡ i
+    less i = omega
+subst_var u (suc k) zero ρ zero e = refl
+subst_var u (suc k) zero ρ (suc d) e = absurd omega
+subst_var u (suc k) (suc i) ρ d e = step d e (subst_var u k i (tail ρ) d (e ∙ same_gap))
+  where
+    same_gap : suc (suc i) - suc k ≡ suc i - k
+    same_gap = omega
+    step : (d : ℕ) → d ≡ suc (suc i) - suc k → ev (pick d k i u) (tail ρ) ≡ mapped (by u) k (tail ρ) i
+        → ev (pick d (suc k) (suc i) u) ρ ≡ mapped (by u) k (tail ρ) i
+    step zero e q = q
+    step (suc zero) e q = moved_over u (suc k) ρ ∙ ap (ev u) (fun_ext (λ i. ap ρ (over_one i k))) ∙ sym (moved_over u k (tail ρ)) ∙ q
+      where
+        over_one : (i k : ℕ) → i + suc k ≡ suc (i + k)
+        over_one i k = omega
+    step (suc (suc d)) e q = ap ρ (down i k omega) ∙ q
+      where
+        down : (i k : ℕ) → 0 < i → suc i - 1 ≡ suc (i - 1)
+        down i k h = omega
+
+pub ev_subst : (t : Term) (k : ℕ) (u : Term) (ρ : Env) → ev (subst k u t) ρ ≡ ev t (mapped (by u) k ρ)
+ev_subst (var i) k u ρ = subst_var u k i ρ (suc i - k) refl
+ev_subst (type l) k u ρ = refl
+ev_subst (pi a b) k u ρ = λ i. piV (ev_subst a k u ρ i) (λ d. (ev_subst b (k + 1) u (cons d ρ) ∙ ap (ev b) (under_by u k d ρ)) i)
+ev_subst (lam b) k u ρ = refl
+ev_subst (lam_at a b) k u ρ = refl
+ev_subst (app f a) k u ρ = refl
+ev_subst (defined ty body ls) k u ρ = refl
+ev_subst (leaf l) k u ρ = refl
+ev_subst (two o a b) k u ρ = λ i. opV o (ev_subst a k u ρ i) (ev_subst b k u ρ i)
+ev_subst (proof a) k u ρ = λ i. proofV (ev_subst a k u ρ i)
+ev_subst (sub a b c) k u ρ = λ i. subV (ev_subst a k u ρ i) (ev_subst b k u ρ i) (ev_subst c k u ρ i)
+ev_subst (ins a) k u ρ = refl
+ev_subst (outs a) k u ρ = refl
+ev_subst (sealed m a b c ls) k u ρ = refl
+ev_subst (symbol m a) k u ρ = refl
+
+pub ev_moved : (t : Term) (k : ℕ) (m : Map) (ρ : Env) → ev (moved k m t) ρ ≡ ev t (mapped m k ρ)
+ev_moved t k (up n) ρ = ev_shift t k n ρ
+ev_moved t k (by u) ρ = ev_subst t k u ρ
+ev_moved t k keep ρ = refl
+
+pub ev_inst : (t : Term) (ls : List Level) (ρ : Env) → ev (inst ls t) ρ ≡ ev t ρ
+ev_inst (var i) ls ρ = refl
+ev_inst (type l) ls ρ = refl
+ev_inst (pi a b) ls ρ = λ i. piV (ev_inst a ls ρ i) (λ d. ev_inst b ls (cons d ρ) i)
+ev_inst (lam b) ls ρ = refl
+ev_inst (lam_at a b) ls ρ = refl
+ev_inst (app f a) ls ρ = refl
+ev_inst (defined ty body ms) ls ρ = refl
+ev_inst (leaf l) ls ρ = refl
+ev_inst (two o a b) ls ρ = λ i. opV o (ev_inst a ls ρ i) (ev_inst b ls ρ i)
+ev_inst (proof a) ls ρ = λ i. proofV (ev_inst a ls ρ i)
+ev_inst (sub a b c) ls ρ = λ i. subV (ev_inst a ls ρ i) (ev_inst b ls ρ i) (ev_inst c ls ρ i)
+ev_inst (ins a) ls ρ = refl
+ev_inst (outs a) ls ρ = refl
+ev_inst (sealed m a b c ms) ls ρ = refl
+ev_inst (symbol m a) ls ρ = refl
+
+pub none_is : {A : Term} {X : Type 0} → none ≡ some A → X
+none_is p = absurd cc

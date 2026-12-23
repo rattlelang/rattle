@@ -1,0 +1,378 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Each function of `rules.rt` makes only judgments that its rule allows. What it compared makes the
+-- premises fit, and `auto` finds that from the comparisons' contracts.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Rules ⦃this_target : ThisTarget⦄ where
+
+use Rattle.small_core.crate.needs as needs
+from Rattle.small_core.specs use Judgment, Holds, ok, has, same, moves, holds, bind, given, moved, up, type, pi, leaf, two, proof, sub, ins, symbol
+from Rattle.small_core.specs use dims, cofs, zero_end, one_end, bottom, sort, equal, both, either, part_type
+from Rattle.small_core.specs use empty, extend, assume, variable, universe, widen, widen_same, alone, joined, proofs, product, form_product
+from Rattle.small_core.specs use lambda, apply, beta, eta, hypothesis, bound_proof, top_holds, reflect, equation, pair, first, second
+from Rattle.small_core.specs use left, right, cases, cases_same, absurd, absurd_form, absurd_holds, absurd_same, absurd_forms, bottom_is, entail, same_proofs
+from Rattle.small_core.specs use extent, inside, outside, outs_ins, ins_outs, face, same_extent, same_inside, same_outside, convert, convert_same, reflexive
+from Rattle.small_core.specs use symmetric, transitive, same_product, same_form_product, same_lambda, same_apply, stay, rest, weaken, pass, put, meet
+from Rattle.small_core.specs use outer, under, move, move_same, instance, constant, delta, symbols, bounded, seal, unseal
+from std.List use [], ◌∷◌
+from std.Path use ◌≡◌, subst as over
+
+as_is : {J K : Judgment} → Holds J → J ≡ K → Holds K
+as_is it alike = over Holds alike it
+
+pub rules-impl-Context-empty-invariant_of-result-2 {𝓁} : needs.rules-impl-Context-empty-invariant_of-result-2-goal {𝓁}
+rules-impl-Context-empty-invariant_of-result-2 known = record {
+  holds = as_is (empty) grind_qf;
+}
+
+pub rules-impl-Context-extend-invariant_of-result-2 {𝓁} : needs.rules-impl-Context-extend-invariant_of-result-2-goal {𝓁}
+rules-impl-Context-extend-invariant_of-result-2 known = record {
+  holds = as_is (extend grind_qf (as_is {K = ok known.args.self.now.list} known.ranges.self-invariant.holds grind_qf) (as_is {K = has known.args.self.now.list known.args.a.now.term known.args.a.now.ty} known.ranges.a-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Context-assume-invariant_of-result-2 {𝓁} : needs.rules-impl-Context-assume-invariant_of-result-2-goal {𝓁}
+rules-impl-Context-assume-invariant_of-result-2 known = record {
+  holds = as_is (assume (as_is {K = ok known.args.self.now.list} known.ranges.self-invariant.holds grind_qf) (as_is {K = has known.args.self.now.list known.args.a.now.term (leaf cofs)} known.ranges.a-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Truth-known-invariant_of-result {𝓁} : needs.rules-impl-Truth-known-invariant_of-result-goal {𝓁}
+rules-impl-Truth-known-invariant_of-result known = record {
+  holds = as_is (hypothesis (as_is {K = ok (given known.in_ok-a.field-0.0 ∷ known.in_ok-a.field-0.1)} known.ranges.context-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Truth-bound-invariant_of-result {𝓁} : needs.rules-impl-Truth-bound-invariant_of-result-goal {𝓁}
+rules-impl-Truth-bound-invariant_of-result known = record {
+  holds = as_is (bound_proof (as_is {K = ok (bind (proof known.in_ok-a.field-0) ∷ known.in_ok-ty.field-0.1)} known.ranges.context-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Truth-top-invariant_of-result-2 {𝓁} : needs.rules-impl-Truth-top-invariant_of-result-2-goal {𝓁}
+rules-impl-Truth-top-invariant_of-result-2 known = record {
+  holds = as_is (top_holds known.ranges.context-invariant.holds) grind_qf;
+}
+
+pub rules-impl-Truth-equation-invariant_of-result-3 {𝓁} : needs.rules-impl-Truth-equation-invariant_of-result-3-goal {𝓁}
+rules-impl-Truth-equation-invariant_of-result-3 known = record {
+  holds = as_is (equation (as_is {K = same known.args.it.now.list known.args.it.now.left known.args.it.now.right (leaf dims)} known.ranges.it-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Truth-pair-invariant_of-result-3 {𝓁} : needs.rules-impl-Truth-pair-invariant_of-result-3-goal {𝓁}
+rules-impl-Truth-pair-invariant_of-result-3 known = record {
+  holds = as_is (pair (as_is {K = holds known.args.one.now.list known.args.one.now.a} known.ranges.one-invariant.holds grind_qf) (as_is {K = holds known.args.one.now.list known.args.other.now.a} known.ranges.other-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Truth-first-invariant_of-result {𝓁} : needs.rules-impl-Truth-first-invariant_of-result-goal {𝓁}
+rules-impl-Truth-first-invariant_of-result known = record {
+  holds = as_is (first (as_is {K = holds known.args.self.now.list (two both known.in_ok-a.field-0.0 known.in_ok-a.field-0.1)} known.ranges.self-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Truth-second-invariant_of-result {𝓁} : needs.rules-impl-Truth-second-invariant_of-result-goal {𝓁}
+rules-impl-Truth-second-invariant_of-result known = record {
+  holds = as_is (second (as_is {K = holds known.args.self.now.list (two both known.in_ok-a.field-0.0 known.in_ok-a.field-0.1)} known.ranges.self-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Truth-left-invariant_of-result-3 {𝓁} : needs.rules-impl-Truth-left-invariant_of-result-3-goal {𝓁}
+rules-impl-Truth-left-invariant_of-result-3 known = record {
+  holds = as_is (left (as_is {K = holds known.args.self.now.list known.args.self.now.a} known.ranges.self-invariant.holds grind_qf) (as_is {K = has known.args.self.now.list known.args.other.now.term (leaf cofs)} known.ranges.other-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Truth-right-invariant_of-result-3 {𝓁} : needs.rules-impl-Truth-right-invariant_of-result-3-goal {𝓁}
+rules-impl-Truth-right-invariant_of-result-3 known = record {
+  holds = as_is (right (as_is {K = has known.args.self.now.list known.args.other.now.term (leaf cofs)} known.ranges.other-invariant.holds grind_qf) (as_is {K = holds known.args.self.now.list known.args.self.now.a} known.ranges.self-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Truth-bounded-invariant_of-result {𝓁} : needs.rules-impl-Truth-bounded-invariant_of-result-goal {𝓁}
+rules-impl-Truth-bounded-invariant_of-result known = record {
+  holds = as_is (bounded (as_is {K = holds known.args.self.now.list (symbol known.in_ok-a.field-0.0 known.in_ok-a.field-0.1)} known.ranges.self-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Truth-bottom-invariant_of-result-2 {𝓁} : needs.rules-impl-Truth-bottom-invariant_of-result-2-goal {𝓁}
+rules-impl-Truth-bottom-invariant_of-result-2 known = record {
+  holds = as_is (bottom_is (as_is {K = holds known.args.self.now.list (two equal (leaf zero_end) (leaf one_end))} known.ranges.self-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Truth-absurd-invariant_of-result {𝓁} : needs.rules-impl-Truth-absurd-invariant_of-result-goal {𝓁}
+rules-impl-Truth-absurd-invariant_of-result known = record {
+  holds = as_is (absurd_holds (as_is {K = holds known.args.self.now.list (leaf bottom)} known.ranges.self-invariant.holds grind_qf) (as_is {K = has known.args.self.now.list known.args.a.now.term (leaf cofs)} known.ranges.a-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-variable-invariant_of-result-2 {𝓁} : needs.rules-impl-Has-variable-invariant_of-result-2-goal {𝓁}
+rules-impl-Has-variable-invariant_of-result-2 known = record {
+  holds = as_is (variable {A = known.in_ok-a.field-0} known.args.i known.ranges.context-invariant.holds grind_qf grind_qf) grind_qf;
+}
+
+pub rules-impl-Has-universe-invariant_of-result-2 {𝓁} : needs.rules-impl-Has-universe-invariant_of-result-2-goal {𝓁}
+rules-impl-Has-universe-invariant_of-result-2 known = record {
+  holds = as_is (universe known.args.l.now known.ranges.context-invariant.holds) grind_qf;
+}
+
+pub rules-impl-Has-widened-invariant_of-result-2 {𝓁} : needs.rules-impl-Has-widened-invariant_of-result-2-goal {𝓁}
+rules-impl-Has-widened-invariant_of-result-2 known = record {
+  holds = as_is (widen (as_is {K = has known.args.self.now.list known.args.self.now.term (type known.in_ok-type_level.field-0)} known.ranges.self-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-alone-invariant_of-result {𝓁} : needs.rules-impl-Has-alone-invariant_of-result-goal {𝓁}
+rules-impl-Has-alone-invariant_of-result known = record {
+  holds = as_is (alone {A = known.in_ok-ty.field-0} known.args.l known.ranges.context-invariant.holds grind_qf) grind_qf;
+}
+
+pub rules-impl-Has-joined-invariant_of-result-3 {𝓁} : needs.rules-impl-Has-joined-invariant_of-result-3-goal {𝓁}
+rules-impl-Has-joined-invariant_of-result-3 known = record {
+  holds = as_is (joined known.args.op (as_is {K = has known.args.a.now.list known.args.a.now.term (part_type known.args.op)} known.ranges.a-invariant.holds grind_qf) (as_is {K = has known.args.a.now.list known.args.b.now.term (part_type known.args.op)} known.ranges.b-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-proofs-invariant_of-result-3 {𝓁} : needs.rules-impl-Has-proofs-invariant_of-result-3-goal {𝓁}
+rules-impl-Has-proofs-invariant_of-result-3 known = record {
+  holds = as_is (proofs (as_is {K = has known.args.a.now.list known.args.a.now.term (leaf cofs)} known.ranges.a-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-product-invariant_of-result-2 {𝓁} : needs.rules-impl-Has-product-invariant_of-result-2-goal {𝓁}
+rules-impl-Has-product-invariant_of-result-2 known = record {
+  holds = as_is (product (as_is {K = has known.args.a.now.list known.args.a.now.term (type known.in_ok-type_level.field-0)} known.ranges.a-invariant.holds grind_qf) (as_is {K = has (bind known.args.a.now.term ∷ known.args.a.now.list) known.args.b.now.term (type known.in_ok-type_level-2.field-0)} known.ranges.b-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-form_product-invariant_of-result-3 {𝓁} : needs.rules-impl-Has-form_product-invariant_of-result-3-goal {𝓁}
+rules-impl-Has-form_product-invariant_of-result-3 known = record {
+  holds = as_is (form_product grind_qf grind_qf grind_qf (as_is {K = has known.args.a.now.list known.args.a.now.term known.args.a.now.ty} known.ranges.a-invariant.holds grind_qf) (as_is {K = has (bind known.args.a.now.term ∷ known.args.a.now.list) known.args.b.now.term known.args.b.now.ty} known.ranges.b-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-lambda-invariant_of-result-2 {𝓁} : needs.rules-impl-Has-lambda-invariant_of-result-2-goal {𝓁}
+rules-impl-Has-lambda-invariant_of-result-2 known = record {
+  holds = as_is (lambda grind_qf (as_is {K = has (bind known.in_ok-a.field-0.0 ∷ known.in_ok-a.field-0.1) known.args.b.now.term known.args.b.now.ty} known.ranges.b-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-apply-invariant_of-result {𝓁} : needs.rules-impl-Has-apply-invariant_of-result-goal {𝓁}
+rules-impl-Has-apply-invariant_of-result known = record {
+  holds = as_is (apply (as_is {K = has known.args.f.now.list known.args.f.now.term (pi known.in_ok-domain.field-0.0 known.in_ok-domain.field-0.1)} known.ranges.f-invariant.holds grind_qf) (as_is {K = has known.args.f.now.list known.args.a.now.term known.in_ok-domain.field-0.0} known.ranges.a-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-extent-invariant_of-result-2 {𝓁} : needs.rules-impl-Has-extent-invariant_of-result-2-goal {𝓁}
+rules-impl-Has-extent-invariant_of-result-2 known = record {
+  holds = as_is (extent grind_qf grind_qf (as_is {K = has known.args.a.now.list known.args.a.now.term known.args.a.now.ty} known.ranges.a-invariant.holds grind_qf) (as_is {K = has known.args.a.now.list known.args.face.now.term (leaf cofs)} known.ranges.face-invariant.holds grind_qf) (as_is {K = has (given known.args.face.now.term ∷ known.args.a.now.list) known.args.u.now.term known.args.a.now.term} known.ranges.u-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-inside-invariant_of-result-2 {𝓁} : needs.rules-impl-Has-inside-invariant_of-result-2-goal {𝓁}
+rules-impl-Has-inside-invariant_of-result-2 known = record {
+  holds = as_is (inside (as_is {K = has known.args.ty.now.list (sub known.in_ok-a.field-0.0 known.in_ok-a.field-0.1 known.in_ok-a.field-0.2) (leaf sort)} known.ranges.ty-invariant.holds grind_qf) (as_is {K = has known.args.ty.now.list known.args.t.now.term known.in_ok-a.field-0.0} known.ranges.t-invariant.holds grind_qf) (as_is {K = same (given known.in_ok-a.field-0.1 ∷ known.args.ty.now.list) known.args.t.now.term known.in_ok-a.field-0.2 known.in_ok-a.field-0.0} known.ranges.equal-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-outside-invariant_of-result-2 {𝓁} : needs.rules-impl-Has-outside-invariant_of-result-2-goal {𝓁}
+rules-impl-Has-outside-invariant_of-result-2 known = record {
+  holds = as_is (outside (as_is {K = has known.args.self.now.list known.args.self.now.term (sub known.in_ok-a.field-0.0 known.in_ok-a.field-0.1 known.in_ok-a.field-0.2)} known.ranges.self-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-cases-invariant_of-result {𝓁} : needs.rules-impl-Has-cases-invariant_of-result-goal {𝓁}
+rules-impl-Has-cases-invariant_of-result known = record {
+  holds = as_is (cases (as_is {K = holds known.args.either.now.list (two either known.in_ok-a.field-0.0 known.in_ok-a.field-0.1)} known.ranges.either-invariant.holds grind_qf) (as_is {K = has (given known.in_ok-a.field-0.0 ∷ known.args.either.now.list) known.args.one.now.term known.args.one.now.ty} known.ranges.one-invariant.holds grind_qf) (as_is {K = has (given known.in_ok-a.field-0.1 ∷ known.args.either.now.list) known.args.one.now.term known.args.one.now.ty} known.ranges.other-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-absurd-invariant_of-result {𝓁} : needs.rules-impl-Has-absurd-invariant_of-result-goal {𝓁}
+rules-impl-Has-absurd-invariant_of-result known = record {
+  holds = as_is (absurd {t = known.args.t.now} (as_is {K = holds known.args.no.now.list (leaf bottom)} known.ranges.no-invariant.holds grind_qf) grind_qf grind_qf (as_is {K = has known.args.no.now.list known.args.a.now.term known.args.a.now.ty} known.ranges.a-invariant.holds grind_qf) grind_qf) grind_qf;
+}
+
+pub rules-impl-Has-absurd_form-invariant_of-result-2 {𝓁} : needs.rules-impl-Has-absurd_form-invariant_of-result-2-goal {𝓁}
+rules-impl-Has-absurd_form-invariant_of-result-2 known = record {
+  holds = as_is (absurd_form {K = known.args.k.now} (as_is {K = holds known.args.no.now.list (leaf bottom)} known.ranges.no-invariant.holds grind_qf) grind_qf) grind_qf;
+}
+
+pub rules-impl-Has-convert-invariant_of-result {𝓁} : needs.rules-impl-Has-convert-invariant_of-result-goal {𝓁}
+rules-impl-Has-convert-invariant_of-result known = record {
+  holds = as_is (convert grind_qf known.ranges.self-invariant.holds (as_is {K = same known.args.self.now.list known.args.self.now.ty known.args.to.now.right known.args.to.now.ty} known.ranges.to-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-moved-invariant_of-result {𝓁} : needs.rules-impl-Has-moved-invariant_of-result-goal {𝓁}
+rules-impl-Has-moved-invariant_of-result known = record {
+  holds = as_is (move known.ranges.by-invariant.holds (as_is {K = has known.args.by.now.from known.args.self.now.term known.args.self.now.ty} known.ranges.self-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-instance-invariant_of-result {𝓁} : needs.rules-impl-Has-instance-invariant_of-result-goal {𝓁}
+rules-impl-Has-instance-invariant_of-result known = record {
+  holds = as_is (instance known.args.ls.now known.ranges.self-invariant.holds) grind_qf;
+}
+
+pub rules-impl-Has-constant-invariant_of-result {𝓁} : needs.rules-impl-Has-constant-invariant_of-result-goal {𝓁}
+rules-impl-Has-constant-invariant_of-result known = record {
+  holds = as_is (constant known.args.ls.now grind_qf known.ranges.context-invariant.holds (as_is {K = has [] known.args.body.now.term known.args.body.now.ty} known.ranges.body-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-symbol-invariant_of-result-3 {𝓁} : needs.rules-impl-Has-symbol-invariant_of-result-3-goal {𝓁}
+rules-impl-Has-symbol-invariant_of-result-3 known = record {
+  holds = as_is (symbols known.args.n grind_qf known.ranges.context-invariant.holds (as_is {K = has [] known.args.bound.now.term (leaf cofs)} known.ranges.bound-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Has-sealed-invariant_of-result-2 {𝓁} : needs.rules-impl-Has-sealed-invariant_of-result-2-goal {𝓁}
+rules-impl-Has-sealed-invariant_of-result-2 known = record {
+  holds = as_is (seal known.args.n known.args.ls.now grind_qf known.ranges.context-invariant.holds (as_is {K = has [] (sub known.in_ok-a.field-0.0 known.in_ok-a.field-0.1 known.in_ok-a.field-0.2) (leaf sort)} known.ranges.seal-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-beta-invariant_of-result {𝓁} : needs.rules-impl-Same-beta-invariant_of-result-goal {𝓁}
+rules-impl-Same-beta-invariant_of-result known = record {
+  holds = as_is (beta grind_qf (as_is {K = has (bind known.in_ok-domain.field-0.0 ∷ known.in_ok-domain.field-0.1) known.args.b.now.term known.args.b.now.ty} known.ranges.b-invariant.holds grind_qf) (as_is {K = has known.in_ok-domain.field-0.1 known.args.a.now.term known.in_ok-domain.field-0.0} known.ranges.a-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-eta-invariant_of-result {𝓁} : needs.rules-impl-Same-eta-invariant_of-result-goal {𝓁}
+rules-impl-Same-eta-invariant_of-result known = record {
+  holds = as_is (eta (as_is {K = has known.args.f.now.list known.args.f.now.term (pi known.in_ok-domain.field-0.0 known.in_ok-domain.field-0.1)} known.ranges.f-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-reflexive-invariant_of-result {𝓁} : needs.rules-impl-Same-reflexive-invariant_of-result-goal {𝓁}
+rules-impl-Same-reflexive-invariant_of-result known = record {
+  holds = as_is (reflexive known.ranges.t-invariant.holds) grind_qf;
+}
+
+pub rules-impl-Same-symmetric-invariant_of-result {𝓁} : needs.rules-impl-Same-symmetric-invariant_of-result-goal {𝓁}
+rules-impl-Same-symmetric-invariant_of-result known = record {
+  holds = as_is (symmetric known.ranges.self-invariant.holds) grind_qf;
+}
+
+pub rules-impl-Same-transitive-invariant_of-result {𝓁} : needs.rules-impl-Same-transitive-invariant_of-result-goal {𝓁}
+rules-impl-Same-transitive-invariant_of-result known = record {
+  holds = as_is (transitive known.ranges.self-invariant.holds (as_is {K = same known.args.self.now.list known.args.self.now.right known.args.then.now.right known.args.self.now.ty} known.ranges.then-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-convert-invariant_of-result {𝓁} : needs.rules-impl-Same-convert-invariant_of-result-goal {𝓁}
+rules-impl-Same-convert-invariant_of-result known = record {
+  holds = as_is (convert_same grind_qf known.ranges.self-invariant.holds (as_is {K = same known.args.self.now.list known.args.self.now.ty known.args.to.now.right known.args.to.now.ty} known.ranges.to-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-widened-invariant_of-result-2 {𝓁} : needs.rules-impl-Same-widened-invariant_of-result-2-goal {𝓁}
+rules-impl-Same-widened-invariant_of-result-2 known = record {
+  holds = as_is (widen_same (as_is {K = same known.args.self.now.list known.args.self.now.left known.args.self.now.right (type known.in_ok-type_level.field-0)} known.ranges.self-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-moved-invariant_of-result {𝓁} : needs.rules-impl-Same-moved-invariant_of-result-goal {𝓁}
+rules-impl-Same-moved-invariant_of-result known = record {
+  holds = as_is (move_same known.ranges.by-invariant.holds (as_is {K = same known.args.by.now.from known.args.self.now.left known.args.self.now.right known.args.self.now.ty} known.ranges.self-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-reflect-invariant_of-result-2 {𝓁} : needs.rules-impl-Same-reflect-invariant_of-result-2-goal {𝓁}
+rules-impl-Same-reflect-invariant_of-result-2 known = record {
+  holds = as_is (reflect (as_is {K = holds known.args.it.now.list (two equal known.in_ok-left.field-0.0 known.in_ok-left.field-0.1)} known.ranges.it-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-entail-invariant_of-result-2 {𝓁} : needs.rules-impl-Same-entail-invariant_of-result-2-goal {𝓁}
+rules-impl-Same-entail-invariant_of-result-2 known = record {
+  holds = as_is (entail (as_is {K = has known.args.a.now.list known.args.a.now.term (leaf cofs)} known.ranges.a-invariant.holds grind_qf) (as_is {K = has known.args.a.now.list known.args.b.now.term (leaf cofs)} known.ranges.b-invariant.holds grind_qf) (as_is {K = holds (given known.args.a.now.term ∷ known.args.a.now.list) known.args.b.now.term} known.ranges.there-invariant.holds grind_qf) (as_is {K = holds (given known.args.b.now.term ∷ known.args.a.now.list) known.args.a.now.term} known.ranges.back-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-proofs-invariant_of-result-2 {𝓁} : needs.rules-impl-Same-proofs-invariant_of-result-2-goal {𝓁}
+rules-impl-Same-proofs-invariant_of-result-2 known = record {
+  holds = as_is (same_proofs (as_is {K = same known.args.a.now.list known.args.a.now.left known.args.a.now.right (leaf cofs)} known.ranges.a-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-product-invariant_of-result-2 {𝓁} : needs.rules-impl-Same-product-invariant_of-result-2-goal {𝓁}
+rules-impl-Same-product-invariant_of-result-2 known = record {
+  holds = as_is (same_product (as_is {K = same known.args.a.now.list known.args.a.now.left known.args.a.now.right (type known.in_ok-type_level.field-0)} known.ranges.a-invariant.holds grind_qf) (as_is {K = same (bind known.args.a.now.left ∷ known.args.a.now.list) known.args.b.now.left known.args.b.now.right (type known.in_ok-type_level-2.field-0)} known.ranges.b-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-form_product-invariant_of-result-3 {𝓁} : needs.rules-impl-Same-form_product-invariant_of-result-3-goal {𝓁}
+rules-impl-Same-form_product-invariant_of-result-3 known = record {
+  holds = as_is (same_form_product grind_qf grind_qf grind_qf grind_qf (as_is {K = same known.args.a.now.list known.args.a.now.left known.args.a.now.right known.args.a.now.ty} known.ranges.a-invariant.holds grind_qf) (as_is {K = same (bind known.args.a.now.left ∷ known.args.a.now.list) known.args.b.now.left known.args.b.now.right known.args.b.now.ty} known.ranges.b-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-lambda-invariant_of-result-2 {𝓁} : needs.rules-impl-Same-lambda-invariant_of-result-2-goal {𝓁}
+rules-impl-Same-lambda-invariant_of-result-2 known = record {
+  holds = as_is (same_lambda grind_qf (as_is {K = same (bind known.in_ok-a.field-0.0 ∷ known.in_ok-a.field-0.1) known.args.b.now.left known.args.b.now.right known.args.b.now.ty} known.ranges.b-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-apply-invariant_of-result {𝓁} : needs.rules-impl-Same-apply-invariant_of-result-goal {𝓁}
+rules-impl-Same-apply-invariant_of-result known = record {
+  holds = as_is (same_apply (as_is {K = same known.args.f.now.list known.args.f.now.left known.args.f.now.right (pi known.in_ok-domain.field-0.0 known.in_ok-domain.field-0.1)} known.ranges.f-invariant.holds grind_qf) (as_is {K = same known.args.f.now.list known.args.a.now.left known.args.a.now.right known.in_ok-domain.field-0.0} known.ranges.a-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-extent-invariant_of-result-2 {𝓁} : needs.rules-impl-Same-extent-invariant_of-result-2-goal {𝓁}
+rules-impl-Same-extent-invariant_of-result-2 known = record {
+  holds = as_is (same_extent grind_qf (as_is {K = has known.args.ty.now.list (sub known.in_ok-own.field-0.0 known.in_ok-own.field-0.1 known.in_ok-own.field-0.2) (leaf sort)} known.ranges.ty-invariant.holds grind_qf) (as_is {K = same known.args.ty.now.list known.in_ok-own.field-0.0 known.args.a.now.right known.args.a.now.ty} known.ranges.a-invariant.holds grind_qf) (as_is {K = same known.args.ty.now.list known.in_ok-own.field-0.1 known.args.face.now.right (leaf cofs)} known.ranges.face-invariant.holds grind_qf) (as_is {K = same (given known.in_ok-own.field-0.1 ∷ known.args.ty.now.list) known.in_ok-own.field-0.2 known.args.u.now.right known.in_ok-own.field-0.0} known.ranges.u-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-outside_inside-invariant_of-result {𝓁} : needs.rules-impl-Same-outside_inside-invariant_of-result-goal {𝓁}
+rules-impl-Same-outside_inside-invariant_of-result known = record {
+  holds = as_is (outs_ins (as_is {K = has known.args.it.now.list (ins known.args.t.now.term) (sub known.in_ok-a.field-0.0 known.in_ok-a.field-0.1 known.in_ok-a.field-0.2)} known.ranges.it-invariant.holds grind_qf) (as_is {K = has known.args.it.now.list known.args.t.now.term known.in_ok-a.field-0.0} known.ranges.t-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-inside_outside-invariant_of-result {𝓁} : needs.rules-impl-Same-inside_outside-invariant_of-result-goal {𝓁}
+rules-impl-Same-inside_outside-invariant_of-result known = record {
+  holds = as_is (ins_outs (as_is {K = has known.args.t.now.list known.args.t.now.term (sub known.in_ok-extent_parts.field-0.0 known.in_ok-extent_parts.field-0.1 known.in_ok-extent_parts.field-0.2)} known.ranges.t-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-face-invariant_of-result-2 {𝓁} : needs.rules-impl-Same-face-invariant_of-result-2-goal {𝓁}
+rules-impl-Same-face-invariant_of-result-2 known = record {
+  holds = as_is (face (as_is {K = has known.args.t.now.list known.args.t.now.term (sub known.in_ok-a.field-0.0 known.in_ok-a.field-0.1 known.in_ok-a.field-0.2)} known.ranges.t-invariant.holds grind_qf) (as_is {K = holds known.args.t.now.list known.in_ok-a.field-0.1} known.ranges.truth-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-inside-invariant_of-result-2 {𝓁} : needs.rules-impl-Same-inside-invariant_of-result-2-goal {𝓁}
+rules-impl-Same-inside-invariant_of-result-2 known = record {
+  holds = as_is (same_inside (as_is {K = has known.args.it.now.list (ins known.args.equal.now.left) (sub known.in_ok-a.field-0.0 known.in_ok-a.field-0.1 known.in_ok-a.field-0.2)} known.ranges.it-invariant.holds grind_qf) (as_is {K = same known.args.it.now.list known.args.equal.now.left known.args.equal.now.right known.in_ok-a.field-0.0} known.ranges.equal-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-outside-invariant_of-result {𝓁} : needs.rules-impl-Same-outside-invariant_of-result-goal {𝓁}
+rules-impl-Same-outside-invariant_of-result known = record {
+  holds = as_is (same_outside (as_is {K = same known.args.self.now.list known.args.self.now.left known.args.self.now.right (sub known.in_ok-a.field-0.0 known.in_ok-a.field-0.1 known.in_ok-a.field-0.2)} known.ranges.self-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-delta-invariant_of-result {𝓁} : needs.rules-impl-Same-delta-invariant_of-result-goal {𝓁}
+rules-impl-Same-delta-invariant_of-result known = record {
+  holds = as_is (delta known.args.ls.now grind_qf known.ranges.context-invariant.holds (as_is {K = has [] known.args.body.now.term known.args.body.now.ty} known.ranges.body-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-unseal-invariant_of-result-2 {𝓁} : needs.rules-impl-Same-unseal-invariant_of-result-2-goal {𝓁}
+rules-impl-Same-unseal-invariant_of-result-2 known = record {
+  holds = as_is (unseal known.args.n known.args.ls.now grind_qf (as_is {K = has [] (sub known.in_ok-a.field-0.0 known.in_ok-a.field-0.1 known.in_ok-a.field-0.2) (leaf sort)} known.ranges.seal-invariant.holds grind_qf) (as_is {K = holds known.args.truth.now.list known.in_ok-a.field-0.1} known.ranges.truth-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-cases-invariant_of-result {𝓁} : needs.rules-impl-Same-cases-invariant_of-result-goal {𝓁}
+rules-impl-Same-cases-invariant_of-result known = record {
+  holds = as_is (cases_same (as_is {K = holds known.args.either.now.list (two either known.in_ok-a.field-0.0 known.in_ok-a.field-0.1)} known.ranges.either-invariant.holds grind_qf) (as_is {K = same (given known.in_ok-a.field-0.0 ∷ known.args.either.now.list) known.args.one.now.left known.args.one.now.right known.args.one.now.ty} known.ranges.one-invariant.holds grind_qf) (as_is {K = same (given known.in_ok-a.field-0.1 ∷ known.args.either.now.list) known.args.one.now.left known.args.one.now.right known.args.one.now.ty} known.ranges.other-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-absurd-invariant_of-result {𝓁} : needs.rules-impl-Same-absurd-invariant_of-result-goal {𝓁}
+rules-impl-Same-absurd-invariant_of-result known = record {
+  holds = as_is (absurd_same (as_is {K = holds known.args.no.now.list (leaf bottom)} known.ranges.no-invariant.holds grind_qf) grind_qf (as_is {K = has known.args.no.now.list known.args.t.now.term known.args.t.now.ty} known.ranges.t-invariant.holds grind_qf) (as_is {K = has known.args.no.now.list known.args.u.now.term known.args.t.now.ty} known.ranges.u-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Same-absurd_forms-invariant_of-result-2 {𝓁} : needs.rules-impl-Same-absurd_forms-invariant_of-result-2-goal {𝓁}
+rules-impl-Same-absurd_forms-invariant_of-result-2 known = record {
+  holds = as_is (absurd_forms (as_is {K = holds known.args.no.now.list (leaf bottom)} known.ranges.no-invariant.holds grind_qf) grind_qf grind_qf grind_qf grind_qf (as_is {K = has known.args.no.now.list known.args.j.now.term known.args.j.now.ty} known.ranges.j-invariant.holds grind_qf) (as_is {K = has known.args.no.now.list known.args.k.now.term known.args.k.now.ty} known.ranges.k-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Moves-stay-invariant_of-result-2 {𝓁} : needs.rules-impl-Moves-stay-invariant_of-result-2-goal {𝓁}
+rules-impl-Moves-stay-invariant_of-result-2 known = record {
+  holds = as_is (stay known.ranges.context-invariant.holds) grind_qf;
+}
+
+pub rules-impl-Moves-rest-invariant_of-result-2 {𝓁} : needs.rules-impl-Moves-rest-invariant_of-result-2-goal {𝓁}
+rules-impl-Moves-rest-invariant_of-result-2 known = record {
+  holds = as_is (rest known.ranges.context-invariant.holds) grind_qf;
+}
+
+pub rules-impl-Moves-weaken-invariant_of-result-then-is_same_list {𝓁} : needs.rules-impl-Moves-weaken-invariant_of-result-then-is_same_list-goal {𝓁}
+rules-impl-Moves-weaken-invariant_of-result-then-is_same_list known = record {
+  holds = as_is (weaken (as_is {K = moves known.args.self.now.from 0 (up known.in-Up.field-0) known.args.self.now.to} known.ranges.self-invariant.holds grind_qf) (as_is {K = ok (bind known.in_ok-list.field-0.0 ∷ known.args.self.now.to)} known.ranges.to-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Moves-pass-invariant_of-result {𝓁} : needs.rules-impl-Moves-pass-invariant_of-result-goal {𝓁}
+rules-impl-Moves-pass-invariant_of-result known = record {
+  holds = as_is (pass known.ranges.self-invariant.holds (as_is {K = ok (given known.in_ok-list.field-0.0 ∷ known.args.self.now.to)} known.ranges.to-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Moves-meet-invariant_of-result {𝓁} : needs.rules-impl-Moves-meet-invariant_of-result-goal {𝓁}
+rules-impl-Moves-meet-invariant_of-result known = record {
+  holds = as_is (meet known.ranges.self-invariant.holds (as_is {K = holds known.args.self.now.to (moved known.args.self.now.k known.args.self.now.map known.args.a.now)} known.ranges.truth-invariant.holds grind_qf)) grind_qf;
+}
+
+pub rules-impl-Moves-outer-invariant_of-result-3 {𝓁} : needs.rules-impl-Moves-outer-invariant_of-result-3-goal {𝓁}
+rules-impl-Moves-outer-invariant_of-result-3 known = record {
+  holds = as_is (outer known.ranges.to-invariant.holds) grind_qf;
+}
+
+pub rules-impl-Moves-put-invariant_of-result-2 {𝓁} : needs.rules-impl-Moves-put-invariant_of-result-2-goal {𝓁}
+rules-impl-Moves-put-invariant_of-result-2 known = record {
+  holds = as_is (put known.ranges.a-invariant.holds) grind_qf;
+}
+
+pub rules-impl-Moves-under-invariant_of-result {𝓁} : needs.rules-impl-Moves-under-invariant_of-result-goal {𝓁}
+rules-impl-Moves-under-invariant_of-result known = record {
+  holds = as_is (under grind_qf known.ranges.self-invariant.holds (as_is {K = has known.args.self.now.from known.args.a.now.term known.args.a.now.ty} known.ranges.a-invariant.holds grind_qf)) grind_qf;
+}

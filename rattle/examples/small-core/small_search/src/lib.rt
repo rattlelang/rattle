@@ -1,0 +1,13 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Looks for proofs. Nothing here is trusted: a mistake can only lose a proof, since just `small_core` makes one.
+
+mod check;
+mod compare;
+mod nodes;
+mod read;
+mod reduce;
+mod world;
+
+pub use check::{Answer, check, check_as, offer_open};

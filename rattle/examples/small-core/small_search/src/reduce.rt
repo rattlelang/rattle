@@ -1,0 +1,337 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Takes a term to a form at its head, with the equation that says so. `None` for an equation means no change.
+
+use crate::nodes::{Global, How, Kind, Last, Node, Search, typed};
+use small_core::levels::Levels;
+use small_core::rules::{Has, Same};
+use std::rc::Rc;
+
+pub type Equal = Option<Rc<Same>>;
+
+pub fn equation(d: &Rc<Node>, equal: &Equal) -> Rc<Same> {
+    match equal {
+        Some(it) => it.clone(),
+        None => Rc::new(Same::reflexive(&d.has)),
+    }
+}
+
+impl Search {
+    /// Reduces without unfolding a definition at the head. The equation is at `d`'s own type.
+    pub fn reduce(&mut self, d: &Rc<Node>) -> Option<(Rc<Node>, Equal)> {
+        if d.form {
+            return Some((self.open(d)?, None));
+        }
+        let kept = d.reduced.borrow().clone();
+        if kept.is_some() {
+            return kept;
+        }
+        self.step()?;
+        self.depth = self.depth.checked_sub(1)?;
+        let found = self.find_reduced(d);
+        self.depth += 1;
+        let (it, equal) = found?;
+        d.reduced.replace(Some((it.clone(), equal.clone())));
+        self.opened.push(d.clone());
+        Some((it, equal))
+    }
+
+    fn find_reduced(&mut self, d: &Rc<Node>) -> Option<(Rc<Node>, Equal)> {
+        let open = self.open(d)?;
+        match &open.how {
+            How::App(f, a) => {
+                let (g, equal) = self.reduce(f)?;
+                self.reduce_call(d, f, a, &g, equal)
+            }
+            How::Outs(t) => {
+                let (g, equal) = self.reduce(t)?;
+                self.reduce_outside(d, t, &g, equal)
+            }
+            How::Constant(global, ls) => match global.kind {
+                Kind::Seal => self.unsealed(&open, global, ls),
+                _ => Some((open, None)),
+            },
+            _ => Some((open, None)),
+        }
+    }
+
+    /// A sealed constant is its body where its cofibration is true.
+    fn unsealed(&mut self, d: &Rc<Node>, global: &Rc<Global>, ls: &Rc<Levels>) -> Option<(Rc<Node>, Equal)> {
+        if self.world(&d.scope)?.is_none() {
+            return Some((d.clone(), None));
+        }
+        let seal = self.body_node(global)?;
+        let How::Sub(_, face, u) = &seal.how else {
+            return None;
+        };
+        let there = self.outer(&d.scope);
+        let face_there = self.moved(face, &there)?;
+        let Some(truth) = self.truth(&face_there) else {
+            return Some((d.clone(), None));
+        };
+        let equal = Rc::new(Same::unseal(global.number, &global.has, ls, &truth)?);
+        let empty = self.empty.clone();
+        let own = self.instance(face, ls, &empty);
+        let inner = self.assume(&empty, &own)?;
+        let u = self.instance(u, ls, &inner);
+        let step = self.meet(&there, &own, &truth)?;
+        let next = self.moved(&u, &step)?;
+        self.then(d, Some(equal), &next)
+    }
+
+    /// `d` equals `next`, which is reduced in turn.
+    fn then(&mut self, d: &Rc<Node>, equal: Equal, next: &Rc<Node>) -> Option<(Rc<Node>, Equal)> {
+        let ty = self.type_of(d)?;
+        let next_ty = self.type_of(next)?;
+        let (end, rest) = self.reduce(next)?;
+        let rest = match rest {
+            Some(it) => Some(self.equal_at(&it, Some(&next_ty), &ty)?),
+            None => None,
+        };
+        let equal = match equal {
+            Some(it) => Some(self.equal_at(&it, Some(&next_ty), &ty)?),
+            None => None,
+        };
+        Some((end, self.chain(equal, rest)?))
+    }
+
+    /// `d` is `out_s t`, and `g` is what `t` equals.
+    pub fn reduce_outside(&mut self, d: &Rc<Node>, t: &Rc<Node>, g: &Rc<Node>, equal: Equal) -> Option<(Rc<Node>, Equal)> {
+        let own = self.type_of(t)?;
+        let (sub, _) = self.whole(&own)?;
+        let How::Sub(a, face, u) = &sub.how else {
+            return None;
+        };
+        let ty = self.type_of(d)?;
+        let first = match &equal {
+            Some(it) => {
+                let it = self.equal_at(it, Some(&own), &sub)?;
+                Some(self.equal_at(&Rc::new(it.outside()?), Some(a), &ty)?)
+            }
+            None => None,
+        };
+        let g = self.at(g, &sub)?;
+        if let How::Ins(x) = &self.open(&g)?.how {
+            let x = self.at(x, a)?;
+            let equal = Rc::new(Same::outside_inside(&g.has, &x.has)?);
+            let equal = self.equal_at(&equal, Some(a), &ty)?;
+            let all = self.chain(first, Some(equal))?;
+            return self.then(d, all, &x);
+        }
+        if let Some(truth) = self.truth(face) {
+            let equal = Rc::new(Same::face(&g.has, &truth)?);
+            let equal = self.equal_at(&equal, Some(a), &ty)?;
+            let all = self.chain(first, Some(equal))?;
+            let rest = self.climb(&d.scope, &d.scope)?;
+            let step = self.meet(&rest, face, &truth)?;
+            let next = self.moved(u, &step)?;
+            return self.then(d, all, &next);
+        }
+        if first.is_none() {
+            return Some((self.open(d)?, None));
+        }
+        Some((self.outside(&g)?, first))
+    }
+
+    /// `t` has a subtype in sight as its type.
+    pub fn outside(&mut self, t: &Rc<Node>) -> Option<Rc<Node>> {
+        Some(crate::nodes::node(&t.scope, t.has.outside()?, How::Outs(t.clone())))
+    }
+
+    /// `d` is `f a`, and `g` is what `f` equals.
+    pub fn reduce_call(&mut self, d: &Rc<Node>, f: &Rc<Node>, a: &Rc<Node>, g: &Rc<Node>, equal: Equal) -> Option<(Rc<Node>, Equal)> {
+        let ty = self.type_of(d)?;
+        let first = match &equal {
+            Some(it) => {
+                let (f_equal, a_there) = self.as_call(f, a, it)?;
+                let it = Rc::new(Same::apply(&*f_equal, &Same::reflexive(&a_there.has))?);
+                let open = self.open(d)?;
+                let own = self.type_of(&open)?;
+                Some(self.equal_at(&it, Some(&own), &ty)?)
+            }
+            None => None,
+        };
+        match &g.how {
+            How::Lam(b) => {
+                let domain = b.scope.domain()?;
+                let a = self.at(a, &domain)?;
+                let beta = Rc::new(Same::beta(&b.has, &a.has)?);
+                let put = self.put(&a);
+                let next = self.moved(b, &put)?;
+                let next_ty = self.type_of(&next)?;
+                let (end, rest) = self.reduce(&next)?;
+                let then = self.chain(Some(beta), rest)?;
+                let then = self.equal_at(&equation(&next, &then), Some(&next_ty), &ty)?;
+                Some((end, self.chain(first, Some(then))?))
+            }
+            _ => {
+                if first.is_none() {
+                    return Some((self.open(d)?, None));
+                }
+                let f_ty = self.type_of(f)?;
+                let g = self.at(g, &f_ty)?;
+                let (g, a) = self.as_function(&g, a)?;
+                Some((self.apply(&g, &a)?, first))
+            }
+        }
+    }
+
+    pub fn chain(&mut self, one: Equal, other: Equal) -> Option<Equal> {
+        Some(match (one, other) {
+            (Some(one), Some(other)) => Some(Rc::new(one.transitive(&*other)?)),
+            (Some(one), None) => Some(one),
+            (None, other) => other,
+        })
+    }
+
+    /// `f` with a product in sight as its type, and `a` at its domain.
+    pub fn as_function(&mut self, f: &Rc<Node>, a: &Rc<Node>) -> Option<(Rc<Node>, Rc<Node>)> {
+        let ty = self.type_of(f)?;
+        let (product, _) = self.whole(&ty)?;
+        let f = self.at(f, &product)?;
+        match &product.how {
+            How::Pi(domain, _) => {
+                let a = self.at(a, domain)?;
+                Some((f, a))
+            }
+            _ => None,
+        }
+    }
+
+    fn as_call(&mut self, f: &Rc<Node>, a: &Rc<Node>, equal: &Rc<Same>) -> Option<(Rc<Same>, Rc<Node>)> {
+        let ty = self.type_of(f)?;
+        let (product, _) = self.whole(&ty)?;
+        let equal = self.equal_at(equal, Some(&ty), &product)?;
+        match &product.how {
+            How::Pi(domain, _) => Some((equal, self.at(a, domain)?)),
+            _ => None,
+        }
+    }
+
+    /// The equation at the type `to`. `from` is its own type, if the two may differ by more than spelling.
+    pub fn equal_at(&mut self, equal: &Rc<Same>, from: Option<&Rc<Node>>, to: &Rc<Node>) -> Option<Rc<Same>> {
+        if Rc::ptr_eq(equal.ty(), to.has.term()) {
+            return Some(equal.clone());
+        }
+        if let Some(it) = equal.respelled(equal.left(), equal.right(), to.has.term()) {
+            return Some(Rc::new(it));
+        }
+        let types = self.otherwise_alike(from?, to)?;
+        Some(Rc::new(equal.convert(&*types)?))
+    }
+
+    /// The node at the type `ty`.
+    pub fn at(&mut self, d: &Rc<Node>, ty: &Rc<Node>) -> Option<Rc<Node>> {
+        if let Some(it) = self.spelled(d, ty) {
+            return Some(it);
+        }
+        self.step()?;
+        let own = self.type_of(d)?;
+        // Two universes that aren't spelled the same are not equal, and their own types would only be larger ones.
+        if let (How::Type(_), How::Type(_)) = (&self.open(&own)?.how, &self.open(ty)?.how) {
+            return None;
+        }
+        let types = self.otherwise_alike(&own, ty)?;
+        let has: Has = d.has.convert(&*types)?;
+        let has = has.respelled(has.term(), ty.has.term())?;
+        Some(typed(&d.scope, has, How::At(d.clone()), ty))
+    }
+
+    /// Reduces, and unfolds definitions at the head until none is left.
+    pub fn whole(&mut self, d: &Rc<Node>) -> Option<(Rc<Node>, Equal)> {
+        let (mut it, mut equal) = self.reduce(d)?;
+        if d.form {
+            return Some((it, equal));
+        }
+        let ty = self.type_of(d)?;
+        while let Some((next, more)) = self.unfolded(&it)? {
+            let own = self.type_of(&it)?;
+            let more = self.equal_at(&more, Some(&own), &ty)?;
+            equal = self.chain(equal, Some(more))?;
+            it = next;
+        }
+        Some((it, equal))
+    }
+
+    /// Unfolds the definition at the head of a reduced term, and reduces again. The equation is at `d`'s own type.
+    pub fn unfolded(&mut self, d: &Rc<Node>) -> Option<Option<(Rc<Node>, Rc<Same>)>> {
+        self.step()?;
+        match &d.how {
+            How::Constant(global, ls) => {
+                let Kind::Definition = global.kind else {
+                    return Some(None);
+                };
+                let delta = Rc::new(Same::delta(&d.scope.context, &global.has, ls)?);
+                let body = self.body_node(global)?;
+                let body = self.placed(&body, ls, &d.scope)?;
+                let (end, rest) = self.reduce(&body)?;
+                let ty = self.type_of(d)?;
+                let all = self.chain(Some(delta), rest)?;
+                Some(Some((end, self.equal_at(&equation(d, &all), None, &ty)?)))
+            }
+            How::App(f, a) => {
+                let f = self.open(f)?;
+                match self.unfolded(&f)? {
+                    Some((g, equal)) => {
+                        let (end, all) = self.reduce_call(d, &f, a, &g, Some(equal))?;
+                        Some(Some((end, all?)))
+                    }
+                    None => Some(None),
+                }
+            }
+            How::Outs(t) => {
+                let t = self.open(t)?;
+                match self.unfolded(&t)? {
+                    Some((g, equal)) => {
+                        let (end, all) = self.reduce_outside(d, &t, &g, Some(equal))?;
+                        Some(Some((end, all?)))
+                    }
+                    None => Some(None),
+                }
+            }
+            _ => Some(None),
+        }
+    }
+
+    /// The definition at the head, by its number.
+    pub fn head(&mut self, d: &Rc<Node>) -> Option<u32> {
+        let mut at = d.clone();
+        loop {
+            let next = match &at.how {
+                How::Constant(global, _) => match global.kind {
+                    Kind::Definition => return Some(global.number),
+                    _ => return None,
+                },
+                How::App(f, _) => self.open(f)?,
+                How::Outs(t) => self.open(t)?,
+                _ => return None,
+            };
+            at = next;
+        }
+    }
+
+    /// A type at a universe in sight, or what has the type `sort`.
+    pub fn in_sort(&mut self, d: &Rc<Node>) -> Option<Rc<Node>> {
+        if d.form {
+            return Some(d.clone());
+        }
+        let ty = self.type_of(d)?;
+        if let How::Type(_) = &ty.how {
+            return Some(d.clone());
+        }
+        let (universe, _) = self.whole(&ty)?;
+        match &universe.how {
+            How::Type(_) => self.at(d, &universe),
+            _ => None,
+        }
+    }
+
+    /// The hypothesis that was added last.
+    pub fn last_face(&self, d: &Rc<Node>) -> Option<Rc<Node>> {
+        match &d.scope.last {
+            Last::Given(face, _) => Some(face.clone()),
+            _ => None,
+        }
+    }
+}

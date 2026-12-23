@@ -1,0 +1,11 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+pub mod Terms
+pub mod Types
+pub mod Unique
+pub mod Universes
+pub mod Meaning
+pub mod Functions
+pub mod Shape
+pub mod Sound

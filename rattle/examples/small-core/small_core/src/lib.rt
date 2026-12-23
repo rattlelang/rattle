@@ -1,0 +1,13 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A core of judgments for functions, universes, cofibrations, subtypes and seals. Each has a proof in its type that
+//! AnTT's rules allow it.
+
+pub mod levels;
+pub mod terms;
+pub mod parts;
+pub mod stands;
+pub mod rules;
+pub mod format;
+pub mod claim;

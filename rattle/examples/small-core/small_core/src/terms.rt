@@ -1,0 +1,283 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A clause sees a term without its unfinished work: `Moved` and `Inst` are what they will become.
+
+use crate::levels::{Level, Levels, are_same_levels, is_same_level, levels_inst};
+use std::marker::Model;
+use std::rc::Rc;
+
+/// What stands alone. No term of AnTT is a `Sort`: it's the type that 𝕀, 𝔽, `[φ]` and forms have here.
+#[derive(Drop, Clone, Copy)]
+pub enum Leaf {
+    Dims,
+    Zero,
+    One,
+    Cofs,
+    Top,
+    Bottom,
+    Star,
+    Sort,
+}
+
+impl Model for Leaf {
+    ghost Value = { specs.Leaf };
+    ghost Dims = { specs.dims };
+    ghost Zero = { specs.zero_end };
+    ghost One = { specs.one_end };
+    ghost Cofs = { specs.cofs };
+    ghost Top = { specs.top };
+    ghost Bottom = { specs.bottom };
+    ghost Star = { specs.star };
+    ghost Sort = { specs.sort };
+}
+
+#[derive(Drop, Clone, Copy)]
+pub enum Op {
+    Equal,
+    Both,
+    Either,
+}
+
+impl Model for Op {
+    ghost Value = { specs.Op };
+    ghost Equal = { specs.equal };
+    ghost Both = { specs.both };
+    ghost Either = { specs.either };
+}
+
+#[derive(Drop)]
+pub enum Term {
+    Var(u32),
+    Type(Rc<Level>),
+    Pi(Rc<Term>, Rc<Term>),
+    Lam(Rc<Term>),
+    /// Over 𝕀, 𝔽 or `[φ]`, which stands first.
+    LamAt(Rc<Term>, Rc<Term>),
+    App(Rc<Term>, Rc<Term>),
+    /// Its type, what it stands for, and its levels.
+    Defined(Rc<Term>, Rc<Term>, Rc<Levels>),
+    Leaf(Leaf),
+    Two(Op, Rc<Term>, Rc<Term>),
+    Proof(Rc<Term>),
+    Sub(Rc<Term>, Rc<Term>, Rc<Term>),
+    Ins(Rc<Term>),
+    Outs(Rc<Term>),
+    /// Its number, its type, its cofibration, what it is under that, and its levels.
+    Sealed(u32, Rc<Term>, Rc<Term>, Rc<Term>, Rc<Levels>),
+    /// Its number, and what it makes true.
+    Symbol(u32, Rc<Term>),
+    Moved(Rc<Term>, u32, Map),
+    Inst(Rc<Term>, Rc<Levels>),
+}
+
+impl Model for Term {
+    ghost Value = { specs.Term };
+    ghost Var = { specs.var };
+    ghost Type = { specs.type };
+    ghost Pi = { specs.pi };
+    ghost Lam = { specs.lam };
+    ghost LamAt = { specs.lam_at };
+    ghost App = { specs.app };
+    ghost Defined = { specs.defined };
+    ghost Leaf = { specs.leaf };
+    ghost Two = { specs.two };
+    ghost Proof = { specs.proof };
+    ghost Sub = { specs.sub };
+    ghost Ins = { specs.ins };
+    ghost Outs = { specs.outs };
+    ghost Sealed = { specs.sealed };
+    ghost Symbol = { specs.symbol };
+    ghost Moved = { λ t k m. specs.moved k m t };
+    ghost Inst = { λ t ls. specs.inst ls t };
+}
+
+/// Makes room for so many variables, puts a term for one, or changes nothing.
+#[derive(Drop)]
+pub enum Map {
+    Up(u32),
+    By(Rc<Term>),
+    Keep,
+}
+
+impl Model for Map {
+    ghost Value = { specs.Map };
+    ghost Up = { specs.up };
+    ghost By = { specs.by };
+    ghost Keep = { specs.keep };
+}
+
+pub fn copy(map: &Map) -> Map
+    ensures { result ≡ map.now }
+{
+    match map {
+        Map::Up(n) => Map::Up(*n),
+        Map::By(t) => Map::By(t.clone()),
+        Map::Keep => Map::Keep,
+    }
+}
+
+pub fn moved(t: &Rc<Term>, k: u32, map: &Map) -> Rc<Term>
+    ensures { result ≡ specs.moved k map.now t.now }
+{
+    match map {
+        Map::Keep => t.clone(),
+        _ => Rc::new(Term::Moved(t.clone(), k, copy(map))),
+    }
+}
+
+pub fn subst(t: &Rc<Term>, by: &Rc<Term>) -> Rc<Term>
+    ensures { result ≡ specs.subst 0 by.now t.now }
+{
+    Rc::new(Term::Moved(t.clone(), 0, Map::By(by.clone())))
+}
+
+pub fn weakened(t: &Rc<Term>) -> Rc<Term>
+    ensures { result ≡ specs.shift 0 1 t.now }
+{
+    Rc::new(Term::Moved(t.clone(), 0, Map::Up(1)))
+}
+
+pub fn inst(t: &Rc<Term>, ls: &Rc<Levels>) -> Rc<Term>
+    ensures { result ≡ specs.inst ls.now t.now }
+{
+    Rc::new(Term::Inst(t.clone(), ls.clone()))
+}
+
+/// The same term, with no unfinished work at its head.
+pub fn view(t: &Rc<Term>) -> Option<Rc<Term>>
+    ensures { elim result [ Some it ↦ it ≡ t.now | None ↦ ⊤ ] }
+{
+    match &**t {
+        Term::Moved(inner, k, map) => push(&view(inner)?, *k, map),
+        Term::Inst(inner, ls) => push_levels(&view(inner)?, ls),
+        _ => Some(t.clone()),
+    }
+}
+
+fn push(t: &Rc<Term>, k: u32, map: &Map) -> Option<Rc<Term>>
+    ensures { elim result [ Some it ↦ it ≡ specs.moved k map.now t.now | None ↦ ⊤ ] }
+{
+    Some(Rc::new(match &**t {
+        Term::Var(i) => return push_at(t, *i, k, map),
+        Term::Pi(a, b) => Term::Pi(moved(a, k, map), moved(b, k.checked_add(1)?, map)),
+        Term::Lam(b) => Term::Lam(moved(b, k.checked_add(1)?, map)),
+        Term::LamAt(a, b) => Term::LamAt(moved(a, k, map), moved(b, k.checked_add(1)?, map)),
+        Term::App(f, a) => Term::App(moved(f, k, map), moved(a, k, map)),
+        Term::Two(op, a, b) => Term::Two(*op, moved(a, k, map), moved(b, k, map)),
+        Term::Proof(a) => Term::Proof(moved(a, k, map)),
+        Term::Sub(a, b, c) => Term::Sub(moved(a, k, map), moved(b, k, map), moved(c, k, map)),
+        Term::Ins(a) => Term::Ins(moved(a, k, map)),
+        Term::Outs(a) => Term::Outs(moved(a, k, map)),
+        Term::Type(_) | Term::Defined(..) | Term::Leaf(_) | Term::Sealed(..) | Term::Symbol(..) => return Some(t.clone()),
+        Term::Moved(..) | Term::Inst(..) => return None,
+    }))
+}
+
+fn push_at(t: &Rc<Term>, i: u32, k: u32, map: &Map) -> Option<Rc<Term>>
+    requires { t.now ≡ specs.var i }
+    ensures { elim result [ Some it ↦ it ≡ specs.moved k map.now t.now | None ↦ ⊤ ] }
+{
+    if i < k {
+        return Some(t.clone());
+    }
+    match map {
+        Map::Up(n) => Some(Rc::new(Term::Var(i.checked_add(*n)?))),
+        Map::By(by) => if i == k { view(&moved(by, 0, &Map::Up(k))) } else { Some(Rc::new(Term::Var(i - 1))) },
+        Map::Keep => Some(t.clone()),
+    }
+}
+
+fn push_levels(t: &Rc<Term>, ls: &Rc<Levels>) -> Option<Rc<Term>>
+    ensures { elim result [ Some it ↦ it ≡ specs.inst ls.now t.now | None ↦ ⊤ ] }
+{
+    Some(Rc::new(match &**t {
+        Term::Var(_) | Term::Leaf(_) | Term::Symbol(..) => return Some(t.clone()),
+        Term::Type(l) => Term::Type(Rc::new(Level::Inst(l.clone(), ls.clone()))),
+        Term::Pi(a, b) => Term::Pi(inst(a, ls), inst(b, ls)),
+        Term::Lam(b) => Term::Lam(inst(b, ls)),
+        Term::LamAt(a, b) => Term::LamAt(inst(a, ls), inst(b, ls)),
+        Term::App(f, a) => Term::App(inst(f, ls), inst(a, ls)),
+        Term::Defined(ty, body, ms) => Term::Defined(ty.clone(), body.clone(), levels_inst(ls, ms)),
+        Term::Two(op, a, b) => Term::Two(*op, inst(a, ls), inst(b, ls)),
+        Term::Proof(a) => Term::Proof(inst(a, ls)),
+        Term::Sub(a, b, c) => Term::Sub(inst(a, ls), inst(b, ls), inst(c, ls)),
+        Term::Ins(a) => Term::Ins(inst(a, ls)),
+        Term::Outs(a) => Term::Outs(inst(a, ls)),
+        Term::Sealed(n, a, b, c, ms) => Term::Sealed(*n, a.clone(), b.clone(), c.clone(), levels_inst(ls, ms)),
+        Term::Moved(..) | Term::Inst(..) => return None,
+    }))
+}
+
+/// Whether the two are spelled alike, down to a term that they share. This does no work that was left for later.
+fn is_alike(left: &Rc<Term>, right: &Rc<Term>) -> bool
+    ensures { result ≡ true → left.now ≡ right.now }
+{
+    Rc::ptr_eq(left, right) || match (&**left, &**right) {
+        (Term::Moved(t, k, m), Term::Moved(u, j, n)) => *k == *j && is_alike_map(m, n) && is_alike(t, u),
+        (Term::Inst(t, ls), Term::Inst(u, ms)) => is_alike(t, u) && are_same_levels(ls, ms),
+        _ => false,
+    }
+}
+
+fn is_alike_map(left: &Map, right: &Map) -> bool
+    ensures { result ≡ true → left.now ≡ right.now }
+{
+    match (left, right) {
+        (Map::Up(m), Map::Up(n)) => *m == *n,
+        (Map::By(t), Map::By(u)) => is_alike(t, u),
+        (Map::Keep, Map::Keep) => true,
+        _ => false,
+    }
+}
+
+pub fn is_leaf(left: Leaf, right: Leaf) -> bool
+    ensures { result ≡ true → left ≡ right }
+{
+    match (left, right) {
+        (Leaf::Dims, Leaf::Dims) | (Leaf::Zero, Leaf::Zero) | (Leaf::One, Leaf::One) | (Leaf::Cofs, Leaf::Cofs) => true,
+        (Leaf::Top, Leaf::Top) | (Leaf::Bottom, Leaf::Bottom) | (Leaf::Star, Leaf::Star) | (Leaf::Sort, Leaf::Sort) => true,
+        _ => false,
+    }
+}
+
+pub fn is_op(left: Op, right: Op) -> bool
+    ensures { result ≡ true → left ≡ right }
+{
+    match (left, right) {
+        (Op::Equal, Op::Equal) | (Op::Both, Op::Both) | (Op::Either, Op::Either) => true,
+        _ => false,
+    }
+}
+
+/// Only a yes means anything.
+pub fn is_same(left: &Rc<Term>, right: &Rc<Term>) -> bool
+    ensures { result ≡ true → left.now ≡ right.now }
+{
+    if is_alike(left, right) {
+        return true;
+    }
+    let (Some(one), Some(other)) = (view(left), view(right)) else {
+        return false;
+    };
+    Rc::ptr_eq(&one, &other) || match (&*one, &*other) {
+        (Term::Var(i), Term::Var(j)) => *i == *j,
+        (Term::Type(l), Term::Type(m)) => is_same_level(l, m),
+        (Term::Pi(a, b), Term::Pi(c, d)) => is_same(a, c) && is_same(b, d),
+        (Term::Lam(b), Term::Lam(c)) => is_same(b, c),
+        (Term::LamAt(a, b), Term::LamAt(c, d)) => is_same(a, c) && is_same(b, d),
+        (Term::App(f, a), Term::App(g, b)) => is_same(f, g) && is_same(a, b),
+        (Term::Defined(a, t, ls), Term::Defined(b, u, ms)) => is_same(a, b) && is_same(t, u) && are_same_levels(ls, ms),
+        (Term::Leaf(l), Term::Leaf(m)) => is_leaf(*l, *m),
+        (Term::Two(o, a, b), Term::Two(p, c, d)) => is_op(*o, *p) && is_same(a, c) && is_same(b, d),
+        (Term::Proof(a), Term::Proof(b)) => is_same(a, b),
+        (Term::Sub(a, b, c), Term::Sub(d, e, f)) => is_same(a, d) && is_same(b, e) && is_same(c, f),
+        (Term::Ins(a), Term::Ins(b)) => is_same(a, b),
+        (Term::Outs(a), Term::Outs(b)) => is_same(a, b),
+        (Term::Sealed(m, a, b, c, ls), Term::Sealed(n, d, e, f, ms)) => {
+            *m == *n && is_same(a, d) && is_same(b, e) && is_same(c, f) && are_same_levels(ls, ms)
+        }
+        (Term::Symbol(m, a), Term::Symbol(n, b)) => *m == *n && is_same(a, b),
+        _ => false,
+    }
+}

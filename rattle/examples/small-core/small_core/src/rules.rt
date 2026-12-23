@@ -1,0 +1,705 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! One function for each rule. A judgment's ghost field is its derivation by the rules in `specs/Lib.antt`,
+//! so whoever makes one has to prove that the rules allow it.
+
+use crate::levels::{Level, Levels};
+use crate::parts::{List, abstracted, are_symbols, bound_of, extent_parts, form, is_empty, is_proof, is_same_list, is_sort, is_the, joined_parts};
+use crate::parts::{last, last_given, leaf, leaf_type, list_inst, newest, part_type, product_parts, proved_by, type_at, type_level};
+use crate::stands::{Place, stands};
+use crate::terms::{Leaf, Map, Op, Term, inst, is_same, moved, subst, weakened};
+use std::rc::Rc;
+
+#[derive(Drop)]
+pub struct Context {
+    list: Rc<List>,
+    ghost holds: { specs.Holds (specs.ok list) },
+}
+
+/// `term` has the type `ty`.
+#[derive(Drop)]
+pub struct Has {
+    list: Rc<List>,
+    term: Rc<Term>,
+    ty: Rc<Term>,
+    ghost holds: { specs.Holds (specs.has list term ty) },
+}
+
+/// The cofibration `a` is true: `*` has the type `[a]`.
+#[derive(Drop)]
+pub struct Truth {
+    list: Rc<List>,
+    a: Rc<Term>,
+    ghost holds: { specs.Holds (specs.holds list a) },
+}
+
+/// `left` and `right` are equal at the type `ty`.
+#[derive(Drop)]
+pub struct Same {
+    list: Rc<List>,
+    left: Rc<Term>,
+    right: Rc<Term>,
+    ty: Rc<Term>,
+    ghost holds: { specs.Holds (specs.same list left right ty) },
+}
+
+/// `map`, under the last `k` variables, takes a judgment over `from` to one over `to`.
+#[derive(Drop)]
+pub struct Moves {
+    from: Rc<List>,
+    k: u32,
+    map: Map,
+    to: Rc<List>,
+    ghost holds: { specs.Holds (specs.moves from k map to) },
+}
+
+impl Context {
+    pub fn list(&self) -> &Rc<List> { &self.list }
+
+    pub fn empty() -> Context {
+        Context { list: Rc::new(List::Empty) }
+    }
+
+    pub fn extend(&self, a: &Has) -> Option<Context> {
+        is_sort(&a.ty)?;
+        if !is_same_list(&self.list, &a.list) {
+            return None;
+        }
+        Some(Context { list: Rc::new(List::Bind(a.term.clone(), self.list.clone())) })
+    }
+
+    pub fn assume(&self, a: &Has) -> Option<Context> {
+        is_the(&a.ty, Leaf::Cofs)?;
+        if !is_same_list(&self.list, &a.list) {
+            return None;
+        }
+        Some(Context { list: Rc::new(List::Given(a.term.clone(), self.list.clone())) })
+    }
+}
+
+impl Truth {
+    pub fn list(&self) -> &Rc<List> { &self.list }
+    pub fn a(&self) -> &Rc<Term> { &self.a }
+
+    pub fn of(it: &Has) -> Option<Truth> {
+        is_the(&it.term, Leaf::Star)?;
+        Some(Truth { list: it.list.clone(), a: proved_by(&it.ty)? })
+    }
+
+    pub fn star(&self) -> Has {
+        Has { list: self.list.clone(), term: leaf(Leaf::Star), ty: Rc::new(Term::Proof(self.a.clone())) }
+    }
+
+    pub fn respelled(&self, a: &Rc<Term>) -> Option<Truth> {
+        if !is_same(&self.a, a) {
+            return None;
+        }
+        Some(Truth { list: self.list.clone(), a: a.clone() })
+    }
+
+    /// The last hypothesis.
+    pub fn known(context: &Context) -> Option<Truth> {
+        let (a, _) = last_given(&context.list)?;
+        Some(Truth { list: context.list.clone(), a })
+    }
+
+    /// The last variable, if it's a proof.
+    pub fn bound(context: &Context) -> Option<Truth> {
+        let (ty, _) = last(&context.list)?;
+        let a = proved_by(&ty)?;
+        Some(Truth { list: context.list.clone(), a: weakened(&a) })
+    }
+
+    pub fn top(context: &Context) -> Truth {
+        Truth { list: context.list.clone(), a: leaf(Leaf::Top) }
+    }
+
+    pub fn equation(it: &Same) -> Option<Truth> {
+        is_the(&it.ty, Leaf::Dims)?;
+        Some(Truth { list: it.list.clone(), a: Rc::new(Term::Two(Op::Equal, it.left.clone(), it.right.clone())) })
+    }
+
+    pub fn pair(one: &Truth, other: &Truth) -> Option<Truth> {
+        if !is_same_list(&one.list, &other.list) {
+            return None;
+        }
+        Some(Truth { list: one.list.clone(), a: Rc::new(Term::Two(Op::Both, one.a.clone(), other.a.clone())) })
+    }
+
+    pub fn first(&self) -> Option<Truth> {
+        let (a, _) = joined_parts(&self.a, Op::Both)?;
+        Some(Truth { list: self.list.clone(), a })
+    }
+
+    pub fn second(&self) -> Option<Truth> {
+        let (_, a) = joined_parts(&self.a, Op::Both)?;
+        Some(Truth { list: self.list.clone(), a })
+    }
+
+    pub fn left(&self, other: &Has) -> Option<Truth> {
+        is_the(&other.ty, Leaf::Cofs)?;
+        if !is_same_list(&self.list, &other.list) {
+            return None;
+        }
+        Some(Truth { list: self.list.clone(), a: Rc::new(Term::Two(Op::Either, self.a.clone(), other.term.clone())) })
+    }
+
+    pub fn right(&self, other: &Has) -> Option<Truth> {
+        is_the(&other.ty, Leaf::Cofs)?;
+        if !is_same_list(&self.list, &other.list) {
+            return None;
+        }
+        Some(Truth { list: self.list.clone(), a: Rc::new(Term::Two(Op::Either, other.term.clone(), self.a.clone())) })
+    }
+
+    /// What a symbol makes true.
+    pub fn bounded(&self) -> Option<Truth> {
+        let (_, a) = bound_of(&self.a)?;
+        Some(Truth { list: self.list.clone(), a })
+    }
+
+    /// From `0 = 1`, `⊥`.
+    pub fn bottom(&self) -> Option<Truth> {
+        let (r, s) = joined_parts(&self.a, Op::Equal)?;
+        is_the(&r, Leaf::Zero)?;
+        is_the(&s, Leaf::One)?;
+        Some(Truth { list: self.list.clone(), a: leaf(Leaf::Bottom) })
+    }
+
+    pub fn absurd(&self, a: &Has) -> Option<Truth> {
+        is_the(&self.a, Leaf::Bottom)?;
+        is_the(&a.ty, Leaf::Cofs)?;
+        if !is_same_list(&self.list, &a.list) {
+            return None;
+        }
+        Some(Truth { list: self.list.clone(), a: a.term.clone() })
+    }
+}
+
+impl Has {
+    pub fn list(&self) -> &Rc<List>
+        ensures { result.now ≡ self.now.list }
+    {
+        &self.list
+    }
+
+    pub fn term(&self) -> &Rc<Term>
+        ensures { result.now ≡ self.now.term }
+    {
+        &self.term
+    }
+
+    pub fn ty(&self) -> &Rc<Term>
+        ensures { result.now ≡ self.now.ty }
+    {
+        &self.ty
+    }
+
+
+    pub fn variable(context: &Context, i: u32) -> Option<Has> {
+        let a = type_at(&context.list, i)?;
+        if is_proof(&a)? {
+            return None;
+        }
+        let ty = moved(&a, 0, &Map::Up(i.checked_add(1)?));
+        Some(Has { list: context.list.clone(), term: Rc::new(Term::Var(i)), ty })
+    }
+
+    pub fn universe(context: &Context, l: &Rc<Level>) -> Has {
+        let ty = Rc::new(Term::Type(Rc::new(Level::Next(l.clone()))));
+        Has { list: context.list.clone(), term: Rc::new(Term::Type(l.clone())), ty }
+    }
+
+    pub fn widened(&self) -> Option<Has> {
+        type_level(&self.ty)?;
+        Some(Has { list: self.list.clone(), term: self.term.clone(), ty: leaf(Leaf::Sort) })
+    }
+
+    pub fn alone(context: &Context, l: Leaf) -> Option<Has> {
+        let ty = leaf_type(l)?;
+        Some(Has { list: context.list.clone(), term: leaf(l), ty })
+    }
+
+    pub fn joined(op: Op, a: &Has, b: &Has) -> Option<Has> {
+        let part = part_type(op);
+        is_the(&a.ty, part)?;
+        is_the(&b.ty, part)?;
+        if !is_same_list(&a.list, &b.list) {
+            return None;
+        }
+        Some(Has { list: a.list.clone(), term: Rc::new(Term::Two(op, a.term.clone(), b.term.clone())), ty: leaf(Leaf::Cofs) })
+    }
+
+    pub fn proofs(a: &Has) -> Option<Has> {
+        is_the(&a.ty, Leaf::Cofs)?;
+        Some(Has { list: a.list.clone(), term: Rc::new(Term::Proof(a.term.clone())), ty: leaf(Leaf::Sort) })
+    }
+
+    pub fn product(a: &Has, b: &Has) -> Option<Has> {
+        if !is_same_list(&b.list, &Rc::new(List::Bind(a.term.clone(), a.list.clone()))) {
+            return None;
+        }
+        let ty = Rc::new(Term::Type(Rc::new(Level::Join(type_level(&a.ty)?, type_level(&b.ty)?))));
+        Some(Has { list: a.list.clone(), term: Rc::new(Term::Pi(a.term.clone(), b.term.clone())), ty })
+    }
+
+    pub fn form_product(a: &Has, b: &Has) -> Option<Has> {
+        is_sort(&a.ty)?;
+        is_sort(&b.ty)?;
+        form(&b.term)?;
+        if !is_same_list(&b.list, &Rc::new(List::Bind(a.term.clone(), a.list.clone()))) {
+            return None;
+        }
+        Some(Has { list: a.list.clone(), term: Rc::new(Term::Pi(a.term.clone(), b.term.clone())), ty: leaf(Leaf::Sort) })
+    }
+
+    pub fn lambda(b: &Has) -> Option<Has> {
+        form(&b.ty)?;
+        let (a, list) = last(&b.list)?;
+        let term = abstracted(&a, &b.term)?;
+        Some(Has { list, term, ty: Rc::new(Term::Pi(a, b.ty.clone())) })
+    }
+
+    pub fn apply(f: &Has, a: &Has) -> Option<Has> {
+        let (domain, codomain) = product_parts(&f.ty)?;
+        if !is_same_list(&f.list, &a.list) || !is_same(&domain, &a.ty) {
+            return None;
+        }
+        let term = Rc::new(Term::App(f.term.clone(), a.term.clone()));
+        Some(Has { list: f.list.clone(), term, ty: subst(&codomain, &a.term) })
+    }
+
+    /// `A [φ ↦ u]`, from its three parts, the last under `φ`.
+    pub fn extent(a: &Has, face: &Has, u: &Has) -> Option<Has> {
+        is_sort(&a.ty)?;
+        form(&a.term)?;
+        is_the(&face.ty, Leaf::Cofs)?;
+        if !is_same_list(&a.list, &face.list) || !is_same(&u.ty, &a.term) {
+            return None;
+        }
+        if !is_same_list(&u.list, &Rc::new(List::Given(face.term.clone(), a.list.clone()))) {
+            return None;
+        }
+        let term = Rc::new(Term::Sub(a.term.clone(), face.term.clone(), u.term.clone()));
+        Some(Has { list: a.list.clone(), term, ty: leaf(Leaf::Sort) })
+    }
+
+    pub fn inside(ty: &Has, t: &Has, equal: &Same) -> Option<Has> {
+        is_the(&ty.ty, Leaf::Sort)?;
+        let (a, face, u) = extent_parts(&ty.term)?;
+        if !is_same_list(&ty.list, &t.list) || !is_same(&t.ty, &a) {
+            return None;
+        }
+        if !is_same_list(&equal.list, &Rc::new(List::Given(face, ty.list.clone()))) {
+            return None;
+        }
+        if !is_same(&equal.left, &t.term) || !is_same(&equal.right, &u) || !is_same(&equal.ty, &a) {
+            return None;
+        }
+        Some(Has { list: ty.list.clone(), term: Rc::new(Term::Ins(t.term.clone())), ty: ty.term.clone() })
+    }
+
+    pub fn outside(&self) -> Option<Has> {
+        let (a, _, _) = extent_parts(&self.ty)?;
+        Some(Has { list: self.list.clone(), term: Rc::new(Term::Outs(self.term.clone())), ty: a })
+    }
+
+    pub fn cases(either: &Truth, one: &Has, other: &Has) -> Option<Has> {
+        let (a, b) = joined_parts(&either.a, Op::Either)?;
+        if !is_same(&one.term, &other.term) || !is_same(&one.ty, &other.ty) {
+            return None;
+        }
+        if !is_same_list(&one.list, &Rc::new(List::Given(a, either.list.clone()))) {
+            return None;
+        }
+        if !is_same_list(&other.list, &Rc::new(List::Given(b, either.list.clone()))) {
+            return None;
+        }
+        Some(Has { list: either.list.clone(), term: one.term.clone(), ty: one.ty.clone() })
+    }
+
+    /// What stands where the hypotheses can't hold.
+    pub fn absurd(no: &Truth, t: &Rc<Term>, a: &Has) -> Option<Has> {
+        is_the(&no.a, Leaf::Bottom)?;
+        is_sort(&a.ty)?;
+        form(&a.term)?;
+        if !is_same_list(&no.list, &a.list) || !stands(&no.list, Place::Term, t)? {
+            return None;
+        }
+        Some(Has { list: no.list.clone(), term: t.clone(), ty: a.term.clone() })
+    }
+
+    pub fn absurd_form(no: &Truth, k: &Rc<Term>) -> Option<Has> {
+        is_the(&no.a, Leaf::Bottom)?;
+        if !stands(&no.list, Place::Form, k)? {
+            return None;
+        }
+        Some(Has { list: no.list.clone(), term: k.clone(), ty: leaf(Leaf::Sort) })
+    }
+
+    pub fn convert(&self, to: &Same) -> Option<Has> {
+        is_sort(&to.ty)?;
+        if !is_same_list(&self.list, &to.list) || !is_same(&self.ty, &to.left) {
+            return None;
+        }
+        Some(Has { list: self.list.clone(), term: self.term.clone(), ty: to.right.clone() })
+    }
+
+    pub fn moved(&self, by: &Moves) -> Option<Has> {
+        if !is_same_list(&self.list, &by.from) {
+            return None;
+        }
+        Some(Has { list: by.to.clone(), term: moved(&self.term, by.k, &by.map), ty: moved(&self.ty, by.k, &by.map) })
+    }
+
+    pub fn instance(&self, ls: &Rc<Levels>) -> Has {
+        Has { list: list_inst(ls, &self.list), term: inst(&self.term, ls), ty: inst(&self.ty, ls) }
+    }
+
+    pub fn constant(context: &Context, body: &Has, ls: &Rc<Levels>) -> Option<Has> {
+        is_empty(&body.list)?;
+        form(&body.ty)?;
+        let term = Rc::new(Term::Defined(body.ty.clone(), body.term.clone(), ls.clone()));
+        Some(Has { list: context.list.clone(), term, ty: inst(&body.ty, ls) })
+    }
+
+    pub fn symbol(context: &Context, n: u32, bound: &Has) -> Option<Has> {
+        is_empty(&bound.list)?;
+        is_the(&bound.ty, Leaf::Cofs)?;
+        are_symbols(&bound.term)?;
+        Some(Has { list: context.list.clone(), term: Rc::new(Term::Symbol(n, bound.term.clone())), ty: leaf(Leaf::Cofs) })
+    }
+
+    pub fn sealed(context: &Context, n: u32, seal: &Has, ls: &Rc<Levels>) -> Option<Has> {
+        is_empty(&seal.list)?;
+        is_the(&seal.ty, Leaf::Sort)?;
+        let (a, face, u) = extent_parts(&seal.term)?;
+        are_symbols(&face)?;
+        let ty = inst(&a, ls);
+        Some(Has { list: context.list.clone(), term: Rc::new(Term::Sealed(n, a, face, u, ls.clone())), ty })
+    }
+
+    /// The same judgment, with its term and its type spelled as given.
+    pub fn respelled(&self, term: &Rc<Term>, ty: &Rc<Term>) -> Option<Has> {
+        if !is_same(&self.term, term) || !is_same(&self.ty, ty) {
+            return None;
+        }
+        Some(Has { list: self.list.clone(), term: term.clone(), ty: ty.clone() })
+    }
+}
+
+impl Same {
+    pub fn list(&self) -> &Rc<List> { &self.list }
+    pub fn left(&self) -> &Rc<Term> { &self.left }
+    pub fn right(&self) -> &Rc<Term> { &self.right }
+    pub fn ty(&self) -> &Rc<Term> { &self.ty }
+
+    pub fn beta(b: &Has, a: &Has) -> Option<Same> {
+        form(&b.ty)?;
+        let (domain, list) = last(&b.list)?;
+        if !is_same_list(&list, &a.list) || !is_same(&domain, &a.ty) {
+            return None;
+        }
+        let left = Rc::new(Term::App(abstracted(&domain, &b.term)?, a.term.clone()));
+        Some(Same { list, left, right: subst(&b.term, &a.term), ty: subst(&b.ty, &a.term) })
+    }
+
+    pub fn eta(f: &Has) -> Option<Same> {
+        let (domain, _) = product_parts(&f.ty)?;
+        let body = Rc::new(Term::App(weakened(&f.term), newest(&domain)?));
+        let right = abstracted(&domain, &body)?;
+        Some(Same { list: f.list.clone(), left: f.term.clone(), right, ty: f.ty.clone() })
+    }
+
+    pub fn reflexive(t: &Has) -> Same {
+        Same { list: t.list.clone(), left: t.term.clone(), right: t.term.clone(), ty: t.ty.clone() }
+    }
+
+    pub fn symmetric(&self) -> Same {
+        Same { list: self.list.clone(), left: self.right.clone(), right: self.left.clone(), ty: self.ty.clone() }
+    }
+
+    pub fn transitive(&self, then: &Same) -> Option<Same> {
+        if !is_same_list(&self.list, &then.list) || !is_same(&self.right, &then.left) || !is_same(&self.ty, &then.ty) {
+            return None;
+        }
+        Some(Same { list: self.list.clone(), left: self.left.clone(), right: then.right.clone(), ty: self.ty.clone() })
+    }
+
+    pub fn convert(&self, to: &Same) -> Option<Same> {
+        is_sort(&to.ty)?;
+        if !is_same_list(&self.list, &to.list) || !is_same(&self.ty, &to.left) {
+            return None;
+        }
+        Some(Same { list: self.list.clone(), left: self.left.clone(), right: self.right.clone(), ty: to.right.clone() })
+    }
+
+    pub fn widened(&self) -> Option<Same> {
+        type_level(&self.ty)?;
+        Some(Same { list: self.list.clone(), left: self.left.clone(), right: self.right.clone(), ty: leaf(Leaf::Sort) })
+    }
+
+    pub fn moved(&self, by: &Moves) -> Option<Same> {
+        if !is_same_list(&self.list, &by.from) {
+            return None;
+        }
+        let (left, right) = (moved(&self.left, by.k, &by.map), moved(&self.right, by.k, &by.map));
+        Some(Same { list: by.to.clone(), left, right, ty: moved(&self.ty, by.k, &by.map) })
+    }
+
+    /// Two dimensions, from a proof of their equation.
+    pub fn reflect(it: &Truth) -> Option<Same> {
+        let (left, right) = joined_parts(&it.a, Op::Equal)?;
+        Some(Same { list: it.list.clone(), left, right, ty: leaf(Leaf::Dims) })
+    }
+
+    /// Two cofibrations, each true under the other.
+    pub fn entail(a: &Has, b: &Has, there: &Truth, back: &Truth) -> Option<Same> {
+        is_the(&a.ty, Leaf::Cofs)?;
+        is_the(&b.ty, Leaf::Cofs)?;
+        if !is_same_list(&a.list, &b.list) || !is_same(&there.a, &b.term) || !is_same(&back.a, &a.term) {
+            return None;
+        }
+        if !is_same_list(&there.list, &Rc::new(List::Given(a.term.clone(), a.list.clone()))) {
+            return None;
+        }
+        if !is_same_list(&back.list, &Rc::new(List::Given(b.term.clone(), a.list.clone()))) {
+            return None;
+        }
+        Some(Same { list: a.list.clone(), left: a.term.clone(), right: b.term.clone(), ty: leaf(Leaf::Cofs) })
+    }
+
+    pub fn proofs(a: &Same) -> Option<Same> {
+        is_the(&a.ty, Leaf::Cofs)?;
+        let (left, right) = (Rc::new(Term::Proof(a.left.clone())), Rc::new(Term::Proof(a.right.clone())));
+        Some(Same { list: a.list.clone(), left, right, ty: leaf(Leaf::Sort) })
+    }
+
+    pub fn product(a: &Same, b: &Same) -> Option<Same> {
+        if !is_same_list(&b.list, &Rc::new(List::Bind(a.left.clone(), a.list.clone()))) {
+            return None;
+        }
+        let ty = Rc::new(Term::Type(Rc::new(Level::Join(type_level(&a.ty)?, type_level(&b.ty)?))));
+        let left = Rc::new(Term::Pi(a.left.clone(), b.left.clone()));
+        Some(Same { list: a.list.clone(), left, right: Rc::new(Term::Pi(a.right.clone(), b.right.clone())), ty })
+    }
+
+    pub fn form_product(a: &Same, b: &Same) -> Option<Same> {
+        is_sort(&a.ty)?;
+        is_sort(&b.ty)?;
+        form(&b.left)?;
+        form(&b.right)?;
+        if !is_same_list(&b.list, &Rc::new(List::Bind(a.left.clone(), a.list.clone()))) {
+            return None;
+        }
+        let left = Rc::new(Term::Pi(a.left.clone(), b.left.clone()));
+        Some(Same { list: a.list.clone(), left, right: Rc::new(Term::Pi(a.right.clone(), b.right.clone())), ty: leaf(Leaf::Sort) })
+    }
+
+    pub fn lambda(b: &Same) -> Option<Same> {
+        form(&b.ty)?;
+        let (a, list) = last(&b.list)?;
+        let (left, right) = (abstracted(&a, &b.left)?, abstracted(&a, &b.right)?);
+        Some(Same { list, left, right, ty: Rc::new(Term::Pi(a, b.ty.clone())) })
+    }
+
+    pub fn apply(f: &Same, a: &Same) -> Option<Same> {
+        let (domain, codomain) = product_parts(&f.ty)?;
+        if !is_same_list(&f.list, &a.list) || !is_same(&domain, &a.ty) {
+            return None;
+        }
+        let left = Rc::new(Term::App(f.left.clone(), a.left.clone()));
+        let right = Rc::new(Term::App(f.right.clone(), a.right.clone()));
+        Some(Same { list: f.list.clone(), left, right, ty: subst(&codomain, &a.left) })
+    }
+
+    pub fn extent(ty: &Has, a: &Same, face: &Same, u: &Same) -> Option<Same> {
+        is_the(&ty.ty, Leaf::Sort)?;
+        is_sort(&a.ty)?;
+        is_the(&face.ty, Leaf::Cofs)?;
+        let (own, own_face, own_u) = extent_parts(&ty.term)?;
+        if !is_same_list(&ty.list, &a.list) || !is_same_list(&ty.list, &face.list) {
+            return None;
+        }
+        if !is_same(&own, &a.left) || !is_same(&own_face, &face.left) || !is_same(&own_u, &u.left) || !is_same(&u.ty, &own) {
+            return None;
+        }
+        if !is_same_list(&u.list, &Rc::new(List::Given(own_face, ty.list.clone()))) {
+            return None;
+        }
+        let right = Rc::new(Term::Sub(a.right.clone(), face.right.clone(), u.right.clone()));
+        Some(Same { list: ty.list.clone(), left: ty.term.clone(), right, ty: leaf(Leaf::Sort) })
+    }
+
+    /// `out_s (in_s t)` and `t`.
+    pub fn outside_inside(it: &Has, t: &Has) -> Option<Same> {
+        let (a, _, _) = extent_parts(&it.ty)?;
+        if !is_same_list(&it.list, &t.list) || !is_same(&t.ty, &a) || !is_same(&it.term, &Rc::new(Term::Ins(t.term.clone()))) {
+            return None;
+        }
+        let left = Rc::new(Term::Outs(Rc::new(Term::Ins(t.term.clone()))));
+        Some(Same { list: it.list.clone(), left, right: t.term.clone(), ty: a })
+    }
+
+    /// `in_s (out_s t)` and `t`.
+    pub fn inside_outside(t: &Has) -> Option<Same> {
+        extent_parts(&t.ty)?;
+        let left = Rc::new(Term::Ins(Rc::new(Term::Outs(t.term.clone()))));
+        Some(Same { list: t.list.clone(), left, right: t.term.clone(), ty: t.ty.clone() })
+    }
+
+    /// `out_s t` where the cofibration is true.
+    pub fn face(t: &Has, truth: &Truth) -> Option<Same> {
+        let (a, face, u) = extent_parts(&t.ty)?;
+        if !is_same_list(&t.list, &truth.list) || !is_same(&truth.a, &face) {
+            return None;
+        }
+        Some(Same { list: t.list.clone(), left: Rc::new(Term::Outs(t.term.clone())), right: u, ty: a })
+    }
+
+    pub fn inside(it: &Has, equal: &Same) -> Option<Same> {
+        let (a, _, _) = extent_parts(&it.ty)?;
+        let left = Rc::new(Term::Ins(equal.left.clone()));
+        if !is_same_list(&it.list, &equal.list) || !is_same(&it.term, &left) || !is_same(&equal.ty, &a) {
+            return None;
+        }
+        Some(Same { list: it.list.clone(), left, right: Rc::new(Term::Ins(equal.right.clone())), ty: it.ty.clone() })
+    }
+
+    pub fn outside(&self) -> Option<Same> {
+        let (a, _, _) = extent_parts(&self.ty)?;
+        let (left, right) = (Rc::new(Term::Outs(self.left.clone())), Rc::new(Term::Outs(self.right.clone())));
+        Some(Same { list: self.list.clone(), left, right, ty: a })
+    }
+
+    pub fn delta(context: &Context, body: &Has, ls: &Rc<Levels>) -> Option<Same> {
+        is_empty(&body.list)?;
+        form(&body.ty)?;
+        let left = Rc::new(Term::Defined(body.ty.clone(), body.term.clone(), ls.clone()));
+        Some(Same { list: context.list.clone(), left, right: inst(&body.term, ls), ty: inst(&body.ty, ls) })
+    }
+
+    /// A sealed constant where its cofibration is true.
+    pub fn unseal(n: u32, seal: &Has, ls: &Rc<Levels>, truth: &Truth) -> Option<Same> {
+        is_empty(&seal.list)?;
+        is_the(&seal.ty, Leaf::Sort)?;
+        let (a, face, u) = extent_parts(&seal.term)?;
+        are_symbols(&face)?;
+        if !is_same(&truth.a, &face) {
+            return None;
+        }
+        let (right, ty) = (inst(&u, ls), inst(&a, ls));
+        Some(Same { list: truth.list.clone(), left: Rc::new(Term::Sealed(n, a, face, u, ls.clone())), right, ty })
+    }
+
+    pub fn cases(either: &Truth, one: &Same, other: &Same) -> Option<Same> {
+        let (a, b) = joined_parts(&either.a, Op::Either)?;
+        if !is_same(&one.left, &other.left) || !is_same(&one.right, &other.right) || !is_same(&one.ty, &other.ty) {
+            return None;
+        }
+        if !is_same_list(&one.list, &Rc::new(List::Given(a, either.list.clone()))) {
+            return None;
+        }
+        if !is_same_list(&other.list, &Rc::new(List::Given(b, either.list.clone()))) {
+            return None;
+        }
+        Some(Same { list: either.list.clone(), left: one.left.clone(), right: one.right.clone(), ty: one.ty.clone() })
+    }
+
+    pub fn absurd(no: &Truth, t: &Has, u: &Has) -> Option<Same> {
+        is_the(&no.a, Leaf::Bottom)?;
+        form(&t.ty)?;
+        if !is_same_list(&no.list, &t.list) || !is_same_list(&no.list, &u.list) || !is_same(&t.ty, &u.ty) {
+            return None;
+        }
+        Some(Same { list: no.list.clone(), left: t.term.clone(), right: u.term.clone(), ty: t.ty.clone() })
+    }
+
+    pub fn absurd_forms(no: &Truth, j: &Has, k: &Has) -> Option<Same> {
+        is_the(&no.a, Leaf::Bottom)?;
+        is_sort(&j.ty)?;
+        is_sort(&k.ty)?;
+        form(&j.term)?;
+        form(&k.term)?;
+        if !is_same_list(&no.list, &j.list) || !is_same_list(&no.list, &k.list) {
+            return None;
+        }
+        Some(Same { list: no.list.clone(), left: j.term.clone(), right: k.term.clone(), ty: leaf(Leaf::Sort) })
+    }
+
+    pub fn respelled(&self, left: &Rc<Term>, right: &Rc<Term>, ty: &Rc<Term>) -> Option<Same> {
+        if !is_same(&self.left, left) || !is_same(&self.right, right) || !is_same(&self.ty, ty) {
+            return None;
+        }
+        Some(Same { list: self.list.clone(), left: left.clone(), right: right.clone(), ty: ty.clone() })
+    }
+}
+
+impl Moves {
+    pub fn from(&self) -> &Rc<List> { &self.from }
+    pub fn to(&self) -> &Rc<List> { &self.to }
+
+    pub fn stay(context: &Context) -> Moves {
+        Moves { from: context.list.clone(), k: 0, map: Map::Up(0), to: context.list.clone() }
+    }
+
+    /// The same, with no change to a term.
+    pub fn rest(context: &Context) -> Moves {
+        Moves { from: context.list.clone(), k: 0, map: Map::Keep, to: context.list.clone() }
+    }
+
+    pub fn weaken(&self, to: &Context) -> Option<Moves> {
+        let (_, list) = last(&to.list)?;
+        match &self.map {
+            Map::Up(n) => if self.k == 0 && is_same_list(&self.to, &list) {
+                Some(Moves { from: self.from.clone(), k: 0, map: Map::Up(n.checked_add(1)?), to: to.list.clone() })
+            } else {
+                None
+            },
+            _ => None,
+        }
+    }
+
+    /// Past a hypothesis.
+    pub fn pass(&self, to: &Context) -> Option<Moves> {
+        let (_, list) = last_given(&to.list)?;
+        if !is_same_list(&self.to, &list) {
+            return None;
+        }
+        Some(Moves { from: self.from.clone(), k: self.k, map: crate::terms::copy(&self.map), to: to.list.clone() })
+    }
+
+    /// From where `a` is a hypothesis, to where it's true.
+    pub fn meet(&self, a: &Rc<Term>, truth: &Truth) -> Option<Moves> {
+        if !is_same_list(&self.to, &truth.list) || !is_same(&truth.a, &moved(a, self.k, &self.map)) {
+            return None;
+        }
+        let from = Rc::new(List::Given(a.clone(), self.from.clone()));
+        Some(Moves { from, k: self.k, map: crate::terms::copy(&self.map), to: self.to.clone() })
+    }
+
+    pub fn outer(to: &Context) -> Moves {
+        Moves { from: Rc::new(List::Empty), k: 0, map: Map::Keep, to: to.list.clone() }
+    }
+
+    pub fn put(a: &Has) -> Moves {
+        let from = Rc::new(List::Bind(a.ty.clone(), a.list.clone()));
+        Moves { from, k: 0, map: Map::By(a.term.clone()), to: a.list.clone() }
+    }
+
+    /// Under a variable of the type `a`. `from` and `to` are the contexts with it.
+    pub fn under(&self, a: &Has, from: &Context, to: &Context) -> Option<Moves> {
+        is_sort(&a.ty)?;
+        if !is_same_list(&self.from, &a.list) {
+            return None;
+        }
+        if !is_same_list(&from.list, &Rc::new(List::Bind(a.term.clone(), self.from.clone()))) {
+            return None;
+        }
+        if !is_same_list(&to.list, &Rc::new(List::Bind(moved(&a.term, self.k, &self.map), self.to.clone()))) {
+            return None;
+        }
+        Some(Moves { from: from.list.clone(), k: self.k.checked_add(1)?, map: crate::terms::copy(&self.map), to: to.list.clone() })
+    }
+}

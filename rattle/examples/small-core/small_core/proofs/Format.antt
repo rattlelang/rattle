@@ -1,0 +1,115 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Each function of `format.rt` for a form of the format reads just what that form's constructor says.
+
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod Format ⦃this_target : ThisTarget⦄ where
+
+use Rattle.small_core.crate.needs as needs
+from Prim.Native.Nat use ℕ
+from Rattle.small_core.specs use Bytes, Constant, Reads, Term, var, type, pi, lam, lam_at, app, defined, leaf, two, proof, sub, ins, outs, sealed, symbol, dims, cofs, op_code, leaf_code
+from Rattle.small_core.specs use read_back, read_var, read_type, read_defined, read_sealed, read_symbol, read_pi, read_lam, read_app, read_leaf, read_two, read_proof
+from Rattle.small_core.specs use read_lam_dims, read_lam_cofs, read_lam_proof, read_sub, read_ins, read_outs
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none
+from std.Path use ◌≡◌, subst as over
+
+-- The same reading, with its ends spelled in another way.
+pub as_read : {known : List Constant} {arity : ℕ} {m m' n n' : List Term} {s s' r r' : Bytes} {t u : Term}
+    → Reads known arity m s t n r → m ≡ m' → s ≡ s' → t ≡ u → n ≡ n' → r ≡ r' → Reads known arity m' s' u n' r'
+as_read {known} {arity} {m} {m'} {n} {n'} {s} {s'} {r} {r'} {t} {u} it a b c d e =
+    over (λ x. Reads known arity m' s' u n' x) e (over (λ x. Reads known arity m' s' u x r) d
+      (over (λ x. Reads known arity m' s' x n r) c (over (λ x. Reads known arity m' x t n r) b (over (λ x. Reads known arity x s t n r) a it))))
+
+-- What a call gave, once it is known to have given something.
+pub given : {A : Type 0} (P : A → Type 0) {result : Option A} {x : A} → elim result [ some y ↦ P y | none ↦ ⊤ ] → result ≡ some x → P x
+given P it is = over (λ r. elim r [ some y ↦ P y | none ↦ ⊤ ]) is it
+
+pub format-product-returns {𝓁} : needs.format-product-returns-goal {𝓁}
+format-product-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-s-2.field-0.now} {u = known.args.term.now} (read_pi {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now} {a = known.in-Pi.field-0} {b = known.in-Pi.field-1}
+    (as_read {m = known.borrow-push.new} {m' = (known.args.met.old ++ [ pi known.in-Pi.field-0 known.in-Pi.field-1 ])} {n = known.borrow-tree.new} {n' = known.borrow-tree.new} {s = known.in_ok-tag.field-0.1.now} {s' = known.in_ok-tag.field-0.1.now} {r = known.in_ok-s.field-0.now} {r' = known.in_ok-s.field-0.now} {t = known.in-Pi.field-0} {u = known.in-Pi.field-0}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-push.new known.in_ok-tag.field-0.1.now known.in-Pi.field-0 known.borrow-tree.new e.now) known.tree-s.ensures.value known.in_ok-s.is) grind_qf grind_qf grind_qf grind_qf grind_qf)
+    (as_read {m = known.borrow-tree.new} {m' = known.borrow-tree.new} {n = known.args.met.new} {n' = known.args.met.new} {s = known.in_ok-s.field-0.now} {s' = known.in_ok-s.field-0.now} {r = known.in_ok-s-2.field-0.now} {r' = known.in_ok-s-2.field-0.now} {t = known.in-Pi.field-1} {u = known.in-Pi.field-1}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-tree.new known.in_ok-s.field-0.now known.in-Pi.field-1 known.args.met.new e.now) known.tree-s-2.ensures.value known.in_ok-s-2.is) grind_qf grind_qf grind_qf grind_qf grind_qf)) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-abstraction-returns {𝓁} : needs.format-abstraction-returns-goal {𝓁}
+format-abstraction-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-s.field-0.now} {u = known.args.term.now} (read_lam {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now} {b = known.in-Lam.field-0}
+    (as_read {m = known.borrow-push.new} {m' = (known.args.met.old ++ [ lam known.in-Lam.field-0 ])} {n = known.args.met.new} {n' = known.args.met.new} {s = known.in_ok-tag.field-0.1.now} {s' = known.in_ok-tag.field-0.1.now} {r = known.in_ok-s.field-0.now} {r' = known.in_ok-s.field-0.now} {t = known.in-Lam.field-0} {u = known.in-Lam.field-0}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-push.new known.in_ok-tag.field-0.1.now known.in-Lam.field-0 known.args.met.new e.now) known.tree-s.ensures.value known.in_ok-s.is) grind_qf grind_qf grind_qf grind_qf grind_qf)) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-application-returns {𝓁} : needs.format-application-returns-goal {𝓁}
+format-application-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-s-2.field-0.now} {u = known.args.term.now} (read_app {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now} {f = known.in-App.field-0} {a = known.in-App.field-1}
+    (as_read {m = known.borrow-push.new} {m' = (known.args.met.old ++ [ app known.in-App.field-0 known.in-App.field-1 ])} {n = known.borrow-tree.new} {n' = known.borrow-tree.new} {s = known.in_ok-tag.field-0.1.now} {s' = known.in_ok-tag.field-0.1.now} {r = known.in_ok-s.field-0.now} {r' = known.in_ok-s.field-0.now} {t = known.in-App.field-0} {u = known.in-App.field-0}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-push.new known.in_ok-tag.field-0.1.now known.in-App.field-0 known.borrow-tree.new e.now) known.tree-s.ensures.value known.in_ok-s.is) grind_qf grind_qf grind_qf grind_qf grind_qf)
+    (as_read {m = known.borrow-tree.new} {m' = known.borrow-tree.new} {n = known.args.met.new} {n' = known.args.met.new} {s = known.in_ok-s.field-0.now} {s' = known.in_ok-s.field-0.now} {r = known.in_ok-s-2.field-0.now} {r' = known.in_ok-s-2.field-0.now} {t = known.in-App.field-1} {u = known.in-App.field-1}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-tree.new known.in_ok-s.field-0.now known.in-App.field-1 known.args.met.new e.now) known.tree-s-2.ensures.value known.in_ok-s-2.is) grind_qf grind_qf grind_qf grind_qf grind_qf)) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-joined-returns {𝓁} : needs.format-joined-returns-goal {𝓁}
+format-joined-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-s-2.field-0.now} {u = known.args.term.now} (read_two {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now} {o = known.in-Two.field-0} {a = known.in-Two.field-1} {b = known.in-Two.field-2} grind_qf
+    (as_read {m = known.borrow-push.new} {m' = (known.args.met.old ++ [ two known.in-Two.field-0 known.in-Two.field-1 known.in-Two.field-2 ])} {n = known.borrow-tree.new} {n' = known.borrow-tree.new} {s = known.in_ok-parts.field-0.1.now} {s' = known.in_ok-parts.field-0.1.now} {r = known.in_ok-s.field-0.now} {r' = known.in_ok-s.field-0.now} {t = known.in-Two.field-1} {u = known.in-Two.field-1}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-push.new known.in_ok-parts.field-0.1.now known.in-Two.field-1 known.borrow-tree.new e.now) known.tree-s.ensures.value known.in_ok-s.is) grind_qf grind_qf grind_qf grind_qf grind_qf)
+    (as_read {m = known.borrow-tree.new} {m' = known.borrow-tree.new} {n = known.args.met.new} {n' = known.args.met.new} {s = known.in_ok-s.field-0.now} {s' = known.in_ok-s.field-0.now} {r = known.in_ok-s-2.field-0.now} {r' = known.in_ok-s-2.field-0.now} {t = known.in-Two.field-2} {u = known.in-Two.field-2}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-tree.new known.in_ok-s.field-0.now known.in-Two.field-2 known.args.met.new e.now) known.tree-s-2.ensures.value known.in_ok-s-2.is) grind_qf grind_qf grind_qf grind_qf grind_qf)) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-proofs-returns {𝓁} : needs.format-proofs-returns-goal {𝓁}
+format-proofs-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-s.field-0.now} {u = known.args.term.now} (read_proof {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now} {a = known.in-Proof.field-0} grind_qf
+    (as_read {m = known.borrow-push.new} {m' = (known.args.met.old ++ [ proof known.in-Proof.field-0 ])} {n = known.args.met.new} {n' = known.args.met.new} {s = known.in_ok-parts.field-0.1.now} {s' = known.in_ok-parts.field-0.1.now} {r = known.in_ok-s.field-0.now} {r' = known.in_ok-s.field-0.now} {t = known.in-Proof.field-0} {u = known.in-Proof.field-0}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-push.new known.in_ok-parts.field-0.1.now known.in-Proof.field-0 known.args.met.new e.now) known.tree-s.ensures.value known.in_ok-s.is) grind_qf grind_qf grind_qf grind_qf grind_qf)) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-over_dims-returns {𝓁} : needs.format-over_dims-returns-goal {𝓁}
+format-over_dims-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-s.field-0.now} {u = known.args.term.now} (read_lam_dims {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now} {b = known.in-LamAt.field-1} grind_qf
+    (as_read {m = known.borrow-push.new} {m' = (known.args.met.old ++ [ lam_at (leaf dims) known.in-LamAt.field-1 ])} {n = known.args.met.new} {n' = known.args.met.new} {s = known.in_ok-parts.field-0.1.now} {s' = known.in_ok-parts.field-0.1.now} {r = known.in_ok-s.field-0.now} {r' = known.in_ok-s.field-0.now} {t = known.in-LamAt.field-1} {u = known.in-LamAt.field-1}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-push.new known.in_ok-parts.field-0.1.now known.in-LamAt.field-1 known.args.met.new e.now) known.tree-s.ensures.value known.in_ok-s.is) grind_qf grind_qf grind_qf grind_qf grind_qf)) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-over_cofs-returns {𝓁} : needs.format-over_cofs-returns-goal {𝓁}
+format-over_cofs-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-s.field-0.now} {u = known.args.term.now} (read_lam_cofs {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now} {b = known.in-LamAt.field-1} grind_qf
+    (as_read {m = known.borrow-push.new} {m' = (known.args.met.old ++ [ lam_at (leaf cofs) known.in-LamAt.field-1 ])} {n = known.args.met.new} {n' = known.args.met.new} {s = known.in_ok-parts.field-0.1.now} {s' = known.in_ok-parts.field-0.1.now} {r = known.in_ok-s.field-0.now} {r' = known.in_ok-s.field-0.now} {t = known.in-LamAt.field-1} {u = known.in-LamAt.field-1}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-push.new known.in_ok-parts.field-0.1.now known.in-LamAt.field-1 known.args.met.new e.now) known.tree-s.ensures.value known.in_ok-s.is) grind_qf grind_qf grind_qf grind_qf grind_qf)) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-over_proofs-returns {𝓁} : needs.format-over_proofs-returns-goal {𝓁}
+format-over_proofs-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-s-2.field-0.now} {u = known.args.term.now} (read_lam_proof {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now} {a = known.in_ok-a.field-0} {b = known.in-LamAt.field-1} grind_qf
+    (as_read {m = known.borrow-push.new} {m' = (known.args.met.old ++ [ lam_at (proof known.in_ok-a.field-0) known.in-LamAt.field-1 ])} {n = known.borrow-tree.new} {n' = known.borrow-tree.new} {s = known.in_ok-parts.field-0.1.now} {s' = known.in_ok-parts.field-0.1.now} {r = known.in_ok-s.field-0.now} {r' = known.in_ok-s.field-0.now} {t = known.in_ok-a.field-0} {u = known.in_ok-a.field-0}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-push.new known.in_ok-parts.field-0.1.now known.in_ok-a.field-0 known.borrow-tree.new e.now) known.tree-s.ensures.value known.in_ok-s.is) grind_qf grind_qf grind_qf grind_qf grind_qf)
+    (as_read {m = known.borrow-tree.new} {m' = known.borrow-tree.new} {n = known.args.met.new} {n' = known.args.met.new} {s = known.in_ok-s.field-0.now} {s' = known.in_ok-s.field-0.now} {r = known.in_ok-s-2.field-0.now} {r' = known.in_ok-s-2.field-0.now} {t = known.in-LamAt.field-1} {u = known.in-LamAt.field-1}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-tree.new known.in_ok-s.field-0.now known.in-LamAt.field-1 known.args.met.new e.now) known.tree-s-2.ensures.value known.in_ok-s-2.is) grind_qf grind_qf grind_qf grind_qf grind_qf)) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-extent-returns {𝓁} : needs.format-extent-returns-goal {𝓁}
+format-extent-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-s-3.field-0.now} {u = known.args.term.now} (read_sub {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now} {a = known.in-Sub.field-0} {b = known.in-Sub.field-1} {c = known.in-Sub.field-2} grind_qf
+    (as_read {m = known.borrow-push.new} {m' = (known.args.met.old ++ [ sub known.in-Sub.field-0 known.in-Sub.field-1 known.in-Sub.field-2 ])} {n = known.borrow-tree.new} {n' = known.borrow-tree.new} {s = known.in_ok-parts.field-0.1.now} {s' = known.in_ok-parts.field-0.1.now} {r = known.in_ok-s.field-0.now} {r' = known.in_ok-s.field-0.now} {t = known.in-Sub.field-0} {u = known.in-Sub.field-0}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-push.new known.in_ok-parts.field-0.1.now known.in-Sub.field-0 known.borrow-tree.new e.now) known.tree-s.ensures.value known.in_ok-s.is) grind_qf grind_qf grind_qf grind_qf grind_qf)
+    (as_read {m = known.borrow-tree.new} {m' = known.borrow-tree.new} {n = known.borrow-tree-2.new} {n' = known.borrow-tree-2.new} {s = known.in_ok-s.field-0.now} {s' = known.in_ok-s.field-0.now} {r = known.in_ok-s-2.field-0.now} {r' = known.in_ok-s-2.field-0.now} {t = known.in-Sub.field-1} {u = known.in-Sub.field-1}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-tree.new known.in_ok-s.field-0.now known.in-Sub.field-1 known.borrow-tree-2.new e.now) known.tree-s-2.ensures.value known.in_ok-s-2.is) grind_qf grind_qf grind_qf grind_qf grind_qf)
+    (as_read {m = known.borrow-tree-2.new} {m' = known.borrow-tree-2.new} {n = known.args.met.new} {n' = known.args.met.new} {s = known.in_ok-s-2.field-0.now} {s' = known.in_ok-s-2.field-0.now} {r = known.in_ok-s-3.field-0.now} {r' = known.in_ok-s-3.field-0.now} {t = known.in-Sub.field-2} {u = known.in-Sub.field-2}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-tree-2.new known.in_ok-s-2.field-0.now known.in-Sub.field-2 known.args.met.new e.now) known.tree-s-3.ensures.value known.in_ok-s-3.is) grind_qf grind_qf grind_qf grind_qf grind_qf)) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-inside-returns {𝓁} : needs.format-inside-returns-goal {𝓁}
+format-inside-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-s.field-0.now} {u = known.args.term.now} (read_ins {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now} {a = known.in-Ins.field-0} grind_qf
+    (as_read {m = known.borrow-push.new} {m' = (known.args.met.old ++ [ ins known.in-Ins.field-0 ])} {n = known.args.met.new} {n' = known.args.met.new} {s = known.in_ok-parts.field-0.1.now} {s' = known.in_ok-parts.field-0.1.now} {r = known.in_ok-s.field-0.now} {r' = known.in_ok-s.field-0.now} {t = known.in-Ins.field-0} {u = known.in-Ins.field-0}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-push.new known.in_ok-parts.field-0.1.now known.in-Ins.field-0 known.args.met.new e.now) known.tree-s.ensures.value known.in_ok-s.is) grind_qf grind_qf grind_qf grind_qf grind_qf)) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-outside-returns {𝓁} : needs.format-outside-returns-goal {𝓁}
+format-outside-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-s.field-0.now} {u = known.args.term.now} (read_outs {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now} {a = known.in-Outs.field-0} grind_qf
+    (as_read {m = known.borrow-push.new} {m' = (known.args.met.old ++ [ outs known.in-Outs.field-0 ])} {n = known.args.met.new} {n' = known.args.met.new} {s = known.in_ok-parts.field-0.1.now} {s' = known.in_ok-parts.field-0.1.now} {r = known.in_ok-s.field-0.now} {r' = known.in_ok-s.field-0.now} {t = known.in-Outs.field-0} {u = known.in-Outs.field-0}
+      (given (λ e. Reads known.args.known.now.constants known.args.arity known.borrow-push.new known.in_ok-parts.field-0.1.now known.in-Outs.field-0 known.args.met.new e.now) known.tree-s.ensures.value known.in_ok-s.is) grind_qf grind_qf grind_qf grind_qf grind_qf)) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-variable-returns {𝓁} : needs.format-variable-returns-goal {𝓁}
+format-variable-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-j.field-0.1.now} {u = known.args.term.now} (read_var {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now}  {end = known.in_ok-j.field-0.1.now} {i = known.in-Var.field-0} grind_qf) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-back-returns {𝓁} : needs.format-back-returns-goal {𝓁}
+format-back-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-i.field-0.1.now} {u = known.args.term.now} (read_back {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now}  {end = known.in_ok-i.field-0.1.now} {i = known.in_ok-i.field-0.0} {t = known.args.term.now} grind_qf grind_qf) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-universe-returns {𝓁} : needs.format-universe-returns-goal {𝓁}
+format-universe-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-m.field-0.1.now} {u = known.args.term.now} (read_type {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now}  {end = known.in_ok-m.field-0.1.now} {l = known.in-Type.field-0} grind_qf) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-alone-returns {𝓁} : needs.format-alone-returns-goal {𝓁}
+format-alone-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-parts.field-0.1.now} {u = known.args.term.now} (read_leaf {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now}  {end = known.in_ok-parts.field-0.1.now} {g = known.in_ok-tag.field-0.0} {l = known.in-Leaf.field-0} grind_qf grind_qf) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-defined-returns {𝓁} : needs.format-defined-returns-goal {𝓁}
+format-defined-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-s.field-0.now} {u = known.args.term.now} (read_defined {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now} {r = known.in_ok-name.field-0.1.now} {q = known.in_ok-count.field-0.1.now} {end = known.in_ok-s.field-0.now} {name = known.in_ok-name.field-0.0.now} {i = known.in_ok-i.field-0.0} {n = known.in_ok-count.field-0.0} {A = known.in-Defined.field-0} {t = known.in-Defined.field-1} {ls = known.in-Defined.field-2} grind_qf grind_qf grind_qf grind_qf) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-sealed-returns {𝓁} : needs.format-sealed-returns-goal {𝓁}
+format-sealed-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-s.field-0.now} {u = known.args.term.now} (read_sealed {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now} {r = known.in_ok-name.field-0.1.now} {q = known.in_ok-count.field-0.1.now} {end = known.in_ok-s.field-0.now} {name = known.in_ok-name.field-0.0.now} {i = known.in_ok-i.field-0.0} {n = known.in_ok-count.field-0.0} {A = known.in-Sealed.field-1} {φ = known.in-Sealed.field-2} {t = known.in-Sealed.field-3} {ls = known.in-Sealed.field-4} grind_qf grind_qf grind_qf grind_qf) grind_qf grind_qf grind_qf grind_qf grind_qf
+
+pub format-symbol-returns {𝓁} : needs.format-symbol-returns-goal {𝓁}
+format-symbol-returns known = as_read {m' = known.args.met.old} {n' = known.args.met.new} {s' = known.args.s.now} {r' = known.in_ok-name.field-0.1.now} {u = known.args.term.now} (read_symbol {met = known.args.met.old} {s = known.in_ok-tag.field-0.1.now}  {end = known.in_ok-name.field-0.1.now} {name = known.in_ok-name.field-0.0.now} {i = known.in_ok-i.field-0.0} {φ = known.in-Symbol.field-1} grind_qf grind_qf) grind_qf grind_qf grind_qf grind_qf grind_qf

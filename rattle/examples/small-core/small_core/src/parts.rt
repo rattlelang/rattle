@@ -1,0 +1,231 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the rules ask of a term or a context, each with a contract.
+
+use crate::levels::{Level, Levels};
+use crate::terms::{Leaf, Op, Term, inst, is_leaf, is_op, is_same, view};
+use std::marker::Model;
+use std::rc::Rc;
+
+/// The last entry comes first: a variable's type, or a hypothesis, which takes no variable's number.
+#[derive(Drop)]
+pub enum List {
+    Empty,
+    Bind(Rc<Term>, Rc<List>),
+    Given(Rc<Term>, Rc<List>),
+}
+
+impl Model for List {
+    ghost Value = { specs.Context };
+    ghost Empty = { [] };
+    ghost Bind = { λ ty rest. specs.bind ty ∷ rest };
+    ghost Given = { λ a rest. specs.given a ∷ rest };
+}
+
+pub fn is_same_list(left: &Rc<List>, right: &Rc<List>) -> bool
+    ensures { result ≡ true → left.now ≡ right.now }
+{
+    Rc::ptr_eq(left, right) || match (&**left, &**right) {
+        (List::Empty, List::Empty) => true,
+        (List::Bind(a, one), List::Bind(b, other)) => is_same(a, b) && is_same_list(one, other),
+        (List::Given(a, one), List::Given(b, other)) => is_same(a, b) && is_same_list(one, other),
+        _ => false,
+    }
+}
+
+pub fn is_empty(list: &Rc<List>) -> Option<()>
+    ensures { elim result [ Some _ ↦ list.now ≡ [] | None ↦ ⊤ ] }
+{
+    match &**list {
+        List::Empty => Some(()),
+        _ => None,
+    }
+}
+
+pub fn last(list: &Rc<List>) -> Option<(Rc<Term>, Rc<List>)>
+    ensures { elim result [ Some it ↦ list.now ≡ specs.bind it.0 ∷ it.1 | None ↦ ⊤ ] }
+{
+    match &**list {
+        List::Bind(ty, rest) => Some((ty.clone(), rest.clone())),
+        _ => None,
+    }
+}
+
+pub fn last_given(list: &Rc<List>) -> Option<(Rc<Term>, Rc<List>)>
+    ensures { elim result [ Some it ↦ list.now ≡ specs.given it.0 ∷ it.1 | None ↦ ⊤ ] }
+{
+    match &**list {
+        List::Given(a, rest) => Some((a.clone(), rest.clone())),
+        _ => None,
+    }
+}
+
+pub fn type_at(list: &List, i: u32) -> Option<Rc<Term>>
+    ensures { elim result [ Some it ↦ specs.type_at list.now i ≡ specs.found it | None ↦ ⊤ ] }
+{
+    match list {
+        List::Empty => None,
+        List::Given(_, rest) => type_at(rest, i),
+        List::Bind(ty, rest) => if i == 0 { Some(ty.clone()) } else { type_at(rest, i - 1) },
+    }
+}
+
+pub fn list_inst(ls: &Rc<Levels>, list: &List) -> Rc<List>
+    ensures { result ≡ specs.context_inst ls.now list.now }
+{
+    Rc::new(match list {
+        List::Empty => List::Empty,
+        List::Bind(ty, rest) => List::Bind(inst(ty, ls), list_inst(ls, rest)),
+        List::Given(a, rest) => List::Given(inst(a, ls), list_inst(ls, rest)),
+    })
+}
+
+pub fn leaf(l: Leaf) -> Rc<Term>
+    ensures { result ≡ specs.leaf l }
+{
+    Rc::new(Term::Leaf(l))
+}
+
+pub fn type_level(ty: &Rc<Term>) -> Option<Rc<Level>>
+    ensures { elim result [ Some it ↦ ty.now ≡ specs.type it | None ↦ ⊤ ] }
+{
+    match &*view(ty)? {
+        Term::Type(l) => Some(l.clone()),
+        _ => None,
+    }
+}
+
+pub fn is_the(t: &Rc<Term>, l: Leaf) -> Option<()>
+    ensures { elim result [ Some _ ↦ t.now ≡ specs.leaf l | None ↦ ⊤ ] }
+{
+    match &*view(t)? {
+        Term::Leaf(m) => if is_leaf(*m, l) { Some(()) } else { None },
+        _ => None,
+    }
+}
+
+pub fn product_parts(ty: &Rc<Term>) -> Option<(Rc<Term>, Rc<Term>)>
+    ensures { elim result [ Some it ↦ ty.now ≡ specs.pi it.0 it.1 | None ↦ ⊤ ] }
+{
+    match &*view(ty)? {
+        Term::Pi(a, b) => Some((a.clone(), b.clone())),
+        _ => None,
+    }
+}
+
+pub fn extent_parts(ty: &Rc<Term>) -> Option<(Rc<Term>, Rc<Term>, Rc<Term>)>
+    ensures { elim result [ Some it ↦ ty.now ≡ specs.sub it.0 it.1 it.2 | None ↦ ⊤ ] }
+{
+    match &*view(ty)? {
+        Term::Sub(a, b, c) => Some((a.clone(), b.clone(), c.clone())),
+        _ => None,
+    }
+}
+
+pub fn proved_by(ty: &Rc<Term>) -> Option<Rc<Term>>
+    ensures { elim result [ Some it ↦ ty.now ≡ specs.proof it | None ↦ ⊤ ] }
+{
+    match &*view(ty)? {
+        Term::Proof(a) => Some(a.clone()),
+        _ => None,
+    }
+}
+
+pub fn joined_parts(t: &Rc<Term>, op: Op) -> Option<(Rc<Term>, Rc<Term>)>
+    ensures { elim result [ Some it ↦ t.now ≡ specs.two op it.0 it.1 | None ↦ ⊤ ] }
+{
+    match &*view(t)? {
+        Term::Two(o, a, b) => if is_op(*o, op) { Some((a.clone(), b.clone())) } else { None },
+        _ => None,
+    }
+}
+
+pub fn bound_of(t: &Rc<Term>) -> Option<(u32, Rc<Term>)>
+    ensures { elim result [ Some it ↦ t.now ≡ specs.symbol it.0 it.1 | None ↦ ⊤ ] }
+{
+    match &*view(t)? {
+        Term::Symbol(n, a) => Some((*n, a.clone())),
+        _ => None,
+    }
+}
+
+pub fn is_sort(ty: &Rc<Term>) -> Option<()>
+    ensures { elim result [ Some _ ↦ specs.is_sort ty.now ≡ true | None ↦ ⊤ ] }
+{
+    match &*view(ty)? {
+        Term::Type(_) | Term::Leaf(Leaf::Sort) => Some(()),
+        _ => None,
+    }
+}
+
+pub fn is_form(t: &Rc<Term>) -> Option<bool>
+    ensures { elim result [ Some it ↦ specs.is_form t.now ≡ it | None ↦ ⊤ ] }
+{
+    match &*view(t)? {
+        Term::Leaf(_) | Term::Proof(_) => Some(false),
+        Term::Moved(..) | Term::Inst(..) => None,
+        _ => Some(true),
+    }
+}
+
+pub fn form(t: &Rc<Term>) -> Option<()>
+    ensures { elim result [ Some _ ↦ specs.is_form t.now ≡ true | None ↦ ⊤ ] }
+{
+    if is_form(t)? { Some(()) } else { None }
+}
+
+pub fn is_proof(t: &Rc<Term>) -> Option<bool>
+    ensures { elim result [ Some it ↦ specs.is_proof t.now ≡ it | None ↦ ⊤ ] }
+{
+    match &*view(t)? {
+        Term::Proof(_) => Some(true),
+        Term::Moved(..) | Term::Inst(..) => None,
+        _ => Some(false),
+    }
+}
+
+pub fn abstracted(a: &Rc<Term>, b: &Rc<Term>) -> Option<Rc<Term>>
+    ensures { elim result [ Some it ↦ it ≡ specs.abstract a.now b.now | None ↦ ⊤ ] }
+{
+    Some(Rc::new(if is_form(a)? { Term::Lam(b.clone()) } else { Term::LamAt(a.clone(), b.clone()) }))
+}
+
+pub fn newest(a: &Rc<Term>) -> Option<Rc<Term>>
+    ensures { elim result [ Some it ↦ it ≡ specs.newest a.now | None ↦ ⊤ ] }
+{
+    Some(Rc::new(if is_proof(a)? { Term::Leaf(Leaf::Star) } else { Term::Var(0) }))
+}
+
+pub fn leaf_type(l: Leaf) -> Option<Rc<Term>>
+    ensures { elim result [ Some it ↦ specs.leaf_type l ≡ specs.found it | None ↦ ⊤ ] }
+{
+    match l {
+        Leaf::Dims | Leaf::Cofs => Some(leaf(Leaf::Sort)),
+        Leaf::Zero | Leaf::One => Some(leaf(Leaf::Dims)),
+        Leaf::Top | Leaf::Bottom => Some(leaf(Leaf::Cofs)),
+        Leaf::Star | Leaf::Sort => None,
+    }
+}
+
+pub fn part_type(op: Op) -> Leaf
+    ensures { specs.part_type op ≡ specs.leaf result }
+{
+    match op {
+        Op::Equal => Leaf::Dims,
+        Op::Both | Op::Either => Leaf::Cofs,
+    }
+}
+
+pub fn are_symbols(t: &Rc<Term>) -> Option<()>
+    ensures { elim result [ Some _ ↦ specs.is_symbols t.now ≡ true | None ↦ ⊤ ] }
+{
+    match &*view(t)? {
+        Term::Symbol(..) | Term::Leaf(Leaf::Top) => Some(()),
+        Term::Two(Op::Both, a, b) => {
+            are_symbols(a)?;
+            are_symbols(b)
+        }
+        _ => None,
+    }
+}

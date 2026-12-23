@@ -1,0 +1,472 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The terms of the model: raw terms with each level a number, and with an empty type that the rules
+-- don't have. Then substitution for all variables at once.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
+from Rattle.small_core.specs use
+    Leaf, Level, Map, Op, Term, app, both, bottom, by, cofs, defined, dims, ins, inst, keep, lam,
+    lam_at, leaf, level_at, levels_inst, moved, one_end, outs, pi, proof, sealed, shift, sort, star,
+    sub, subst, symbol, top, two, type, up, var, zero_end
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+pub data Tm : Type 0 where
+  tvar tuniv : ℕ → Tm
+  tempty tdims tcofs tsort tstar tbad : Tm
+  tend ttruth : Bool → Tm
+  tlam tcon tproof tins touts : Tm → Tm
+  tpi tapp : Tm → Tm → Tm
+  ttwo : Op → Tm → Tm → Tm
+  tsub : Tm → Tm → Tm → Tm
+
+abbrev pub Sub : Type 0
+Sub = ℕ → Tm
+
+abbrev pub cons : Tm → Sub → Sub
+cons t σ zero = t
+cons t σ (suc i) = σ i
+
+abbrev pub tail : Sub → Sub
+tail σ = λ i. σ (suc i)
+
+abbrev pub upr : (ℕ → ℕ) → ℕ → ℕ
+upr ξ zero = 0
+upr ξ (suc i) = suc (ξ i)
+
+abbrev pub ren : (ℕ → ℕ) → Tm → Tm
+ren ξ (tvar i) = tvar (ξ i)
+ren ξ (tuniv n) = tuniv n
+ren ξ tempty = tempty
+ren ξ tdims = tdims
+ren ξ tcofs = tcofs
+ren ξ tsort = tsort
+ren ξ tstar = tstar
+ren ξ tbad = tbad
+ren ξ (tend b) = tend b
+ren ξ (ttruth b) = ttruth b
+ren ξ (tlam b) = tlam (ren (upr ξ) b)
+ren ξ (tcon b) = tcon b
+ren ξ (tproof b) = tproof (ren ξ b)
+ren ξ (tins b) = tins (ren ξ b)
+ren ξ (touts b) = touts (ren ξ b)
+ren ξ (tpi a b) = tpi (ren ξ a) (ren (upr ξ) b)
+ren ξ (tapp a b) = tapp (ren ξ a) (ren ξ b)
+ren ξ (ttwo o a b) = ttwo o (ren ξ a) (ren ξ b)
+ren ξ (tsub a b c) = tsub (ren ξ a) (ren ξ b) (ren ξ c)
+
+abbrev pub upS : Sub → Sub
+upS σ zero = tvar 0
+upS σ (suc i) = ren suc (σ i)
+
+-- A constant's term is shut in `tcon`: no substitution goes into it.
+abbrev pub sb : Tm → Sub → Tm
+sb (tvar i) σ = σ i
+sb (tuniv n) σ = tuniv n
+sb tempty σ = tempty
+sb tdims σ = tdims
+sb tcofs σ = tcofs
+sb tsort σ = tsort
+sb tstar σ = tstar
+sb tbad σ = tbad
+sb (tend b) σ = tend b
+sb (ttruth b) σ = ttruth b
+sb (tlam b) σ = tlam (sb b (upS σ))
+sb (tcon b) σ = tcon b
+sb (tproof b) σ = tproof (sb b σ)
+sb (tins b) σ = tins (sb b σ)
+sb (touts b) σ = touts (sb b σ)
+sb (tpi a b) σ = tpi (sb a σ) (sb b (upS σ))
+sb (tapp a b) σ = tapp (sb a σ) (sb b σ)
+sb (ttwo o a b) σ = ttwo o (sb a σ) (sb b σ)
+sb (tsub a b c) σ = tsub (sb a σ) (sb b σ) (sb c σ)
+
+upr_upr : (ξ ζ : ℕ → ℕ) (i : ℕ) → upr ξ (upr ζ i) ≡ upr (λ j. ξ (ζ j)) i
+upr_upr ξ ζ zero = refl
+upr_upr ξ ζ (suc i) = refl
+
+ren_ren : (t : Tm) (ξ ζ : ℕ → ℕ) → ren ξ (ren ζ t) ≡ ren (λ i. ξ (ζ i)) t
+ren_ren (tvar i) ξ ζ = refl
+ren_ren (tuniv n) ξ ζ = refl
+ren_ren tempty ξ ζ = refl
+ren_ren tdims ξ ζ = refl
+ren_ren tcofs ξ ζ = refl
+ren_ren tsort ξ ζ = refl
+ren_ren tstar ξ ζ = refl
+ren_ren tbad ξ ζ = refl
+ren_ren (tend b) ξ ζ = refl
+ren_ren (ttruth b) ξ ζ = refl
+ren_ren (tlam b) ξ ζ =
+    ap tlam (ren_ren b (upr ξ) (upr ζ) ∙ ap (λ x. ren x b) (fun_ext (upr_upr ξ ζ)))
+ren_ren (tcon b) ξ ζ = refl
+ren_ren (tproof b) ξ ζ = ap tproof (ren_ren b ξ ζ)
+ren_ren (tins b) ξ ζ = ap tins (ren_ren b ξ ζ)
+ren_ren (touts b) ξ ζ = ap touts (ren_ren b ξ ζ)
+ren_ren (tpi a b) ξ ζ = λ i.
+    tpi (ren_ren a ξ ζ i)
+      ((ren_ren b (upr ξ) (upr ζ) ∙ ap (λ x. ren x b) (fun_ext (upr_upr ξ ζ))) i)
+ren_ren (tapp a b) ξ ζ = λ i. tapp (ren_ren a ξ ζ i) (ren_ren b ξ ζ i)
+ren_ren (ttwo o a b) ξ ζ = λ i. ttwo o (ren_ren a ξ ζ i) (ren_ren b ξ ζ i)
+ren_ren (tsub a b c) ξ ζ = λ i. tsub (ren_ren a ξ ζ i) (ren_ren b ξ ζ i) (ren_ren c ξ ζ i)
+
+upS_upr : (σ : Sub) (ξ : ℕ → ℕ) (i : ℕ) → upS σ (upr ξ i) ≡ upS (λ j. σ (ξ j)) i
+upS_upr σ ξ zero = refl
+upS_upr σ ξ (suc i) = refl
+
+pub sb_ren : (t : Tm) (σ : Sub) (ξ : ℕ → ℕ) → sb (ren ξ t) σ ≡ sb t λ i. σ (ξ i)
+sb_ren (tvar i) σ ξ = refl
+sb_ren (tuniv n) σ ξ = refl
+sb_ren tempty σ ξ = refl
+sb_ren tdims σ ξ = refl
+sb_ren tcofs σ ξ = refl
+sb_ren tsort σ ξ = refl
+sb_ren tstar σ ξ = refl
+sb_ren tbad σ ξ = refl
+sb_ren (tend b) σ ξ = refl
+sb_ren (ttruth b) σ ξ = refl
+sb_ren (tlam b) σ ξ = ap tlam (sb_ren b (upS σ) (upr ξ) ∙ ap (sb b) (fun_ext (upS_upr σ ξ)))
+sb_ren (tcon b) σ ξ = refl
+sb_ren (tproof b) σ ξ = ap tproof (sb_ren b σ ξ)
+sb_ren (tins b) σ ξ = ap tins (sb_ren b σ ξ)
+sb_ren (touts b) σ ξ = ap touts (sb_ren b σ ξ)
+sb_ren (tpi a b) σ ξ =
+    λ i. tpi (sb_ren a σ ξ i) ((sb_ren b (upS σ) (upr ξ) ∙ ap (sb b) (fun_ext (upS_upr σ ξ))) i)
+sb_ren (tapp a b) σ ξ = λ i. tapp (sb_ren a σ ξ i) (sb_ren b σ ξ i)
+sb_ren (ttwo o a b) σ ξ = λ i. ttwo o (sb_ren a σ ξ i) (sb_ren b σ ξ i)
+sb_ren (tsub a b c) σ ξ = λ i. tsub (sb_ren a σ ξ i) (sb_ren b σ ξ i) (sb_ren c σ ξ i)
+
+ren_upS : (σ : Sub) (ξ : ℕ → ℕ) (i : ℕ) → ren (upr ξ) (upS σ i) ≡ upS (λ j. ren ξ (σ j)) i
+ren_upS σ ξ zero = refl
+ren_upS σ ξ (suc i) = ren_ren (σ i) (upr ξ) suc ∙ sym (ren_ren (σ i) suc ξ)
+
+pub ren_sb : (t : Tm) (σ : Sub) (ξ : ℕ → ℕ) → ren ξ (sb t σ) ≡ sb t λ i. ren ξ (σ i)
+ren_sb (tvar i) σ ξ = refl
+ren_sb (tuniv n) σ ξ = refl
+ren_sb tempty σ ξ = refl
+ren_sb tdims σ ξ = refl
+ren_sb tcofs σ ξ = refl
+ren_sb tsort σ ξ = refl
+ren_sb tstar σ ξ = refl
+ren_sb tbad σ ξ = refl
+ren_sb (tend b) σ ξ = refl
+ren_sb (ttruth b) σ ξ = refl
+ren_sb (tlam b) σ ξ = ap tlam (ren_sb b (upS σ) (upr ξ) ∙ ap (sb b) (fun_ext (ren_upS σ ξ)))
+ren_sb (tcon b) σ ξ = refl
+ren_sb (tproof b) σ ξ = ap tproof (ren_sb b σ ξ)
+ren_sb (tins b) σ ξ = ap tins (ren_sb b σ ξ)
+ren_sb (touts b) σ ξ = ap touts (ren_sb b σ ξ)
+ren_sb (tpi a b) σ ξ =
+    λ i. tpi (ren_sb a σ ξ i) ((ren_sb b (upS σ) (upr ξ) ∙ ap (sb b) (fun_ext (ren_upS σ ξ))) i)
+ren_sb (tapp a b) σ ξ = λ i. tapp (ren_sb a σ ξ i) (ren_sb b σ ξ i)
+ren_sb (ttwo o a b) σ ξ = λ i. ttwo o (ren_sb a σ ξ i) (ren_sb b σ ξ i)
+ren_sb (tsub a b c) σ ξ = λ i. tsub (ren_sb a σ ξ i) (ren_sb b σ ξ i) (ren_sb c σ ξ i)
+
+sb_upS : (σ τ : Sub) (i : ℕ) → sb (upS σ i) (upS τ) ≡ upS (λ j. sb (σ j) τ) i
+sb_upS σ τ zero = refl
+sb_upS σ τ (suc i) = sb_ren (σ i) (upS τ) suc ∙ sym (ren_sb (σ i) τ suc)
+
+pub sb_sb : (t : Tm) (σ τ : Sub) → sb (sb t σ) τ ≡ sb t λ i. sb (σ i) τ
+sb_sb (tvar i) σ τ = refl
+sb_sb (tuniv n) σ τ = refl
+sb_sb tempty σ τ = refl
+sb_sb tdims σ τ = refl
+sb_sb tcofs σ τ = refl
+sb_sb tsort σ τ = refl
+sb_sb tstar σ τ = refl
+sb_sb tbad σ τ = refl
+sb_sb (tend b) σ τ = refl
+sb_sb (ttruth b) σ τ = refl
+sb_sb (tlam b) σ τ = ap tlam (sb_sb b (upS σ) (upS τ) ∙ ap (sb b) (fun_ext (sb_upS σ τ)))
+sb_sb (tcon b) σ τ = refl
+sb_sb (tproof b) σ τ = ap tproof (sb_sb b σ τ)
+sb_sb (tins b) σ τ = ap tins (sb_sb b σ τ)
+sb_sb (touts b) σ τ = ap touts (sb_sb b σ τ)
+sb_sb (tpi a b) σ τ =
+    λ i. tpi (sb_sb a σ τ i) ((sb_sb b (upS σ) (upS τ) ∙ ap (sb b) (fun_ext (sb_upS σ τ))) i)
+sb_sb (tapp a b) σ τ = λ i. tapp (sb_sb a σ τ i) (sb_sb b σ τ i)
+sb_sb (ttwo o a b) σ τ = λ i. ttwo o (sb_sb a σ τ i) (sb_sb b σ τ i)
+sb_sb (tsub a b c) σ τ = λ i. tsub (sb_sb a σ τ i) (sb_sb b σ τ i) (sb_sb c σ τ i)
+
+upS_var : (i : ℕ) → upS tvar i ≡ tvar i
+upS_var zero = refl
+upS_var (suc i) = refl
+
+pub sb_var : (t : Tm) → sb t tvar ≡ t
+sb_var (tvar i) = refl
+sb_var (tuniv n) = refl
+sb_var tempty = refl
+sb_var tdims = refl
+sb_var tcofs = refl
+sb_var tsort = refl
+sb_var tstar = refl
+sb_var tbad = refl
+sb_var (tend b) = refl
+sb_var (ttruth b) = refl
+sb_var (tlam b) = ap tlam (ap (sb b) (fun_ext upS_var) ∙ sb_var b)
+sb_var (tcon b) = refl
+sb_var (tproof b) = ap tproof (sb_var b)
+sb_var (tins b) = ap tins (sb_var b)
+sb_var (touts b) = ap touts (sb_var b)
+sb_var (tpi a b) = λ i. tpi (sb_var a i) ((ap (sb b) (fun_ext upS_var) ∙ sb_var b) i)
+sb_var (tapp a b) = λ i. tapp (sb_var a i) (sb_var b i)
+sb_var (ttwo o a b) = λ i. ttwo o (sb_var a i) (sb_var b i)
+sb_var (tsub a b c) = λ i. tsub (sb_var a i) (sb_var b i) (sb_var c i)
+
+-- `b` with `a` for its last variable.
+abbrev pub fill : Tm → Tm → Tm
+fill b a = sb b (cons a tvar)
+
+pub fill_sb : (b a : Tm) (σ : Sub) → fill (sb b (upS σ)) a ≡ sb b (cons a σ)
+fill_sb b a σ = sb_sb b (upS σ) (cons a tvar) ∙ ap (sb b) (fun_ext each)
+  where
+    each : (i : ℕ) → sb (upS σ i) (cons a tvar) ≡ cons a σ i
+    each zero = refl
+    each (suc i) = sb_ren (σ i) (cons a tvar) suc ∙ sb_var (σ i)
+
+-- From the terms of the rules, at numbers for the level parameters.
+abbrev pub deep : Term → Bool
+deep (symbol n a) = deep a
+deep (leaf top) = true
+deep (two both a b) = deep a && deep b
+deep _ = false
+
+abbrev pub leafT : Leaf → Tm
+leafT dims = tdims
+leafT zero_end = tend false
+leafT one_end = tend true
+leafT cofs = tcofs
+leafT top = ttruth true
+leafT bottom = ttruth false
+leafT star = tstar
+leafT sort = tsort
+
+abbrev pub given_by : List Level → (ℕ → ℕ) → ℕ → ℕ
+given_by ls v = λ p. level_at ls p v
+
+abbrev pub close : (ℕ → ℕ) → Term → Tm
+close v (var i) = tvar i
+close v (type l) = tuniv (l v)
+close v (pi a b) = tpi (close v a) (close v b)
+close v (lam b) = tlam (close v b)
+close v (lam_at a b) = tlam (close v b)
+close v (app f a) = tapp (close v f) (close v a)
+close v (defined ty body ls) = tcon (close (given_by ls v) body)
+close v (leaf l) = leafT l
+close v (two o a b) = ttwo o (close v a) (close v b)
+close v (proof a) = tproof (close v a)
+close v (sub a b c) = tsub (close v a) (close v b) (close v c)
+close v (ins a) = tins (close v a)
+close v (outs a) = touts (close v a)
+close v (sealed n a b c ls) = tcon (close (given_by ls v) c)
+close v (symbol n a) = cond (deep a) (ttruth true) tbad
+
+shut_symbol :
+    (b : Bool) (σ τ : Sub) → sb (cond b (ttruth true) tbad) σ ≡ sb (cond b (ttruth true) tbad) τ
+shut_symbol true σ τ = refl
+shut_symbol false σ τ = refl
+
+shut_leaf : (l : Leaf) (σ τ : Sub) → sb (leafT l) σ ≡ sb (leafT l) τ
+shut_leaf dims σ τ = refl
+shut_leaf zero_end σ τ = refl
+shut_leaf one_end σ τ = refl
+shut_leaf cofs σ τ = refl
+shut_leaf top σ τ = refl
+shut_leaf bottom σ τ = refl
+shut_leaf star σ τ = refl
+shut_leaf sort σ τ = refl
+
+-- What moving a term does.
+abbrev pub ups : ℕ → ℕ → Sub → Sub
+ups n zero σ = λ i. σ (i + n)
+ups n (suc k) σ = cons (σ 0) (ups n k (tail σ))
+
+abbrev pub bys : Tm → ℕ → Sub → Sub
+bys u zero σ = cons (sb u σ) σ
+bys u (suc k) σ = cons (σ 0) (bys u k (tail σ))
+
+abbrev pub mapped : (ℕ → ℕ) → Map → ℕ → Sub → Sub
+mapped v (up n) k σ = ups n k σ
+mapped v (by u) k σ = bys (close v u) k σ
+mapped v keep k σ = σ
+
+pub one_on : (k : ℕ) → k + 1 ≡ suc k
+one_on k = omega
+
+ups_ren : (n k : ℕ) (σ : Sub) (i : ℕ) → ups n k (λ j. ren suc (σ j)) i ≡ ren suc (ups n k σ i)
+ups_ren n zero σ i = refl
+ups_ren n (suc k) σ zero = refl
+ups_ren n (suc k) σ (suc i) = ups_ren n k (tail σ) i
+
+ups_up : (n k : ℕ) (σ : Sub) (i : ℕ) → ups n (suc k) (upS σ) i ≡ upS (ups n k σ) i
+ups_up n k σ zero = refl
+ups_up n k σ (suc i) = ups_ren n k σ i
+
+bys_ren :
+    (u : Tm) (k : ℕ) (σ : Sub) (i : ℕ) → bys u k (λ j. ren suc (σ j)) i ≡ ren suc (bys u k σ i)
+bys_ren u zero σ zero = sym (ren_sb u σ suc)
+bys_ren u zero σ (suc i) = refl
+bys_ren u (suc k) σ zero = refl
+bys_ren u (suc k) σ (suc i) = bys_ren u k (tail σ) i
+
+bys_up : (u : Tm) (k : ℕ) (σ : Sub) (i : ℕ) → bys u (suc k) (upS σ) i ≡ upS (bys u k σ) i
+bys_up u k σ zero = refl
+bys_up u k σ (suc i) = bys_ren u k σ i
+
+shift_var : (v : ℕ → ℕ) (k n i : ℕ) (σ : Sub) → sb (close v (shift k n (var i))) σ ≡ ups n k σ i
+shift_var v zero n i σ = go (suc i - 0) omega
+  where
+    go : (d : ℕ)
+        → d ≡ suc i
+        → sb (close v (elim d [ zero ↦ var i | suc _ ↦ var (i + n) ])) σ ≡ σ (i + n)
+    go zero e = absurd omega
+    go (suc d) e = refl
+shift_var v (suc k) n zero σ = go (1 - suc k) omega
+  where
+    go : (d : ℕ) → d ≡ 0 → sb (close v (elim d [ zero ↦ var 0 | suc _ ↦ var (0 + n) ])) σ ≡ σ 0
+    go zero e = refl
+    go (suc d) e = absurd omega
+shift_var v (suc k) n (suc i) σ =
+    go (suc (suc i) - suc k) (suc i - k) omega (shift_var v k n i (tail σ))
+  where
+    go : (d e : ℕ)
+        → d ≡ e
+        → sb (close v (elim e [ zero ↦ var i | suc _ ↦ var (i + n) ])) (tail σ) ≡ ups n k (tail σ) i
+        → sb (close v (elim d [ zero ↦ var (suc i) | suc _ ↦ var (suc i + n) ])) σ
+          ≡ ups n k (tail σ) i
+    go zero zero p q = q
+    go zero (suc e) p q = absurd omega
+    go (suc d) zero p q = absurd omega
+    go (suc d) (suc e) p q = ap σ omega ∙ q
+
+pub close_shift : (v : ℕ → ℕ) (t : Term) (k n : ℕ) (σ : Sub)
+    → sb (close v (shift k n t)) σ ≡ sb (close v t) (ups n k σ)
+close_shift v (var i) k n σ = shift_var v k n i σ
+close_shift v (type l) k n σ = refl
+close_shift v (pi a b) k n σ = λ i. tpi (close_shift v a k n σ i) (
+    (close_shift v b (k + 1) n (upS σ)
+        ∙ ap (sb (close v b)) (ap (λ m. ups n m (upS σ)) (one_on k) ∙ fun_ext (ups_up n k σ)))
+      i)
+close_shift v (lam b) k n σ = ap tlam (
+    close_shift v b (k + 1) n (upS σ)
+    ∙ ap (sb (close v b)) (ap (λ m. ups n m (upS σ)) (one_on k) ∙ fun_ext (ups_up n k σ)))
+close_shift v (lam_at a b) k n σ = ap tlam (
+    close_shift v b (k + 1) n (upS σ)
+    ∙ ap (sb (close v b)) (ap (λ m. ups n m (upS σ)) (one_on k) ∙ fun_ext (ups_up n k σ)))
+close_shift v (app f a) k n σ = λ i. tapp (close_shift v f k n σ i) (close_shift v a k n σ i)
+close_shift v (defined ty body ls) k n σ = refl
+close_shift v (leaf l) k n σ = shut_leaf l σ (ups n k σ)
+close_shift v (two o a b) k n σ = λ i. ttwo o (close_shift v a k n σ i) (close_shift v b k n σ i)
+close_shift v (proof a) k n σ = ap tproof (close_shift v a k n σ)
+close_shift v (sub a b c) k n σ =
+    λ i. tsub (close_shift v a k n σ i) (close_shift v b k n σ i) (close_shift v c k n σ i)
+close_shift v (ins a) k n σ = ap tins (close_shift v a k n σ)
+close_shift v (outs a) k n σ = ap touts (close_shift v a k n σ)
+close_shift v (sealed m a b c ls) k n σ = refl
+close_shift v (symbol m a) k n σ = shut_symbol (deep a) σ (ups n k σ)
+
+abbrev pub pick : ℕ → ℕ → ℕ → Term → Term
+pick d k i u = elim d [ zero ↦ var i | suc e ↦ elim e [ zero ↦ shift 0 k u | suc _ ↦ var (i - 1) ] ]
+
+subst_var : (v : ℕ → ℕ) (u : Term) (k i : ℕ) (σ : Sub) (d : ℕ)
+    → d ≡ suc i - k
+    → sb (close v (pick d k i u)) σ ≡ bys (close v u) k σ i
+subst_var v u zero zero σ zero e = absurd omega
+subst_var v u zero zero σ (suc zero) e =
+    close_shift v u 0 0 σ ∙ ap (sb (close v u)) (fun_ext λ i. ap σ (nought i))
+  where
+    nought : (i : ℕ) → i + 0 ≡ i
+    nought i = omega
+subst_var v u zero zero σ (suc (suc d)) e = absurd omega
+subst_var v u zero (suc i) σ zero e = absurd omega
+subst_var v u zero (suc i) σ (suc zero) e = absurd omega
+subst_var v u zero (suc i) σ (suc (suc d)) e = ap σ (less i)
+  where
+    less : (i : ℕ) → suc i - 1 ≡ i
+    less i = omega
+subst_var v u (suc k) zero σ zero e = refl
+subst_var v u (suc k) zero σ (suc d) e = absurd omega
+subst_var v u (suc k) (suc i) σ d e = step d e (subst_var v u k i (tail σ) d (e ∙ same_gap))
+  where
+    same_gap : suc (suc i) - suc k ≡ suc i - k
+    same_gap = omega
+
+    step : (d : ℕ)
+        → d ≡ suc (suc i) - suc k
+        → sb (close v (pick d k i u)) (tail σ) ≡ bys (close v u) k (tail σ) i
+        → sb (close v (pick d (suc k) (suc i) u)) σ ≡ bys (close v u) k (tail σ) i
+    step zero e q = q
+    step (suc zero) e q =
+        close_shift v u 0 (suc k) σ
+        ∙ ap (sb (close v u)) (fun_ext λ i. ap σ (over_one i k))
+        ∙ sym (close_shift v u 0 k (tail σ))
+        ∙ q
+      where
+        over_one : (i k : ℕ) → i + suc k ≡ suc (i + k)
+        over_one i k = omega
+    step (suc (suc d)) e q = ap σ (down i omega) ∙ q
+      where
+        down : (i : ℕ) → 0 < i → suc i - 1 ≡ suc (i - 1)
+        down i h = omega
+
+pub close_subst : (v : ℕ → ℕ) (t : Term) (k : ℕ) (u : Term) (σ : Sub)
+    → sb (close v (subst k u t)) σ ≡ sb (close v t) (bys (close v u) k σ)
+close_subst v (var i) k u σ = subst_var v u k i σ (suc i - k) refl
+close_subst v (type l) k u σ = refl
+close_subst v (pi a b) k u σ = λ i. tpi (close_subst v a k u σ i) (
+    (close_subst v b (k + 1) u (upS σ)
+        ∙ ap (sb (close v b))
+            (ap (λ m. bys (close v u) m (upS σ)) (one_on k) ∙ fun_ext (bys_up (close v u) k σ)))
+      i)
+close_subst v (lam b) k u σ = ap tlam (
+    close_subst v b (k + 1) u (upS σ)
+    ∙ ap (sb (close v b))
+        (ap (λ m. bys (close v u) m (upS σ)) (one_on k) ∙ fun_ext (bys_up (close v u) k σ)))
+close_subst v (lam_at a b) k u σ = ap tlam (
+    close_subst v b (k + 1) u (upS σ)
+    ∙ ap (sb (close v b))
+        (ap (λ m. bys (close v u) m (upS σ)) (one_on k) ∙ fun_ext (bys_up (close v u) k σ)))
+close_subst v (app f a) k u σ = λ i. tapp (close_subst v f k u σ i) (close_subst v a k u σ i)
+close_subst v (defined ty body ls) k u σ = refl
+close_subst v (leaf l) k u σ = shut_leaf l σ (bys (close v u) k σ)
+close_subst v (two o a b) k u σ = λ i. ttwo o (close_subst v a k u σ i) (close_subst v b k u σ i)
+close_subst v (proof a) k u σ = ap tproof (close_subst v a k u σ)
+close_subst v (sub a b c) k u σ =
+    λ i. tsub (close_subst v a k u σ i) (close_subst v b k u σ i) (close_subst v c k u σ i)
+close_subst v (ins a) k u σ = ap tins (close_subst v a k u σ)
+close_subst v (outs a) k u σ = ap touts (close_subst v a k u σ)
+close_subst v (sealed m a b c ls) k u σ = refl
+close_subst v (symbol m a) k u σ = shut_symbol (deep a) σ (bys (close v u) k σ)
+
+pub close_moved : (v : ℕ → ℕ) (t : Term) (k : ℕ) (m : Map) (σ : Sub)
+    → sb (close v (moved k m t)) σ ≡ sb (close v t) (mapped v m k σ)
+close_moved v t k (up n) σ = close_shift v t k n σ
+close_moved v t k (by u) σ = close_subst v t k u σ
+close_moved v t k keep σ = refl
+
+-- A level parameter is read where the levels are given.
+given_twice : (ls ms : List Level) (v : ℕ → ℕ) (p : ℕ)
+    → level_at (levels_inst ls ms) p v ≡ level_at ms p (given_by ls v)
+given_twice ls [] v p = refl
+given_twice ls (m ∷ ms) v zero = refl
+given_twice ls (m ∷ ms) v (suc p) = given_twice ls ms v p
+
+pub close_inst :
+    (v : ℕ → ℕ) (ls : List Level) (t : Term) → close v (inst ls t) ≡ close (given_by ls v) t
+close_inst v ls (var i) = refl
+close_inst v ls (type l) = refl
+close_inst v ls (pi a b) = λ i. tpi (close_inst v ls a i) (close_inst v ls b i)
+close_inst v ls (lam b) = ap tlam (close_inst v ls b)
+close_inst v ls (lam_at a b) = ap tlam (close_inst v ls b)
+close_inst v ls (app a b) = λ i. tapp (close_inst v ls a i) (close_inst v ls b i)
+close_inst v ls (defined ty body ms) = ap (λ w. tcon (close w body)) (fun_ext (given_twice ls ms v))
+close_inst v ls (leaf l) = refl
+close_inst v ls (two o a b) = λ i. ttwo o (close_inst v ls a i) (close_inst v ls b i)
+close_inst v ls (proof a) = ap tproof (close_inst v ls a)
+close_inst v ls (sub a b c) =
+    λ i. tsub (close_inst v ls a i) (close_inst v ls b i) (close_inst v ls c i)
+close_inst v ls (ins a) = ap tins (close_inst v ls a)
+close_inst v ls (outs a) = ap touts (close_inst v ls a)
+close_inst v ls (sealed m a b c ms) = ap (λ w. tcon (close w c)) (fun_ext (given_twice ls ms v))
+close_inst v ls (symbol m a) = refl

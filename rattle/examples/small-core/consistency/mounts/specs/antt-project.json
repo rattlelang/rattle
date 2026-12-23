@@ -1,0 +1,11 @@
+{
+  "name": "SmallCoreSpecs",
+  "src": "../../../small_core/specs",
+  "mounts": {
+    "std": "../../../../../../antt/lib",
+    "native": "../../../../../../antt/lib/native"
+  },
+  "native-extensions": [
+    "nat"
+  ]
+}

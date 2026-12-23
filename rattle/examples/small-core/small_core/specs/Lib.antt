@@ -1,0 +1,624 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The rules for functions, universes, definitions, dimensions, cofibrations, partial elements, subtypes and seals,
+-- from docs/kernel/theory.md in AnTT. Each rule has its row there. A raw term drops the parameters that section 8
+-- doesn't print in bold, so `app` and `lam` don't name their domain and codomain.
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, max
+from native.List use drop, get_elem?, length, take
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, some, none
+from std.Path use ◌≡◌
+from std.Bool use Bool, true, false
+
+-- T5. Equal levels agree at every value of the parameters, so a level is that function.
+abbrev pub Level : Type 0
+Level = (ℕ → ℕ) → ℕ
+
+abbrev pub number : ℕ → Level
+number n = λ _. n
+
+abbrev pub parameter : ℕ → Level
+parameter p = λ a. a p
+
+abbrev pub next : Level → Level
+next l = λ a. l a + 1
+
+abbrev pub join : Level → Level → Level
+join l m = λ a. max (l a) (m a)
+
+abbrev pub plus : ℕ → ℕ → Level → Level
+plus p offset rest = λ a. max (a p + offset) (rest a)
+
+abbrev pub raised : ℕ → Level → Level
+raised n l = λ a. l a + n
+
+abbrev pub level_at : List Level → ℕ → Level
+level_at [] _ = number 0
+level_at (l ∷ _) zero = l
+level_at (_ ∷ rest) (suc n) = level_at rest n
+
+abbrev pub level_inst : List Level → Level → Level
+level_inst ls l = λ a. l (λ p. level_at ls p a)
+
+abbrev pub levels_inst : List Level → List Level → List Level
+levels_inst ls [] = []
+levels_inst ls (m ∷ rest) = level_inst ls m ∷ levels_inst ls rest
+
+-- What stands alone. `sort` is no term of AnTT: it's what 𝕀, 𝔽, [φ] and each form of section 6 have for a type here,
+-- so one judgment says both that a term has a form and that something is a form.
+pub data Leaf : Type 0 where
+  dims : Leaf
+  zero_end : Leaf
+  one_end : Leaf
+  cofs : Leaf
+  top : Leaf
+  bottom : Leaf
+  star : Leaf
+  sort : Leaf
+
+pub data Op : Type 0 where
+  equal : Op
+  both : Op
+  either : Op
+
+pub data Term : Type 0 where
+  var : ℕ → Term
+  type : Level → Term
+  pi : (domain codomain : Term) → Term
+  lam : (body : Term) → Term
+  -- An abstraction over 𝕀, 𝔽 or [φ] says which.
+  lam_at : (domain body : Term) → Term
+  app : (function argument : Term) → Term
+  -- A constant carries what it stands for, so there is no signature to look it up in.
+  defined : (ty body : Term) → List Level → Term
+  leaf : Leaf → Term
+  two : Op → (left right : Term) → Term
+  proof : (cofibration : Term) → Term
+  sub : (ty cofibration element : Term) → Term
+  ins : Term → Term
+  outs : Term → Term
+  -- A number tells apart what is declared alike. Its type, its cofibration, and what it is under that.
+  sealed : ℕ → (ty cofibration body : Term) → List Level → Term
+  symbol : ℕ → (bound : Term) → Term
+
+-- Makes room for `n` variables under the last `k`.
+abbrev pub shift : ℕ → ℕ → Term → Term
+shift k n (var i) = elim (suc i - k) [ zero ↦ var i | suc _ ↦ var (i + n) ]
+shift k n (type l) = type l
+shift k n (pi a b) = pi (shift k n a) (shift (k + 1) n b)
+shift k n (lam b) = lam (shift (k + 1) n b)
+shift k n (lam_at a b) = lam_at (shift k n a) (shift (k + 1) n b)
+shift k n (app f a) = app (shift k n f) (shift k n a)
+shift k n (defined ty body ls) = defined ty body ls
+shift k n (leaf l) = leaf l
+shift k n (two o a b) = two o (shift k n a) (shift k n b)
+shift k n (proof a) = proof (shift k n a)
+shift k n (sub a b c) = sub (shift k n a) (shift k n b) (shift k n c)
+shift k n (ins a) = ins (shift k n a)
+shift k n (outs a) = outs (shift k n a)
+shift k n (sealed m a b c ls) = sealed m a b c ls
+shift k n (symbol m a) = symbol m a
+
+-- Puts `u` for the variable under the last `k`.
+abbrev pub subst : ℕ → Term → Term → Term
+subst k u (var i) = elim (suc i - k) [
+  | zero ↦ var i
+  | suc d ↦ elim d [ zero ↦ shift 0 k u | suc _ ↦ var (i - 1) ]
+]
+subst k u (type l) = type l
+subst k u (pi a b) = pi (subst k u a) (subst (k + 1) u b)
+subst k u (lam b) = lam (subst (k + 1) u b)
+subst k u (lam_at a b) = lam_at (subst k u a) (subst (k + 1) u b)
+subst k u (app f a) = app (subst k u f) (subst k u a)
+subst k u (defined ty body ls) = defined ty body ls
+subst k u (leaf l) = leaf l
+subst k u (two o a b) = two o (subst k u a) (subst k u b)
+subst k u (proof a) = proof (subst k u a)
+subst k u (sub a b c) = sub (subst k u a) (subst k u b) (subst k u c)
+subst k u (ins a) = ins (subst k u a)
+subst k u (outs a) = outs (subst k u a)
+subst k u (sealed m a b c ls) = sealed m a b c ls
+subst k u (symbol m a) = symbol m a
+
+abbrev pub inst : List Level → Term → Term
+inst ls (var i) = var i
+inst ls (type l) = type (level_inst ls l)
+inst ls (pi a b) = pi (inst ls a) (inst ls b)
+inst ls (lam b) = lam (inst ls b)
+inst ls (lam_at a b) = lam_at (inst ls a) (inst ls b)
+inst ls (app f a) = app (inst ls f) (inst ls a)
+inst ls (defined ty body ms) = defined ty body (levels_inst ls ms)
+inst ls (leaf l) = leaf l
+inst ls (two o a b) = two o (inst ls a) (inst ls b)
+inst ls (proof a) = proof (inst ls a)
+inst ls (sub a b c) = sub (inst ls a) (inst ls b) (inst ls c)
+inst ls (ins a) = ins (inst ls a)
+inst ls (outs a) = outs (inst ls a)
+inst ls (sealed m a b c ms) = sealed m a b c (levels_inst ls ms)
+inst ls (symbol m a) = symbol m a
+
+pub data Map : Type 0 where
+  up : ℕ → Map
+  by : Term → Map
+  keep : Map
+
+abbrev pub moved : ℕ → Map → Term → Term
+moved k (up n) t = shift k n t
+moved k (by u) t = subst k u t
+moved k keep t = t
+
+-- A hypothesis has no name, and takes no variable's number.
+pub data Entry : Type 0 where
+  bind : (ty : Term) → Entry
+  given : (cofibration : Term) → Entry
+
+-- A context has its last entry first.
+abbrev pub Context : Type 0
+Context = List Entry
+
+abbrev pub type_at : Context → ℕ → Option Term
+type_at [] _ = none
+type_at (given _ ∷ rest) i = type_at rest i
+type_at (bind ty ∷ _) zero = some ty
+type_at (bind _ ∷ rest) (suc i) = type_at rest i
+
+abbrev pub entry_inst : List Level → Entry → Entry
+entry_inst ls (bind ty) = bind (inst ls ty)
+entry_inst ls (given a) = given (inst ls a)
+
+abbrev pub context_inst : List Level → Context → Context
+context_inst ls [] = []
+context_inst ls (e ∷ rest) = entry_inst ls e ∷ context_inst ls rest
+
+abbrev pub found : Term → Option Term
+found ty = some ty
+
+-- Four classes of variables, by what their binder writes, and what each place asks for (docs/kernel/raw-terms.md).
+pub data Class : Type 0 where
+  a_term : Class
+  a_dim : Class
+  a_cof : Class
+  a_proof : Class
+
+abbrev pub leaf_class : Leaf → Class
+leaf_class dims = a_dim
+leaf_class cofs = a_cof
+leaf_class _ = a_term
+
+abbrev pub class_of : Term → Class
+class_of (leaf l) = leaf_class l
+class_of (proof _) = a_proof
+class_of _ = a_term
+
+-- 𝕀, 𝔽 and [φ] stand only in a context or as a domain: nothing maps into them (D3).
+abbrev pub is_form : Term → Bool
+is_form (leaf _) = false
+is_form (proof _) = false
+is_form _ = true
+
+abbrev pub is_proof : Term → Bool
+is_proof (proof _) = true
+is_proof _ = false
+
+abbrev pub is_sort : Term → Bool
+is_sort (type _) = true
+is_sort (leaf sort) = true
+is_sort _ = false
+
+-- Written with its domain where that is 𝕀, 𝔽 or [φ].
+abbrev pub abstract : Term → Term → Term
+abstract a b = elim (is_form a) [ true ↦ lam b | false ↦ lam_at a b ]
+
+-- The last variable, as an argument. A proof is written `*`.
+abbrev pub newest : Term → Term
+newest a = elim (is_proof a) [ true ↦ leaf star | false ↦ var 0 ]
+
+abbrev pub leaf_type : Leaf → Option Term
+leaf_type dims = some (leaf sort)
+leaf_type cofs = some (leaf sort)
+leaf_type zero_end = some (leaf dims)
+leaf_type one_end = some (leaf dims)
+leaf_type top = some (leaf cofs)
+leaf_type bottom = some (leaf cofs)
+leaf_type star = none
+leaf_type sort = none
+
+abbrev pub part_type : Op → Term
+part_type equal = leaf dims
+part_type _ = leaf cofs
+
+-- The shape rule of Δ6 and Δ7.
+abbrev pub is_symbols : Term → Bool
+is_symbols (symbol _ _) = true
+is_symbols (leaf top) = true
+is_symbols (two both a b) = elim (is_symbols a) [ true ↦ is_symbols b | false ↦ false ]
+is_symbols _ = false
+
+pub data Place : Type 0 where
+  at_term : Place
+  at_form : Place
+  at_domain : Place
+  at_dim : Place
+  at_cof : Place
+  at_argument : Place
+
+abbrev pub takes : Place → Class → Bool
+takes at_dim a_dim = true
+takes at_dim _ = false
+takes at_cof a_cof = true
+takes at_cof _ = false
+takes at_argument a_proof = false
+takes at_argument _ = true
+takes _ a_term = true
+takes _ _ = false
+
+abbrev pub leaf_stands : Place → Leaf → Bool
+leaf_stands at_domain dims = true
+leaf_stands at_domain cofs = true
+leaf_stands p zero_end = takes p a_dim
+leaf_stands p one_end = takes p a_dim
+leaf_stands p top = takes p a_cof
+leaf_stands p bottom = takes p a_cof
+leaf_stands at_argument star = true
+leaf_stands _ _ = false
+
+abbrev pub is_wide : Place → Bool
+is_wide at_form = true
+is_wide at_domain = true
+is_wide _ = false
+
+abbrev pub and_also : Bool → Bool → Bool
+and_also true b = b
+and_also false _ = false
+
+abbrev pub variable_stands : Place → Option Term → Bool
+variable_stands p none = false
+variable_stands p (some ty) = takes p (class_of ty)
+
+abbrev pub part_place : Op → Place
+part_place equal = at_dim
+part_place _ = at_cof
+
+-- Whether a term is one of the class that its place asks for. Where the hypotheses can't hold, nothing more is asked.
+-- What `defined`, `sealed` and `symbol` carry isn't looked at. So under a false hypothesis there are judgments about
+-- constants that no file can have (model/src/Junk.antt). No item has one: `Reads` takes a constant only from the
+-- items before it, and `Item` asks for a derivation in the empty context for each.
+abbrev pub stands : Context → Place → Term → Bool
+stands Γ p (var i) = variable_stands p (type_at Γ i)
+stands Γ p (type _) = takes p a_term
+stands Γ p (pi a b) = elim (is_wide p) [
+  | true ↦ and_also (stands Γ at_domain a) (stands (bind a ∷ Γ) at_form b)
+  | false ↦ and_also (takes p a_term) (and_also (stands Γ at_term a) (stands (bind a ∷ Γ) at_term b))
+]
+stands Γ p (lam b) = and_also (takes p a_term) (stands (bind (type (number 0)) ∷ Γ) at_term b)
+stands Γ p (lam_at a b) = and_also (takes p a_term) (and_also (stands Γ at_domain a) (stands (bind a ∷ Γ) at_term b))
+stands Γ p (app f a) = and_also (takes p a_term) (and_also (stands Γ at_term f) (stands Γ at_argument a))
+stands Γ p (defined _ _ _) = takes p a_term
+stands Γ p (leaf l) = leaf_stands p l
+stands Γ p (two o a b) = and_also (takes p a_cof) (and_also (stands Γ (part_place o) a) (stands Γ (part_place o) b))
+stands Γ p (proof a) = elim p [ at_domain ↦ stands Γ at_cof a | _ ↦ false ]
+stands Γ p (sub a b c) = and_also (is_wide p) (and_also (stands Γ at_form a) (and_also (stands Γ at_cof b) (stands Γ at_term c)))
+stands Γ p (ins a) = and_also (takes p a_term) (stands Γ at_term a)
+stands Γ p (outs a) = and_also (takes p a_term) (stands Γ at_term a)
+stands Γ p (sealed _ _ _ _ _) = takes p a_term
+stands Γ p (symbol _ _) = takes p a_cof
+
+pub data Judgment : Type 0 where
+  ok : Context → Judgment
+  has : Context → (term ty : Term) → Judgment
+  same : Context → (left right ty : Term) → Judgment
+  -- What takes a judgment over the first context to one over the second.
+  moves : Context → ℕ → Map → Context → Judgment
+
+-- A cofibration is true when it has a proof.
+abbrev pub holds : Context → Term → Judgment
+holds Γ a = has Γ (leaf star) (proof a)
+
+pub data Holds : Judgment → Type 0 where
+  -- J0.c1 to J0.c5
+  empty : Holds (ok [])
+  extend : {Γ : Context} {A S : Term} → is_sort S ≡ true → Holds (ok Γ) → Holds (has Γ A S) → Holds (ok (bind A ∷ Γ))
+  assume : {Γ : Context} {φ : Term} → Holds (ok Γ) → Holds (has Γ φ (leaf cofs)) → Holds (ok (given φ ∷ Γ))
+  -- J9.v1 to J9.v3. A proof variable stands nowhere: a proof is written `*`.
+  variable : {Γ : Context} {A : Term} (i : ℕ) → Holds (ok Γ) → type_at Γ i ≡ some A → is_proof A ≡ false
+      → Holds (has Γ (var i) (shift 0 (i + 1) A))
+  -- T4.1, T4.2
+  universe : {Γ : Context} (l : Level) → Holds (ok Γ) → Holds (has Γ (type l) (type (next l)))
+  widen : {Γ : Context} {A : Term} {l : Level} → Holds (has Γ A (type l)) → Holds (has Γ A (leaf sort))
+  widen_same : {Γ : Context} {A B : Term} {l : Level} → Holds (same Γ A B (type l)) → Holds (same Γ A B (leaf sort))
+  -- I1, C1, C4, C6, C7, C8
+  alone : {Γ : Context} {A : Term} (l : Leaf) → Holds (ok Γ) → leaf_type l ≡ some A → Holds (has Γ (leaf l) A)
+  joined : {Γ : Context} {a b : Term} (o : Op) → Holds (has Γ a (part_type o)) → Holds (has Γ b (part_type o))
+      → Holds (has Γ (two o a b) (leaf cofs))
+  proofs : {Γ : Context} {φ : Term} → Holds (has Γ φ (leaf cofs)) → Holds (has Γ (proof φ) (leaf sort))
+  -- P1.f, P1.i, P1.e, and the same at J2 to J5
+  product : {Γ : Context} {A B : Term} {l m : Level} → Holds (has Γ A (type l)) → Holds (has (bind A ∷ Γ) B (type m))
+      → Holds (has Γ (pi A B) (type (join l m)))
+  form_product : {Γ : Context} {A B S T : Term} → is_sort S ≡ true → is_sort T ≡ true → is_form B ≡ true
+      → Holds (has Γ A S) → Holds (has (bind A ∷ Γ) B T) → Holds (has Γ (pi A B) (leaf sort))
+  lambda : {Γ : Context} {A B b : Term} → is_form B ≡ true → Holds (has (bind A ∷ Γ) b B)
+      → Holds (has Γ (abstract A b) (pi A B))
+  apply : {Γ : Context} {A B f a : Term} → Holds (has Γ f (pi A B)) → Holds (has Γ a A)
+      → Holds (has Γ (app f a) (subst 0 a B))
+  -- P1.β, P1.η, and the same at J2 to J5
+  beta : {Γ : Context} {A B b a : Term} → is_form B ≡ true → Holds (has (bind A ∷ Γ) b B) → Holds (has Γ a A)
+      → Holds (same Γ (app (abstract A b) a) (subst 0 a b) (subst 0 a B))
+  eta : {Γ : Context} {A B f : Term} → Holds (has Γ f (pi A B))
+      → Holds (same Γ f (abstract A (app (shift 0 1 f) (newest A))) (pi A B))
+  -- J0.1, for a hypothesis with no name and for a proof variable
+  hypothesis : {Γ : Context} {φ : Term} → Holds (ok (given φ ∷ Γ)) → Holds (holds (given φ ∷ Γ) φ)
+  bound_proof : {Γ : Context} {φ : Term} → Holds (ok (bind (proof φ) ∷ Γ)) → Holds (holds (bind (proof φ) ∷ Γ) (shift 0 1 φ))
+  -- J0.2b, J0.4a, J0.4b, J0.5, J0.6. J0.2a is J0.4b with F6, and J0.3 is `convert` with `same_proofs`.
+  top_holds : {Γ : Context} → Holds (ok Γ) → Holds (holds Γ (leaf top))
+  reflect : {Γ : Context} {r s : Term} → Holds (holds Γ (two equal r s)) → Holds (same Γ r s (leaf dims))
+  equation : {Γ : Context} {r s : Term} → Holds (same Γ r s (leaf dims)) → Holds (holds Γ (two equal r s))
+  pair : {Γ : Context} {φ ψ : Term} → Holds (holds Γ φ) → Holds (holds Γ ψ) → Holds (holds Γ (two both φ ψ))
+  first : {Γ : Context} {φ ψ : Term} → Holds (holds Γ (two both φ ψ)) → Holds (holds Γ φ)
+  second : {Γ : Context} {φ ψ : Term} → Holds (holds Γ (two both φ ψ)) → Holds (holds Γ ψ)
+  left : {Γ : Context} {φ ψ : Term} → Holds (holds Γ φ) → Holds (has Γ ψ (leaf cofs)) → Holds (holds Γ (two either φ ψ))
+  right : {Γ : Context} {φ ψ : Term} → Holds (has Γ φ (leaf cofs)) → Holds (holds Γ ψ) → Holds (holds Γ (two either φ ψ))
+  -- L2, X1 and J0.7a: a raw term is read as the split of its readings (R3)
+  cases : {Γ : Context} {φ ψ t A : Term} → Holds (holds Γ (two either φ ψ)) → Holds (has (given φ ∷ Γ) t A)
+      → Holds (has (given ψ ∷ Γ) t A) → Holds (has Γ t A)
+  cases_same : {Γ : Context} {φ ψ t u A : Term} → Holds (holds Γ (two either φ ψ)) → Holds (same (given φ ∷ Γ) t u A)
+      → Holds (same (given ψ ∷ Γ) t u A) → Holds (same Γ t u A)
+  -- L1, X1 with no component, J0.7b
+  absurd : {Γ : Context} {t A S : Term} → Holds (holds Γ (leaf bottom)) → is_sort S ≡ true → is_form A ≡ true
+      → Holds (has Γ A S) → stands Γ at_term t ≡ true → Holds (has Γ t A)
+  absurd_form : {Γ : Context} {K : Term} → Holds (holds Γ (leaf bottom)) → stands Γ at_form K ≡ true
+      → Holds (has Γ K (leaf sort))
+  absurd_holds : {Γ : Context} {φ : Term} → Holds (holds Γ (leaf bottom)) → Holds (has Γ φ (leaf cofs)) → Holds (holds Γ φ)
+  absurd_same : {Γ : Context} {t u A : Term} → Holds (holds Γ (leaf bottom)) → is_form A ≡ true → Holds (has Γ t A)
+      → Holds (has Γ u A) → Holds (same Γ t u A)
+  absurd_forms : {Γ : Context} {J K S T : Term} → Holds (holds Γ (leaf bottom)) → is_sort S ≡ true → is_sort T ≡ true
+      → is_form J ≡ true → is_form K ≡ true → Holds (has Γ J S) → Holds (has Γ K T) → Holds (same Γ J K (leaf sort))
+  -- C8.1, and the whole of C3.1 with J8.c
+  bottom_is : {Γ : Context} → Holds (holds Γ (two equal (leaf zero_end) (leaf one_end))) → Holds (holds Γ (leaf bottom))
+  entail : {Γ : Context} {φ ψ : Term} → Holds (has Γ φ (leaf cofs)) → Holds (has Γ ψ (leaf cofs))
+      → Holds (holds (given φ ∷ Γ) ψ) → Holds (holds (given ψ ∷ Γ) φ) → Holds (same Γ φ ψ (leaf cofs))
+  same_proofs : {Γ : Context} {φ ψ : Term} → Holds (same Γ φ ψ (leaf cofs)) → Holds (same Γ (proof φ) (proof ψ) (leaf sort))
+  -- J6
+  extent : {Γ : Context} {A φ u S : Term} → is_sort S ≡ true → is_form A ≡ true → Holds (has Γ A S)
+      → Holds (has Γ φ (leaf cofs)) → Holds (has (given φ ∷ Γ) u A) → Holds (has Γ (sub A φ u) (leaf sort))
+  inside : {Γ : Context} {A φ u t : Term} → Holds (has Γ (sub A φ u) (leaf sort)) → Holds (has Γ t A)
+      → Holds (same (given φ ∷ Γ) t u A) → Holds (has Γ (ins t) (sub A φ u))
+  outside : {Γ : Context} {A φ u t : Term} → Holds (has Γ t (sub A φ u)) → Holds (has Γ (outs t) A)
+  outs_ins : {Γ : Context} {A φ u t : Term} → Holds (has Γ (ins t) (sub A φ u)) → Holds (has Γ t A)
+      → Holds (same Γ (outs (ins t)) t A)
+  ins_outs : {Γ : Context} {A φ u t : Term} → Holds (has Γ t (sub A φ u)) → Holds (same Γ (ins (outs t)) t (sub A φ u))
+  face : {Γ : Context} {A φ u t : Term} → Holds (has Γ t (sub A φ u)) → Holds (holds Γ φ) → Holds (same Γ (outs t) u A)
+  -- J8.d, and J9.q at `in_s` and `out_s`
+  same_extent : {Γ : Context} {A B φ ψ u v S : Term} → is_sort S ≡ true → Holds (has Γ (sub A φ u) (leaf sort))
+      → Holds (same Γ A B S) → Holds (same Γ φ ψ (leaf cofs)) → Holds (same (given φ ∷ Γ) u v A)
+      → Holds (same Γ (sub A φ u) (sub B ψ v) (leaf sort))
+  same_inside : {Γ : Context} {A φ u t v : Term} → Holds (has Γ (ins t) (sub A φ u)) → Holds (same Γ t v A)
+      → Holds (same Γ (ins t) (ins v) (sub A φ u))
+  same_outside : {Γ : Context} {A φ u t v : Term} → Holds (same Γ t v (sub A φ u)) → Holds (same Γ (outs t) (outs v) A)
+  -- J8.b, and what it says of an element
+  convert : {Γ : Context} {A B t S : Term} → is_sort S ≡ true → Holds (has Γ t A) → Holds (same Γ A B S)
+      → Holds (has Γ t B)
+  convert_same : {Γ : Context} {A B t u S : Term} → is_sort S ≡ true → Holds (same Γ t u A) → Holds (same Γ A B S)
+      → Holds (same Γ t u B)
+  -- F6
+  reflexive : {Γ : Context} {A t : Term} → Holds (has Γ t A) → Holds (same Γ t t A)
+  symmetric : {Γ : Context} {A t u : Term} → Holds (same Γ t u A) → Holds (same Γ u t A)
+  transitive : {Γ : Context} {A t u v : Term} → Holds (same Γ t u A) → Holds (same Γ u v A) → Holds (same Γ t v A)
+  -- J9.q, at each former
+  same_product : {Γ : Context} {A B C D : Term} {l m : Level} → Holds (same Γ A C (type l))
+      → Holds (same (bind A ∷ Γ) B D (type m)) → Holds (same Γ (pi A B) (pi C D) (type (join l m)))
+  same_form_product : {Γ : Context} {A B C D S T : Term} → is_sort S ≡ true → is_sort T ≡ true → is_form B ≡ true
+      → is_form D ≡ true → Holds (same Γ A C S) → Holds (same (bind A ∷ Γ) B D T) → Holds (same Γ (pi A B) (pi C D) (leaf sort))
+  same_lambda : {Γ : Context} {A B b c : Term} → is_form B ≡ true → Holds (same (bind A ∷ Γ) b c B)
+      → Holds (same Γ (abstract A b) (abstract A c) (pi A B))
+  same_apply : {Γ : Context} {A B f g a b : Term} → Holds (same Γ f g (pi A B)) → Holds (same Γ a b A)
+      → Holds (same Γ (app f a) (app g b) (subst 0 a B))
+  -- J9.w, J9.w2 at the end of a context, J9.s1 to J9.s4 there, and all of them further in
+  stay : {Γ : Context} → Holds (ok Γ) → Holds (moves Γ 0 (up 0) Γ)
+  rest : {Γ : Context} → Holds (ok Γ) → Holds (moves Γ 0 keep Γ)
+  weaken : {Γ Δ : Context} {A : Term} {n : ℕ} → Holds (moves Γ 0 (up n) Δ) → Holds (ok (bind A ∷ Δ))
+      → Holds (moves Γ 0 (up (n + 1)) (bind A ∷ Δ))
+  pass : {Γ Δ : Context} {φ : Term} {k : ℕ} {m : Map} → Holds (moves Γ k m Δ) → Holds (ok (given φ ∷ Δ))
+      → Holds (moves Γ k m (given φ ∷ Δ))
+  put : {Γ : Context} {A a : Term} → Holds (has Γ a A) → Holds (moves (bind A ∷ Γ) 0 (by a) Γ)
+  meet : {Γ Δ : Context} {φ : Term} {k : ℕ} {m : Map} → Holds (moves Γ k m Δ) → Holds (holds Δ (moved k m φ))
+      → Holds (moves (given φ ∷ Γ) k m Δ)
+  -- A judgment with no variables holds in each context, and no variable's number changes.
+  outer : {Γ : Context} → Holds (ok Γ) → Holds (moves [] 0 keep Γ)
+  under : {Γ Δ : Context} {A S : Term} {k : ℕ} {m : Map} → is_sort S ≡ true → Holds (moves Γ k m Δ) → Holds (has Γ A S)
+      → Holds (moves (bind A ∷ Γ) (k + 1) m (bind (moved k m A) ∷ Δ))
+  move : {Γ Δ : Context} {A t : Term} {k : ℕ} {m : Map} → Holds (moves Γ k m Δ) → Holds (has Γ t A)
+      → Holds (has Δ (moved k m t) (moved k m A))
+  move_same : {Γ Δ : Context} {A t u : Term} {k : ℕ} {m : Map} → Holds (moves Γ k m Δ) → Holds (same Γ t u A)
+      → Holds (same Δ (moved k m t) (moved k m u) (moved k m A))
+  -- T5
+  instance : {Γ : Context} {A t : Term} (ls : List Level) → Holds (has Γ t A)
+      → Holds (has (context_inst ls Γ) (inst ls t) (inst ls A))
+  -- Δ1.1, Δ1.2. No rule assumes a type, so a judgment rests on nothing but these rules.
+  -- `ls` may be of any length here and at the other constants: a level that isn't given counts as 0. In an item,
+  -- `Reads` asks for as many as the constant has.
+  constant : {Γ : Context} {A t : Term} (ls : List Level) → is_form A ≡ true → Holds (ok Γ) → Holds (has [] t A)
+      → Holds (has Γ (defined A t ls) (inst ls A))
+  delta : {Γ : Context} {A t : Term} (ls : List Level) → is_form A ≡ true → Holds (ok Γ) → Holds (has [] t A)
+      → Holds (same Γ (defined A t ls) (inst ls t) (inst ls A))
+  -- Δ7, C9, C10
+  symbols : {Γ : Context} {φ : Term} (n : ℕ) → is_symbols φ ≡ true → Holds (ok Γ) → Holds (has [] φ (leaf cofs))
+      → Holds (has Γ (symbol n φ) (leaf cofs))
+  bounded : {Γ : Context} {φ : Term} {n : ℕ} → Holds (holds Γ (symbol n φ)) → Holds (holds Γ φ)
+  -- Δ6, read as `out_s` of the constant (R5)
+  seal : {Γ : Context} {A φ t : Term} (n : ℕ) (ls : List Level) → is_symbols φ ≡ true → Holds (ok Γ)
+      → Holds (has [] (sub A φ t) (leaf sort)) → Holds (has Γ (sealed n A φ t ls) (inst ls A))
+  unseal : {Γ : Context} {A φ t : Term} (n : ℕ) (ls : List Level) → is_symbols φ ≡ true
+      → Holds (has [] (sub A φ t) (leaf sort)) → Holds (holds Γ φ) → Holds (same Γ (sealed n A φ t ls) (inst ls t) (inst ls A))
+
+-- The rest says what the bytes of an export spell, from antt/docs/export-format.md, for the forms above. A reader
+-- gives what it read and the bytes after it.
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub word_at : Bytes → Option (ℕ × Bytes)
+word_at (a ∷ b ∷ c ∷ d ∷ more) = some (a + 256 * b + 65536 * (c + 256 * d) , more)
+word_at _ = none
+
+-- Eight bytes, of which the core takes only what fits in four.
+abbrev pub long_at : Bytes → Option (ℕ × Bytes)
+long_at s = elim (word_at s) [
+  | none ↦ none
+  | some (low , more) ↦ elim (word_at more) [ none ↦ none | some (high , end) ↦ elim high [ zero ↦ some (low , end) | suc _ ↦ none ] ]
+]
+
+-- A length, then that many bytes.
+abbrev pub text_at : Bytes → Option (Bytes × Bytes)
+text_at s = elim (long_at s) [
+  | none ↦ none
+  | some (n , more) ↦ elim (n - length more) [ zero ↦ some (take n more , drop n more) | suc _ ↦ none ]
+]
+
+-- `n` parameters, each with what is added to it. The level is the largest of them and `l`.
+abbrev pub sum_at : (arity n : ℕ) → Level → Bytes → Option (Level × Bytes)
+sum_at arity zero l s = some (l , s)
+sum_at arity (suc n) l s = elim (word_at s) [
+  | none ↦ none
+  | some (p , more) ↦ elim (suc p - arity) [
+    | suc _ ↦ none
+    | zero ↦ elim (long_at more) [ none ↦ none | some (k , end) ↦ sum_at arity n (join l (raised k (parameter p))) end ]
+  ]
+]
+
+abbrev pub a_level_at : (arity : ℕ) → Bytes → Option (Level × Bytes)
+a_level_at arity s = elim (long_at s) [
+  | none ↦ none
+  | some (m , more) ↦ elim (word_at more) [ none ↦ none | some (n , end) ↦ sum_at arity n (number m) end ]
+]
+
+abbrev pub some_levels_at : (arity n : ℕ) → Bytes → Option (List Level × Bytes)
+some_levels_at arity zero s = some ([] , s)
+some_levels_at arity (suc n) s = elim (a_level_at arity s) [
+  | none ↦ none
+  | some (l , more) ↦ elim (some_levels_at arity n more) [ none ↦ none | some (ls , end) ↦ some (l ∷ ls , end) ]
+]
+
+-- What an accepted item's name stands for: a definition's type and body, a seal's type, cofibration and body under
+-- that, or what a symbol makes true.
+pub data Meaning : Type 0 where
+  definition : (ty body : Term) → Meaning
+  a_seal : (ty cofibration body : Term) → Meaning
+  a_symbol : (bound : Term) → Meaning
+
+-- A name, how many levels it takes, and its meaning.
+pub data Constant : Type 0 where
+  constant_of : (name : Bytes) (arity : ℕ) → Meaning → Constant
+
+abbrev pub name_of : Constant → Bytes
+name_of (constant_of name _ _) = name
+
+abbrev pub constant_at : List Constant → ℕ → Option Constant
+constant_at known i = get_elem? known i
+
+abbrev pub leaf_code : Leaf → Option ℕ
+leaf_code dims = some 20
+leaf_code zero_end = some 21
+leaf_code one_end = some 22
+leaf_code cofs = some 23
+leaf_code top = some 27
+leaf_code bottom = some 28
+leaf_code star = some 30
+leaf_code sort = none
+
+abbrev pub op_code : Op → ℕ
+op_code equal = 24
+op_code both = 25
+op_code either = 26
+
+-- `Reads known arity met s t met' s'`: `s` begins with the tree of `t`, and `s'` is what follows. `met` lists the trees
+-- that began before this one, which a later one may name by their places, and `met'` those that began before `s'`.
+pub data Reads (known : List Constant) (arity : ℕ) : List Term → Bytes → Term → List Term → Bytes → Type 0 where
+  read_back : {met : List Term} {s end : Bytes} {i : ℕ} {t : Term}
+      → word_at s ≡ some (i , end) → get_elem? met i ≡ some t → Reads known arity met (0 ∷ s) t met end
+  read_var : {met : List Term} {s end : Bytes} {i : ℕ}
+      → word_at s ≡ some (i , end) → Reads known arity met (1 ∷ s) (var i) (met ++ [ var i ]) end
+  read_defined : {met : List Term} {s r q end : Bytes} {name : Bytes} {i n : ℕ} {A t : Term} {ls : List Level}
+      → text_at s ≡ some (name , r) → get_elem? known i ≡ some (constant_of name n (definition A t))
+      → word_at r ≡ some (n , q) → some_levels_at arity n q ≡ some (ls , end)
+      → Reads known arity met (2 ∷ s) (defined A t ls) (met ++ [ defined A t ls ]) end
+  read_sealed : {met : List Term} {s r q end : Bytes} {name : Bytes} {i n : ℕ} {A φ t : Term} {ls : List Level}
+      → text_at s ≡ some (name , r) → get_elem? known i ≡ some (constant_of name n (a_seal A φ t))
+      → word_at r ≡ some (n , q) → some_levels_at arity n q ≡ some (ls , end)
+      → Reads known arity met (2 ∷ s) (sealed i A φ t ls) (met ++ [ sealed i A φ t ls ]) end
+  read_symbol : {met : List Term} {s end : Bytes} {name : Bytes} {i : ℕ} {φ : Term}
+      → text_at s ≡ some (name , end) → get_elem? known i ≡ some (constant_of name 0 (a_symbol φ))
+      → Reads known arity met (53 ∷ s) (symbol i φ) (met ++ [ symbol i φ ]) end
+  read_type : {met : List Term} {s end : Bytes} {l : Level}
+      → a_level_at arity s ≡ some (l , end) → Reads known arity met (5 ∷ s) (type l) (met ++ [ type l ]) end
+  read_pi : {met m m' : List Term} {s r end : Bytes} {a b : Term}
+      → Reads known arity (met ++ [ pi a b ]) s a m r → Reads known arity m r b m' end → Reads known arity met (6 ∷ s) (pi a b) m' end
+  read_lam : {met m : List Term} {s end : Bytes} {b : Term}
+      → Reads known arity (met ++ [ lam b ]) s b m end → Reads known arity met (7 ∷ s) (lam b) m end
+  read_app : {met m m' : List Term} {s r end : Bytes} {f a : Term}
+      → Reads known arity (met ++ [ app f a ]) s f m r → Reads known arity m r a m' end → Reads known arity met (8 ∷ s) (app f a) m' end
+  -- The forms from here on say how many parts they have.
+  read_leaf : {met : List Term} {s end : Bytes} {g : ℕ} {l : Leaf}
+      → leaf_code l ≡ some g → word_at s ≡ some (0 , end) → Reads known arity met (g ∷ s) (leaf l) (met ++ [ leaf l ]) end
+  read_two : {met m m' : List Term} {s r q end : Bytes} {o : Op} {a b : Term}
+      → word_at s ≡ some (2 , r)
+      → Reads known arity (met ++ [ two o a b ]) r a m q → Reads known arity m q b m' end → Reads known arity met (op_code o ∷ s) (two o a b) m' end
+  read_proof : {met m : List Term} {s r end : Bytes} {a : Term}
+      → word_at s ≡ some (1 , r) → Reads known arity (met ++ [ proof a ]) r a m end → Reads known arity met (29 ∷ s) (proof a) m end
+  read_lam_dims : {met m : List Term} {s r end : Bytes} {b : Term}
+      → word_at s ≡ some (1 , r) → Reads known arity (met ++ [ lam_at (leaf dims) b ]) r b m end
+      → Reads known arity met (32 ∷ s) (lam_at (leaf dims) b) m end
+  read_lam_cofs : {met m : List Term} {s r end : Bytes} {b : Term}
+      → word_at s ≡ some (1 , r) → Reads known arity (met ++ [ lam_at (leaf cofs) b ]) r b m end
+      → Reads known arity met (33 ∷ s) (lam_at (leaf cofs) b) m end
+  read_lam_proof : {met m m' : List Term} {s r q end : Bytes} {a b : Term}
+      → word_at s ≡ some (2 , r) → Reads known arity (met ++ [ lam_at (proof a) b ]) r a m q → Reads known arity m q b m' end
+      → Reads known arity met (34 ∷ s) (lam_at (proof a) b) m' end
+  read_sub : {met m m' m'' : List Term} {s r q p end : Bytes} {a b c : Term}
+      → word_at s ≡ some (3 , r) → Reads known arity (met ++ [ sub a b c ]) r a m q → Reads known arity m q b m' p
+      → Reads known arity m' p c m'' end → Reads known arity met (38 ∷ s) (sub a b c) m'' end
+  read_ins : {met m : List Term} {s r end : Bytes} {a : Term}
+      → word_at s ≡ some (1 , r) → Reads known arity (met ++ [ ins a ]) r a m end → Reads known arity met (39 ∷ s) (ins a) m end
+  read_outs : {met m : List Term} {s r end : Bytes} {a : Term}
+      → word_at s ≡ some (1 , r) → Reads known arity (met ++ [ outs a ]) r a m end → Reads known arity met (40 ∷ s) (outs a) m end
+
+-- "antt def iface", "antt def body", "antt sealed iface", "antt def sealed", "antt symbol iface" and "antt def symbol".
+abbrev pub definition_type : Bytes
+definition_type = [ 97 , 110 , 116 , 116 , 32 , 100 , 101 , 102 , 32 , 105 , 102 , 97 , 99 , 101 ]
+
+abbrev pub definition_body : Bytes
+definition_body = [ 97 , 110 , 116 , 116 , 32 , 100 , 101 , 102 , 32 , 98 , 111 , 100 , 121 ]
+
+abbrev pub seal_type : Bytes
+seal_type = [ 97 , 110 , 116 , 116 , 32 , 115 , 101 , 97 , 108 , 101 , 100 , 32 , 105 , 102 , 97 , 99 , 101 ]
+
+abbrev pub seal_body : Bytes
+seal_body = [ 97 , 110 , 116 , 116 , 32 , 100 , 101 , 102 , 32 , 115 , 101 , 97 , 108 , 101 , 100 ]
+
+abbrev pub symbol_type : Bytes
+symbol_type = [ 97 , 110 , 116 , 116 , 32 , 115 , 121 , 109 , 98 , 111 , 108 , 32 , 105 , 102 , 97 , 99 , 101 ]
+
+abbrev pub symbol_body : Bytes
+symbol_body = [ 97 , 110 , 116 , 116 , 32 , 100 , 101 , 102 , 32 , 115 , 121 , 109 , 98 , 111 , 108 ]
+
+-- An item that its two messages spell and that the rules prove. `known` lists the items before it. A tree ends with 255.
+pub data Item (known : List Constant) : (name first second : Bytes) → Constant → Type 0 where
+  is_definition : {name first second r q p : Bytes} {arity : ℕ} {A t : Term} {m n : List Term}
+      → text_at first ≡ some (definition_type , r) → word_at r ≡ some (arity , q) → text_at second ≡ some (definition_body , p)
+      → Reads known arity [] q A m [ 255 ] → Reads known arity [] p t n [ 255 ]
+      → is_form A ≡ true → Holds (has [] t A) → Item known name first second (constant_of name arity (definition A t))
+  is_seal : {name first second r q : Bytes} {arity : ℕ} {A φ t : Term} {m : List Term}
+      → text_at first ≡ some (seal_type , r) → word_at r ≡ some (arity , q) → text_at second ≡ some (seal_body , [])
+      → Reads known arity [] q (sub A φ t) m [ 255 ]
+      → is_symbols φ ≡ true → Holds (has [] (sub A φ t) (leaf sort)) → Item known name first second (constant_of name arity (a_seal A φ t))
+  is_symbol : {name first second r q p : Bytes} {φ : Term} {m n : List Term}
+      → text_at first ≡ some (symbol_type , r) → word_at r ≡ some (0 , q) → text_at second ≡ some (symbol_body , [])
+      → Reads known 0 [] q (leaf cofs) m (255 ∷ p) → Reads known 0 [] p φ n [ 255 ]
+      → is_symbols φ ≡ true → Holds (has [] φ (leaf cofs)) → Item known name first second (constant_of name 0 (a_symbol φ))
+
+-- Items in order, each by its name and messages, with what their names stand for. No two have one name.
+pub data Log : List (Bytes × Bytes × Bytes) → List Constant → Type 0 where
+  nothing : Log [] []
+  one_more : {files : List (Bytes × Bytes × Bytes)} {known : List Constant} {name first second : Bytes} {c : Constant}
+      → Log files known → ((i : ℕ) (d : Constant) → constant_at known i ≡ some d → name_of d ≡ name → ⊥)
+      → Item known name first second c → Log (files ++ [ (name , first , second) ]) (known ++ [ c ])

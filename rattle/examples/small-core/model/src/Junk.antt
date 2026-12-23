@@ -1,0 +1,47 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from std.List use [], ◌∷◌
+from std.Path use refl
+from Rattle.small_core.specs use Context, Holds, absurd, absurd_form, alone, assume, bind, bottom, bound_proof,
+  constant, defined, dims, empty, extend, given, has, holds, hypothesis, lam_at, lambda, leaf, next, number, ok,
+  parameter, pi, proof, proofs, sealed, sort, star, symbol, type, universe, var, zero_end
+
+-- What the rules allow that no file of AnTT's can say. None of it is an item: see the comments at `stands` and `constant`
+-- in small_core/specs/Lib.antt.
+
+-- A context whose only hypothesis is false.
+abbrev Γ : Context
+Γ = [ given (leaf bottom) ]
+
+okΓ : Holds (ok Γ)
+okΓ = assume empty (alone bottom empty refl)
+
+false_here : Holds (holds Γ (leaf bottom))
+false_here = hypothesis okΓ
+
+-- A constant that no table can hold: its "type" is the proof `*` and its body is 𝕀.
+junk_constant : Holds (has Γ (defined (leaf star) (leaf dims) []) (type (number 0)))
+junk_constant = absurd {S = type (next (number 0))} false_here refl refl (universe (number 0) okΓ) refl
+
+-- The same for a seal, and for a symbol whose bound is a dimension.
+junk_seal : Holds (has Γ (sealed 7 (leaf star) (leaf zero_end) (leaf sort) []) (type (number 0)))
+junk_seal = absurd {S = type (next (number 0))} false_here refl refl (universe (number 0) okΓ) refl
+
+junk_symbol : Holds (has Γ (pi (proof (symbol 0 (leaf zero_end))) (type (number 0))) (leaf sort))
+junk_symbol = absurd_form false_here refl
+
+-- It gets into the empty context under a λ.
+closed_junk : Holds (has [] (lam_at (proof (leaf bottom)) (defined (leaf star) (leaf dims) [])) (pi (proof (leaf bottom)) (type (number 0))))
+closed_junk = lambda {A = proof (leaf bottom)} refl (absurd {S = type (next (number 0))} (bound_proof okΔ) refl refl (universe (number 0) okΔ) refl)
+  where
+    okΔ : Holds (ok [ bind (proof (leaf bottom)) ])
+    okΔ = extend {S = leaf sort} refl empty (proofs (alone bottom empty refl))
+
+-- A λ written with a domain that is a type. AnTT has no such text.
+odd_lambda : Holds (has Γ (lam_at (type (number 0)) (var 0)) (type (number 0)))
+odd_lambda = absurd {S = type (next (number 0))} false_here refl refl (universe (number 0) okΓ) refl
+
+-- A constant with two level parameters, at no level at all: a level that isn't given counts as 0. AnTT has no such text.
+short_levels : Holds (has [] (defined (type (next (parameter 1))) (type (parameter 1)) []) (type (next (number 0))))
+short_levels = constant [] refl empty (universe (parameter 1) empty)

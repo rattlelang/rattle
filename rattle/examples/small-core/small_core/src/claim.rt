@@ -1,0 +1,170 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Accepts an item if a judgment proves what its bytes spell.
+
+ghost { from std.Bool use true };
+ghost { from std.Option use some };
+ghost { from std.List use ◌++◌, ◌∷◌, [] };
+
+use crate::format::{Constant, Known, Meaning, end, text, tree, word};
+use crate::parts::{List, are_symbols, extent_parts, form, is_the};
+use crate::rules::Has;
+use crate::terms::{Leaf, Term};
+use std::collections::HashMap;
+use std::marker::Model;
+use std::rc::Rc;
+
+/// An item's name and its two messages, as the file has them.
+#[derive(Drop)]
+struct File {
+    name: Vec<u8>,
+    first: Vec<u8>,
+    second: Vec<u8>,
+}
+
+impl Model for File {
+    ghost Value = { specs.Bytes × specs.Bytes × specs.Bytes };
+    ghost File = { λ name first second. (name , first , second) };
+}
+
+/// The items accepted so far. `accept` is the only way in, so each is spelled by its messages and has a proof.
+#[derive(Drop)]
+pub struct Accepted {
+    known: Known,
+    files: Vec<File>,
+    ghost holds: { specs.Log files known.constants },
+}
+
+impl Accepted {
+    pub fn new() -> Accepted {
+        Accepted { known: Known { constants: Vec::new(), places: HashMap::new() }, files: Vec::new() }
+    }
+
+    /// How many items there are. It's also the number that the next seal or symbol has.
+    pub fn count(&self) -> usize { self.known.constants.len() }
+
+    /// Accepts an item if `proof` is of just what its two messages say.
+    pub fn accept(&mut self, name: &[u8], first: &[u8], second: &[u8], proof: &Has) -> bool
+        ensures yes { result ≡ true → self.new.files ≡ self.old.files ++ [ (name.now , first.now , second.now) ] }
+    {
+        if !is_new(self.known.constants.as_slice(), name) {
+            return false;
+        }
+        let Some(constant) = item(&self.known, name, first, second, proof) else {
+            return false;
+        };
+        self.known.places.insert(name.to_vec(), self.known.constants.len());
+        self.known.constants.push(constant);
+        self.files.push(File { name: name.to_vec(), first: first.to_vec(), second: second.to_vec() });
+        true
+    }
+}
+
+fn is_new(constants: &[Constant], name: &[u8]) -> bool
+    ensures { result ≡ true → (i : ℕ) (d : specs.Constant) → specs.constant_at constants.now i ≡ some d → specs.name_of d ≡ name.now → ⊥ }
+{
+    let mut i = 0;
+    while i < constants.len() {
+        if constants[i].name.as_slice() == name {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn item(known: &Known, name: &[u8], first: &[u8], second: &[u8], proof: &Has) -> Option<Constant>
+    ensures { elim result [ Some it ↦ specs.Item known.now.constants name.now first.now second.now it | None ↦ ⊤ ] }
+{
+    let (kind, _) = text(first)?;
+    if kind == b"antt def iface" {
+        definition(known, name, first, second, proof)
+    } else if kind == b"antt sealed iface" {
+        seal(known, name, first, second, proof)
+    } else {
+        symbol(known, name, first, second, proof)
+    }
+}
+
+fn is_closed(proof: &Has) -> Option<()>
+    ensures { elim result [ Some _ ↦ proof.now.list ≡ [] | None ↦ ⊤ ] }
+{
+    match &**proof.list() {
+        List::Empty => Some(()),
+        _ => None,
+    }
+}
+
+fn definition(known: &Known, name: &[u8], first: &[u8], second: &[u8], proof: &Has) -> Option<Constant>
+    ensures { elim result [ Some it ↦ specs.Item known.now.constants name.now first.now second.now it | None ↦ ⊤ ] }
+{
+    let (kind, a) = text(first)?;
+    let (body, b) = text(second)?;
+    if kind != b"antt def iface" || body != b"antt def body" {
+        return None;
+    }
+    let (arity, a) = word(a)?;
+    is_closed(proof)?;
+    form(proof.ty())?;
+    let mut met = Vec::new();
+    let a = tree(known, arity, &mut met, a, proof.ty())?;
+    end(a)?;
+    let mut met = Vec::new();
+    let b = tree(known, arity, &mut met, b, proof.term())?;
+    end(b)?;
+    Some(Constant { name: name.to_vec(), arity, meaning: Meaning::Definition(proof.ty().clone(), proof.term().clone()) })
+}
+
+fn seal(known: &Known, name: &[u8], first: &[u8], second: &[u8], proof: &Has) -> Option<Constant>
+    ensures { elim result [ Some it ↦ specs.Item known.now.constants name.now first.now second.now it | None ↦ ⊤ ] }
+{
+    let (kind, a) = text(first)?;
+    let (body, b) = text(second)?;
+    if kind != b"antt sealed iface" || body != b"antt def sealed" || b.len() != 0 {
+        return None;
+    }
+    let (arity, a) = word(a)?;
+    is_closed(proof)?;
+    is_the(proof.ty(), Leaf::Sort)?;
+    let (ty, face, u) = extent_parts(proof.term())?;
+    are_symbols(&face)?;
+    let mut met = Vec::new();
+    let a = tree(known, arity, &mut met, a, proof.term())?;
+    end(a)?;
+    Some(Constant { name: name.to_vec(), arity, meaning: Meaning::Seal(ty, face, u) })
+}
+
+fn symbol(known: &Known, name: &[u8], first: &[u8], second: &[u8], proof: &Has) -> Option<Constant>
+    ensures { elim result [ Some it ↦ specs.Item known.now.constants name.now first.now second.now it | None ↦ ⊤ ] }
+{
+    let (kind, a) = text(first)?;
+    let (body, b) = text(second)?;
+    if kind != b"antt symbol iface" || body != b"antt def symbol" || b.len() != 0 {
+        return None;
+    }
+    let (arity, a) = word(a)?;
+    if arity != 0 {
+        return None;
+    }
+    is_closed(proof)?;
+    is_the(proof.ty(), Leaf::Cofs)?;
+    are_symbols(proof.term())?;
+    let mut met = Vec::new();
+    let a = tree(known, 0, &mut met, a, proof.ty())?;
+    let a = after(a)?;
+    let mut met = Vec::new();
+    let a = tree(known, 0, &mut met, a, proof.term())?;
+    end(a)?;
+    Some(Constant { name: name.to_vec(), arity, meaning: Meaning::Symbol(proof.term().clone()) })
+}
+
+/// What follows the end of a tree.
+fn after<'a>(s: &'a [u8]) -> Option<&'a [u8]>
+    ensures { elim result [ Some it ↦ s.now ≡ 255 ∷ it.now | None ↦ ⊤ ] }
+{
+    match s {
+        [255, rest @ ..] => Some(rest),
+        _ => None,
+    }
+}

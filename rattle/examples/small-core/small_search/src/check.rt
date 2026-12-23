@@ -1,0 +1,384 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Looks for a proof that each definition's body has its type.
+
+use crate::nodes::{Global, How, Kind, Node, Scope, Search, empty_scope, form_node, typed};
+use crate::read::{Entry, Form, Raw, Reader};
+use crate::world::Split;
+use small_core::claim::Accepted;
+use small_core::levels::Levels;
+use small_core::rules::{Has, Same};
+use small_core::terms::{Leaf, Term, is_same};
+use small_core::parts::extent_parts;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// How many nodes of other items are kept for the next one.
+const KEPT: usize = 128;
+
+/// What came of each item, and how many the core accepted.
+#[derive(Drop)]
+pub struct Answer {
+    pub accepted: Vec<bool>,
+    pub count: usize,
+    /// How many steps each item took.
+    pub steps: Vec<u64>,
+}
+
+pub fn check(file: &[u8], steps: u64) -> Option<Answer> {
+    check_as(file, file, steps)
+}
+
+/// Looks for proofs of the items in `file`, and offers them to the core as proofs of those in `said`. If the
+/// two differ, it's a test that the core compares.
+pub fn check_as(file: &[u8], said: &[u8], steps: u64) -> Option<Answer> {
+    let mut from = Reader { rest: file };
+    let mut other = Reader { rest: said };
+    other.bytes()?;
+    other.bytes()?;
+    other.bytes()?;
+    other.u8()?;
+    other.u32()?;
+    from.bytes()?;
+    from.bytes()?;
+    from.bytes()?;
+    from.u8()?;
+    let mut core = Accepted::new();
+    let mut verdicts = Vec::new();
+    let mut taken = Vec::new();
+    let mut search = Search { scopes: 0, steps, depth: 0, empty: empty_scope(), typed: Vec::new(), opened: Vec::new(), asked: Vec::new(), globals: HashMap::new(), known: HashMap::new(), types: HashMap::new(), bodies: HashMap::new(), plain: HashMap::new() };
+    let mut next = 0;
+    for _ in 0..from.u32()? {
+        let entry = from.entry()?;
+        let said = other.entry()?;
+        search.steps = steps;
+        search.depth = 1000;
+        let mut accepted = false;
+        if entry.kind == 1 {
+            if let Some(global) = search.item(&mut next, core.count() as u32, &entry) {
+                accepted = core.accept(entry.name, said.first, said.second, &global.has);
+                if accepted {
+                    let global = Rc::new(global);
+                    search.globals.insert(global.name.clone(), global);
+                }
+            }
+        }
+        search.known.clear();
+        // Later items mostly look into the same few.
+        if search.types.len() + search.bodies.len() > KEPT {
+            search.types.clear();
+            search.bodies.clear();
+        }
+        search.plain.clear();
+        search.forget();
+        verdicts.push(accepted);
+        taken.push(steps - search.steps);
+    }
+    Some(Answer { accepted: verdicts, count: core.count(), steps: taken })
+}
+
+impl Search {
+    /// The node of an item's type, made again from the file once for each item that needs it.
+    pub fn type_node(&mut self, global: &Rc<Global>) -> Option<Rc<Node>> {
+        if let Some(it) = self.types.get(&global.number) {
+            return Some(it.clone());
+        }
+        let it = match global.kind {
+            Kind::Definition => {
+                let empty = self.empty.clone();
+                self.sort(&empty, &global.first)?
+            }
+            _ => match &self.body_node(global)?.how {
+                How::Sub(a, _, _) => a.clone(),
+                _ => return None,
+            },
+        };
+        self.types.insert(global.number, it.clone());
+        Some(it)
+    }
+
+    /// The node of what the core accepted for an item.
+    pub fn body_node(&mut self, global: &Rc<Global>) -> Option<Rc<Node>> {
+        if let Some(it) = self.bodies.get(&global.number) {
+            return Some(it.clone());
+        }
+        let empty = self.empty.clone();
+        let it = match &global.second {
+            Some(second) => {
+                let ty = self.type_node(global)?;
+                self.check(&empty, second, &ty)?
+            }
+            None => self.sort(&empty, &global.first)?,
+        };
+        self.bodies.insert(global.number, it.clone());
+        Some(it)
+    }
+
+    fn item(&mut self, next: &mut u32, number: u32, entry: &Entry<'_>) -> Option<Global> {
+        let mut one = Reader { rest: entry.first };
+        let mut other = Reader { rest: entry.second };
+        let (kind, body) = (one.bytes()?, other.bytes()?);
+        one.u32()?;
+        let empty = self.empty.clone();
+        let mut name = Vec::new();
+        name.extend_from_slice(entry.name);
+        if kind == b"antt def iface" && body == b"antt def body" {
+            let first = one.root(&mut *next)?;
+            let second = other.root(&mut *next)?;
+            let ty = self.sort(&empty, &first)?;
+            let it = self.check(&empty, &second, &ty)?;
+            return Some(Global { number, name, kind: Kind::Definition, has: it.has.respelled(&self.spell(&second)?, &self.spell(&first)?)?, first, second: Some(second) });
+        }
+        if kind == b"antt sealed iface" && body == b"antt def sealed" {
+            let first = one.root(&mut *next)?;
+            let it = self.sort(&empty, &first)?;
+            return Some(Global { number, name, kind: Kind::Seal, has: it.has.respelled(&self.spell(&first)?, it.has.ty())?, first, second: None });
+        }
+        if kind == b"antt symbol iface" && body == b"antt def symbol" {
+            one.root(&mut *next)?;
+            let first = one.root(&mut *next)?;
+            let it = self.infer(&empty, &first)?;
+            return Some(Global { number, name, kind: Kind::Symbol, has: it.has.respelled(&self.spell(&first)?, it.has.ty())?, first, second: None });
+        }
+        None
+    }
+
+    fn infer(&mut self, scope: &Rc<Scope>, raw: &Rc<Raw>) -> Option<Rc<Node>> {
+        if let Some(it) = self.known.get(&(scope.id, raw.id)) {
+            return Some(it.clone());
+        }
+        self.step()?;
+        self.depth = self.depth.checked_sub(1)?;
+        let it = self.find(scope, raw);
+        self.depth += 1;
+        let it = it?;
+        self.known.insert((scope.id, raw.id), it.clone());
+        Some(it)
+    }
+
+    fn find(&mut self, scope: &Rc<Scope>, raw: &Rc<Raw>) -> Option<Rc<Node>> {
+        match &raw.form {
+            Form::Var(i) => self.variable(scope, *i),
+            Form::Type(l) => Some(self.universe(scope, l)),
+            Form::Constant(name, ls) => {
+                let global = self.globals.get(name)?.clone();
+                self.constant(scope, &global, ls)
+            }
+            Form::Symbol(name) => {
+                let global = self.globals.get(name)?.clone();
+                self.constant(scope, &global, &Rc::new(Levels::Empty))
+            }
+            Form::Leaf(l) => self.leaf(scope, *l),
+            Form::Two(op, a, b) => {
+                let (a, b) = (self.infer(scope, a)?, self.infer(scope, b)?);
+                self.joined(*op, &a, &b)
+            }
+            Form::Proof(a) => {
+                let a = self.infer(scope, a)?;
+                self.proofs(&a)
+            }
+            Form::Pi(a, b) => {
+                let a = self.sort(scope, a)?;
+                let inner = self.extend(scope, &a)?;
+                let b = self.sort(&inner, b)?;
+                self.product(&a, &b)
+            }
+            Form::Sub(a, face, u) => {
+                let a = self.sort(scope, a)?;
+                let face = self.infer(scope, face)?;
+                let inner = self.assume(scope, &face)?;
+                let ty = self.there(&a, &inner)?;
+                let u = self.check(&inner, u, &ty)?;
+                Some(form_node(scope, Has::extent(&a.has, &face.has, &u.has)?, How::Sub(a, face, u)))
+            }
+            Form::App(f, a) => {
+                let f = self.infer(scope, f)?;
+                let ty = self.type_of(&f)?;
+                let (product, _) = self.whole(&ty)?;
+                let f = self.at(&f, &product)?;
+                match &product.how {
+                    How::Pi(domain, _) => {
+                        let a = self.check(scope, a, domain)?;
+                        self.apply(&f, &a)
+                    }
+                    _ => None,
+                }
+            }
+            Form::Outs(t) => {
+                let t = self.infer(scope, t)?;
+                let ty = self.type_of(&t)?;
+                let (sub, _) = self.whole(&ty)?;
+                let t = self.at(&t, &sub)?;
+                self.outside(&t)
+            }
+            _ => None,
+        }
+    }
+
+    /// What stands in a universe, or has the type `sort`.
+    fn sort(&mut self, scope: &Rc<Scope>, raw: &Rc<Raw>) -> Option<Rc<Node>> {
+        match self.split(scope)? {
+            Split::Settled => {
+                let it = self.infer(scope, raw)?;
+                self.in_sort(&it)
+            }
+            Split::Never(no) => {
+                let k = self.spell(raw)?;
+                Some(form_node(scope, Has::absurd_form(&no, &k)?, How::Absurd))
+            }
+            Split::Either(either, first, second) => {
+                let one = self.sort(&first, raw)?;
+                let other = self.sort(&second, raw)?;
+                let has = Has::cases(&either, &as_sort(&one)?, &as_sort(&other)?)?;
+                Some(form_node(scope, has, How::Cases(one, other)))
+            }
+        }
+    }
+
+    fn check(&mut self, scope: &Rc<Scope>, raw: &Rc<Raw>, ty: &Rc<Node>) -> Option<Rc<Node>> {
+        match self.split(scope)? {
+            Split::Settled => {}
+            Split::Never(no) => {
+                let ty = self.in_sort(ty)?;
+                let t = self.spell(raw)?;
+                return Some(typed(scope, Has::absurd(&no, &t, &ty.has)?, How::Absurd, &ty));
+            }
+            Split::Either(either, first, second) => {
+                let there = self.there(ty, &first)?;
+                let one = self.check(&first, raw, &there)?;
+                let there = self.there(ty, &second)?;
+                let other = self.check(&second, raw, &there)?;
+                let has = Has::cases(&either, &one.has, &other.has)?;
+                let has = has.respelled(has.term(), ty.has.term())?;
+                return Some(typed(scope, has, How::Cases(one, other), ty));
+            }
+        }
+        match &raw.form {
+            Form::Lam(b) => self.check_abstraction(scope, None, b, ty),
+            Form::LamLeaf(l, b) => {
+                let domain = self.leaf(scope, *l)?;
+                self.check_abstraction(scope, Some(&domain), b, ty)
+            }
+            Form::LamProof(a, b) => {
+                let a = self.infer(scope, a)?;
+                let domain = self.proofs(&a)?;
+                self.check_abstraction(scope, Some(&domain), b, ty)
+            }
+            Form::Leaf(Leaf::Star) => {
+                let (proof, _) = self.whole(ty)?;
+                match &proof.how {
+                    How::Proof(a) => {
+                        let truth = self.truth(a)?;
+                        let it = typed(scope, truth.star(), How::Leaf(Leaf::Star), &proof);
+                        self.at(&it, ty)
+                    }
+                    _ => None,
+                }
+            }
+            Form::Ins(t) => {
+                let (sub, _) = self.whole(ty)?;
+                let How::Sub(a, _, u) = &sub.how else {
+                    return None;
+                };
+                let t = self.check(scope, t, a)?;
+                let there = self.there(&t, &u.scope)?;
+                let a_there = self.there(a, &u.scope)?;
+                let equal: Rc<Same> = self.same(&there, u, &a_there)?;
+                let it = typed(scope, Has::inside(&sub.has, &t.has, &*equal)?, How::Ins(t), &sub);
+                self.at(&it, ty)
+            }
+            _ => {
+                let it = self.infer(scope, raw)?;
+                self.at(&it, ty)
+            }
+        }
+    }
+
+    /// `domain` is what the abstraction says it is over, if it does.
+    fn check_abstraction(&mut self, scope: &Rc<Scope>, domain: Option<&Rc<Node>>, b: &Rc<Raw>, ty: &Rc<Node>) -> Option<Rc<Node>> {
+        let (product, _) = self.whole(ty)?;
+        let How::Pi(own, codomain) = &product.how else {
+            return None;
+        };
+        let (product, codomain) = match domain {
+            Some(domain) if !is_same(domain.has.term(), own.has.term()) => {
+                let inner = self.extend(scope, domain)?;
+                let ty = self.leaf(&inner, Leaf::Top)?;
+                let codomain = self.again(codomain, &ty)?;
+                (self.product(domain, &codomain)?, codomain)
+            }
+            _ => (product.clone(), codomain.clone()),
+        };
+        self.depth = self.depth.checked_sub(1)?;
+        let b = self.check(&codomain.scope, b, &codomain);
+        self.depth += 1;
+        let b = b?;
+        let has = Has::lambda(&b.has)?;
+        let has = has.respelled(has.term(), product.has.term())?;
+        let it = typed(scope, has, How::Lam(b), &product);
+        self.at(&it, ty)
+    }
+
+    /// The term that the file has, for a place where the hypotheses can't hold.
+    fn spell(&mut self, raw: &Rc<Raw>) -> Option<Rc<Term>> {
+        if let Some(it) = self.plain.get(&raw.id) {
+            return Some(it.clone());
+        }
+        self.step()?;
+        let it = Rc::new(match &raw.form {
+            Form::Var(i) => Term::Var(*i),
+            Form::Type(l) => Term::Type(l.clone()),
+            Form::Constant(name, ls) => {
+                let global = self.globals.get(name)?.clone();
+                match global.kind {
+                    Kind::Definition => Term::Defined(global.has.ty().clone(), global.has.term().clone(), ls.clone()),
+                    Kind::Seal => {
+                        let (a, face, u) = extent_parts(global.has.term())?;
+                        Term::Sealed(global.number, a, face, u, ls.clone())
+                    }
+                    Kind::Symbol => return None,
+                }
+            }
+            Form::Symbol(name) => {
+                let global = self.globals.get(name)?.clone();
+                Term::Symbol(global.number, global.has.term().clone())
+            }
+            Form::Pi(a, b) => Term::Pi(self.spell(a)?, self.spell(b)?),
+            Form::Lam(b) => Term::Lam(self.spell(b)?),
+            Form::App(f, a) => Term::App(self.spell(f)?, self.spell(a)?),
+            Form::Leaf(l) => Term::Leaf(*l),
+            Form::Two(op, a, b) => Term::Two(*op, self.spell(a)?, self.spell(b)?),
+            Form::Proof(a) => Term::Proof(self.spell(a)?),
+            Form::LamLeaf(l, b) => Term::LamAt(Rc::new(Term::Leaf(*l)), self.spell(b)?),
+            Form::LamProof(a, b) => Term::LamAt(Rc::new(Term::Proof(self.spell(a)?)), self.spell(b)?),
+            Form::Sub(a, b, c) => Term::Sub(self.spell(a)?, self.spell(b)?, self.spell(c)?),
+            Form::Ins(a) => Term::Ins(self.spell(a)?),
+            Form::Outs(a) => Term::Outs(self.spell(a)?),
+        });
+        self.plain.insert(raw.id, it.clone());
+        Some(it)
+    }
+}
+
+/// The judgment that `d` is a form, or 𝕀, 𝔽 or `[φ]`.
+fn as_sort(d: &Rc<Node>) -> Option<Has> {
+    if d.form { own(&d.has) } else { d.has.widened() }
+}
+
+/// The judgment without the node that held it.
+fn own(it: &Has) -> Option<Has> {
+    it.respelled(it.term(), it.ty())
+}
+
+/// Offers a variable as a closed term, with bytes that say just that. It's a test that the core refuses it.
+pub fn offer_open() -> Option<bool> {
+    let empty = empty_scope();
+    let mut search = Search { scopes: 0, steps: 1000, depth: 100, empty: empty.clone(), typed: Vec::new(), opened: Vec::new(), asked: Vec::new(), globals: HashMap::new(), known: HashMap::new(), types: HashMap::new(), bodies: HashMap::new(), plain: HashMap::new() };
+    let universe = search.universe(&empty, &Rc::new(small_core::levels::Level::Number(0)));
+    let scope = search.extend(&empty, &universe)?;
+    let it = search.variable(&scope, 0)?;
+    let first = b"\x0e\0\0\0\0\0\0\0antt def iface\0\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\0\xff";
+    let second = b"\x0d\0\0\0\0\0\0\0antt def body\x01\0\0\0\0\xff";
+    Some(Accepted::new().accept(b"open", first, second, &it.has))
+}

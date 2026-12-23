@@ -1,0 +1,80 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `accept` takes is an item that its bytes spell and that has a proof.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Claim ⦃this_target : ThisTarget⦄ where
+
+use Rattle.small_core.crate.needs as needs
+from Rattle.small_core.specs use Bytes, Constant, Holds, Item, Judgment, Log, Reads, Term, a_symbol, a_seal, cofs, constant_of, definition, has, leaf, nothing, one_more, sort, sub
+from Rattle.small_core.specs use is_definition, is_seal, is_symbol
+from Rattle.small_core.crate.proofs.Format use as_read, given
+from Rattle.core.specs.Lemmas.Auto use with_lists
+from native.List use get_elem?-eq-none
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, subst as over
+
+as_is : {J K : Judgment} → Holds J → J ≡ K → Holds K
+as_is it alike = over Holds alike it
+
+as_log : {files files' : List (Bytes × Bytes × Bytes)} {known known' : List Constant} → Log files known → files ≡ files' → known ≡ known' → Log files' known'
+as_log {files} {files'} {known} it a b = over (Log files') b (over (λ x. Log x known) a it)
+
+as_item : {known : List Constant} {name first second : Bytes} {c d : Constant} → Item known name first second c → c ≡ d → Item known name first second d
+as_item {known} {name} {first} {second} it alike = over (Item known name first second) alike it
+
+pub claim-definition-returns {𝓁} : needs.claim-definition-returns-goal {𝓁}
+claim-definition-returns known = as_item
+  (is_definition {name = known.args.name.now} {first = known.args.first.now} {second = known.args.second.now}
+      {r = known.in_ok-kind.field-0.1.now} {q = known.in_ok-arity.field-0.1.now} {p = known.in_ok-body.field-0.1.now}
+      {arity = known.in_ok-arity.field-0.0} {A = known.args.proof.now.ty} {t = known.args.proof.now.term}
+      {m = known.borrow-tree.new} {n = known.borrow-tree-2.new} grind_qf grind_qf grind_qf
+    (as_read (given (λ e. Reads known.args.known.now.constants known.in_ok-arity.field-0.0 known.new-met.result known.in_ok-arity.field-0.1.now known.ty-2.result.now known.borrow-tree.new e.now)
+        known.tree-a.ensures.value known.in_ok-a.is) grind_qf grind_qf grind_qf grind_qf grind_qf)
+    (as_read (given (λ e. Reads known.args.known.now.constants known.in_ok-arity.field-0.0 known.new-met-2.result known.in_ok-body.field-0.1.now known.term.result.now known.borrow-tree-2.new e.now)
+        known.tree-b.ensures.value known.in_ok-b.is) grind_qf grind_qf grind_qf grind_qf grind_qf)
+    grind_qf (as_is known.ranges.proof-invariant.holds grind_qf))
+  (grind with_lists)
+
+pub claim-seal-returns {𝓁} : needs.claim-seal-returns-goal {𝓁}
+claim-seal-returns known = as_item
+  (is_seal {name = known.args.name.now} {first = known.args.first.now} {second = known.args.second.now}
+      {r = known.in_ok-kind.field-0.1.now} {q = known.in_ok-arity.field-0.1.now} {arity = known.in_ok-arity.field-0.0}
+      {A = known.in_ok-ty.field-0.0} {φ = known.in_ok-ty.field-0.1} {t = known.in_ok-ty.field-0.2}
+      {m = known.borrow-tree.new} grind_qf grind_qf grind_qf
+    (as_read (given (λ e. Reads known.args.known.now.constants known.in_ok-arity.field-0.0 known.new-met.result known.in_ok-arity.field-0.1.now known.term-2.result.now known.borrow-tree.new e.now)
+        known.tree-a.ensures.value known.in_ok-a.is) grind_qf grind_qf grind_qf grind_qf grind_qf)
+    grind_qf (as_is known.ranges.proof-invariant.holds grind_qf))
+  (grind with_lists)
+
+pub claim-symbol-returns {𝓁} : needs.claim-symbol-returns-goal {𝓁}
+claim-symbol-returns known = as_item
+  (is_symbol {name = known.args.name.now} {first = known.args.first.now} {second = known.args.second.now}
+      {r = known.in_ok-kind.field-0.1.now} {q = known.in_ok-arity.field-0.1.now} {p = known.in_ok-a-2.field-0.now} {φ = known.args.proof.now.term}
+      {m = known.borrow-tree.new} {n = known.borrow-tree-2.new} grind_qf grind_qf grind_qf
+    (as_read (given (λ e. Reads known.args.known.now.constants 0 known.new-met.result known.in_ok-arity.field-0.1.now known.ty-2.result.now known.borrow-tree.new e.now)
+        known.tree-a.ensures.value known.in_ok-a.is) grind_qf grind_qf grind_qf grind_qf grind_qf)
+    (as_read (given (λ e. Reads known.args.known.now.constants 0 known.new-met-2.result known.in_ok-a-2.field-0.now known.term-2.result.now known.borrow-tree-2.new e.now)
+        known.tree-a-2.ensures.value known.in_ok-a-3.is) grind_qf grind_qf grind_qf grind_qf grind_qf)
+    grind_qf (as_is known.ranges.proof-invariant.holds grind_qf))
+  (grind with_lists)
+
+pub claim-impl-Accepted-new-invariant_of-result {𝓁} : needs.claim-impl-Accepted-new-invariant_of-result-goal {𝓁}
+claim-impl-Accepted-new-invariant_of-result known = record { holds = as_log nothing grind_qf grind_qf; }
+
+pub claim-impl-Accepted-accept-invariant_of-self {𝓁} : needs.claim-impl-Accepted-accept-invariant_of-self-goal {𝓁}
+claim-impl-Accepted-accept-invariant_of-self known = record {
+  holds = as_log
+    (one_more {files = known.args.self.old.files} {known = known.args.self.old.known.constants}
+        {name = known.args.name.now} {first = known.args.first.now} {second = known.args.second.now} {c = known.in-Some.field-0}
+      known.ranges.self-invariant.holds
+      (λ i d at named. known.is_new.ensures.value known.if-not-is_new.is i d (grind (at, known.as_slice.ensures.value)) named)
+      (given (λ c. Item known.args.self.old.known.constants known.args.name.now known.args.first.now known.args.second.now c)
+        known.item-constant.ensures.value known.in-Some.is))
+    (grind with_lists) (grind with_lists);
+}
+
+-- What stands in the list was looked at.
+pub claim-is_new-returns {𝓁} : needs.claim-is_new-returns-goal {𝓁}
+claim-is_new-returns known = λ _ i d at named. known.loop-i.invariant i d (grind (at, get_elem?-eq-none known.args.constants.now {n = i})) at named

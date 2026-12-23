@@ -1,0 +1,603 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A judgment with how it was made, so that its parts can be had again.
+
+use crate::read::Raw;
+use crate::world::World;
+use small_core::levels::{Level, Levels, levels_inst};
+use small_core::rules::{Context, Has, Moves, Same, Truth};
+use small_core::terms::{Leaf, Op, Term};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// A context with its entries as nodes.
+#[derive(Drop)]
+pub struct Scope {
+    pub id: u32,
+    pub depth: u32,
+    /// How many variables there are.
+    pub vars: u32,
+    pub context: Context,
+    pub last: Last,
+    /// What its hypotheses say, if that was asked.
+    pub world: RefCell<Option<Option<Rc<World>>>>,
+    pub settled: Cell<bool>,
+}
+
+#[derive(Drop)]
+pub enum Last {
+    None,
+    Bind(Rc<Node>, Rc<Scope>),
+    Given(Rc<Node>, Rc<Scope>),
+}
+
+#[derive(Drop)]
+pub struct Node {
+    pub has: Has,
+    pub scope: Rc<Scope>,
+    pub how: How,
+    /// It's 𝕀, 𝔽, `[φ]` or a form that isn't in a universe, so its type is `sort`, which is no node.
+    pub form: bool,
+    /// The type, as a node.
+    pub ty: RefCell<Option<Rc<Node>>>,
+    /// The same term by a form at its head.
+    pub open: RefCell<Option<Rc<Node>>>,
+    pub reduced: RefCell<Option<(Rc<Node>, Option<Rc<Same>>)>>,
+}
+
+#[derive(Drop)]
+pub enum How {
+    Var(u32),
+    Type(Rc<Level>),
+    Pi(Rc<Node>, Rc<Node>),
+    Lam(Rc<Node>),
+    App(Rc<Node>, Rc<Node>),
+    /// A definition, a seal or a symbol.
+    Constant(Rc<Global>, Rc<Levels>),
+    Leaf(Leaf),
+    Two(Op, Rc<Node>, Rc<Node>),
+    Proof(Rc<Node>),
+    /// The last part stands under the second.
+    Sub(Rc<Node>, Rc<Node>, Rc<Node>),
+    Ins(Rc<Node>),
+    Outs(Rc<Node>),
+    /// The same term under each part of a true disjunction.
+    Cases(Rc<Node>, Rc<Node>),
+    Absurd,
+    Moved(Rc<Node>, Rc<Step>),
+    Inst(Rc<Node>, Rc<Levels>),
+    /// The same term at another type.
+    At(Rc<Node>),
+}
+
+#[derive(Drop, Clone, Copy)]
+pub enum Kind {
+    Definition,
+    Seal,
+    Symbol,
+}
+
+#[derive(Drop)]
+pub struct Global {
+    /// Its place among the accepted items.
+    pub number: u32,
+    pub name: Vec<u8>,
+    pub kind: Kind,
+    /// The judgment that the core accepted: of the body, the subtype or the bound.
+    pub has: Has,
+    pub first: Rc<Raw>,
+    pub second: Option<Rc<Raw>>,
+}
+
+#[derive(Drop)]
+pub enum What {
+    Up(u32),
+    By(Rc<Node>),
+    Keep,
+}
+
+#[derive(Drop)]
+pub struct Step {
+    pub moves: Moves,
+    pub k: u32,
+    pub what: What,
+    pub to: Rc<Scope>,
+}
+
+/// What a check may use, and what it found so far.
+#[derive(Drop)]
+pub struct Search {
+    pub scopes: u32,
+    pub steps: u64,
+    pub depth: u32,
+    pub empty: Rc<Scope>,
+    /// What keeps something that is only for this item.
+    pub typed: Vec<Rc<Node>>,
+    pub opened: Vec<Rc<Node>>,
+    /// Contexts that keep what their hypotheses say, which names them in turn.
+    pub asked: Vec<Rc<Scope>>,
+    pub globals: HashMap<Vec<u8>, Rc<Global>>,
+    /// What each term of the file is in each context, by their numbers.
+    pub known: HashMap<(u32, u32), Rc<Node>>,
+    /// The nodes of the items that this one looks into, by their numbers. They are made again from the file.
+    pub types: HashMap<u32, Rc<Node>>,
+    pub bodies: HashMap<u32, Rc<Node>>,
+    /// The terms of the file as they are spelled there, by their numbers.
+    pub plain: HashMap<u32, Rc<Term>>,
+}
+
+fn new_scope(id: u32, depth: u32, vars: u32, context: Context, last: Last) -> Rc<Scope> {
+    Rc::new(Scope { id, depth, vars, context, last, world: RefCell::new(None), settled: Cell::new(false) })
+}
+
+pub fn empty_scope() -> Rc<Scope> {
+    new_scope(0, 0, 0, Context::empty(), Last::None)
+}
+
+fn make(scope: &Rc<Scope>, has: Has, how: How, form: bool, ty: Option<Rc<Node>>) -> Rc<Node> {
+    Rc::new(Node { has, scope: scope.clone(), how, form, ty: RefCell::new(ty), open: RefCell::new(None), reduced: RefCell::new(None) })
+}
+
+pub fn node(scope: &Rc<Scope>, has: Has, how: How) -> Rc<Node> {
+    make(scope, has, how, false, None)
+}
+
+pub fn form_node(scope: &Rc<Scope>, has: Has, how: How) -> Rc<Node> {
+    make(scope, has, how, true, None)
+}
+
+pub fn typed(scope: &Rc<Scope>, has: Has, how: How, ty: &Rc<Node>) -> Rc<Node> {
+    make(scope, has, how, false, Some(ty.clone()))
+}
+
+fn same_what(what: &What) -> What {
+    match what {
+        What::Up(n) => What::Up(*n),
+        What::By(a) => What::By(a.clone()),
+        What::Keep => What::Keep,
+    }
+}
+
+impl Scope {
+    /// The type of the last variable.
+    pub fn domain(&self) -> Option<Rc<Node>> {
+        match &self.last {
+            Last::Bind(a, _) => Some(a.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn below(&self) -> Option<Rc<Scope>> {
+        match &self.last {
+            Last::None => None,
+            Last::Bind(_, below) | Last::Given(_, below) => Some(below.clone()),
+        }
+    }
+}
+
+impl Search {
+    /// Forgets what nodes keep, so that a definition takes no more room than its proof.
+    pub fn forget(&mut self) {
+        while let Some(it) = self.typed.pop() {
+            it.ty.replace(None);
+        }
+        while let Some(it) = self.opened.pop() {
+            it.open.replace(None);
+            it.reduced.replace(None);
+        }
+        while let Some(it) = self.asked.pop() {
+            it.world.replace(None);
+        }
+    }
+
+    pub fn step(&mut self) -> Option<()> {
+        self.steps = self.steps.checked_sub(1)?;
+        Some(())
+    }
+
+    /// `a` has a universe or `sort` as its type, in sight.
+    pub fn extend(&mut self, scope: &Rc<Scope>, a: &Rc<Node>) -> Option<Rc<Scope>> {
+        self.scopes = self.scopes.checked_add(1)?;
+        let context = scope.context.extend(&a.has)?;
+        let (depth, vars) = (scope.depth.checked_add(1)?, scope.vars.checked_add(1)?);
+        Some(new_scope(self.scopes, depth, vars, context, Last::Bind(a.clone(), scope.clone())))
+    }
+
+    /// With the cofibration `a` as a hypothesis.
+    pub fn assume(&mut self, scope: &Rc<Scope>, a: &Rc<Node>) -> Option<Rc<Scope>> {
+        self.scopes = self.scopes.checked_add(1)?;
+        let context = scope.context.assume(&a.has)?;
+        Some(new_scope(self.scopes, scope.depth.checked_add(1)?, scope.vars, context, Last::Given(a.clone(), scope.clone())))
+    }
+
+    /// From a context to a longer one.
+    pub fn climb(&mut self, from: &Rc<Scope>, to: &Rc<Scope>) -> Option<Rc<Step>> {
+        let mut all = Vec::new();
+        let mut at = to.clone();
+        while at.depth > from.depth {
+            all.push(at.clone());
+            let below = at.below()?;
+            at = below;
+        }
+        let n = to.vars.checked_sub(from.vars)?;
+        let mut moves = if n == 0 { Moves::rest(&from.context) } else { Moves::stay(&from.context) };
+        while let Some(scope) = all.pop() {
+            moves = match &scope.last {
+                Last::Given(..) => moves.pass(&scope.context)?,
+                _ => moves.weaken(&scope.context)?,
+            };
+        }
+        let what = if n == 0 { What::Keep } else { What::Up(n) };
+        Some(Rc::new(Step { moves, k: 0, what, to: to.clone() }))
+    }
+
+    pub fn put(&mut self, a: &Rc<Node>) -> Rc<Step> {
+        Rc::new(Step { moves: Moves::put(&a.has), k: 0, what: What::By(a.clone()), to: a.scope.clone() })
+    }
+
+    pub fn outer(&mut self, to: &Rc<Scope>) -> Rc<Step> {
+        Rc::new(Step { moves: Moves::outer(&to.context), k: 0, what: What::Keep, to: to.clone() })
+    }
+
+    /// Under the last variable of `inner`.
+    pub fn under(&mut self, step: &Rc<Step>, inner: &Rc<Scope>) -> Option<Rc<Step>> {
+        let a = inner.domain()?;
+        let there = self.moved(&a, step)?;
+        let to = self.extend(&step.to, &there)?;
+        let moves = step.moves.under(&a.has, &inner.context, &to.context)?;
+        Some(Rc::new(Step { moves, k: step.k.checked_add(1)?, what: same_what(&step.what), to }))
+    }
+
+    /// From under the hypothesis `a` to where it's true.
+    pub fn meet(&mut self, step: &Rc<Step>, a: &Rc<Node>, truth: &Truth) -> Option<Rc<Step>> {
+        let moves = step.moves.meet(a.has.term(), truth)?;
+        Some(Rc::new(Step { moves, k: step.k, what: same_what(&step.what), to: step.to.clone() }))
+    }
+
+    /// From under the hypothesis `a` to under what it becomes.
+    pub fn under_given(&mut self, step: &Rc<Step>, a: &Rc<Node>) -> Option<Rc<Step>> {
+        let there = self.moved(a, step)?;
+        let to = self.assume(&step.to, &there)?;
+        let moves = step.moves.pass(&to.context)?;
+        let past = Rc::new(Step { moves, k: step.k, what: same_what(&step.what), to: to.clone() });
+        let truth = Truth::known(&to.context)?;
+        self.meet(&past, a, &truth)
+    }
+
+    pub fn moved(&mut self, d: &Rc<Node>, step: &Rc<Step>) -> Option<Rc<Node>> {
+        Some(make(&step.to, d.has.moved(&step.moves)?, How::Moved(d.clone(), step.clone()), d.form, None))
+    }
+
+    /// `d` in a longer context.
+    pub fn there(&mut self, d: &Rc<Node>, to: &Rc<Scope>) -> Option<Rc<Node>> {
+        if Rc::ptr_eq(&d.scope, to) {
+            return Some(d.clone());
+        }
+        let step = self.climb(&d.scope, to)?;
+        self.moved(d, &step)
+    }
+
+    pub fn variable(&mut self, scope: &Rc<Scope>, i: u32) -> Option<Rc<Node>> {
+        Some(node(scope, Has::variable(&scope.context, i)?, How::Var(i)))
+    }
+
+    /// The last variable, which is `*` if it's a proof.
+    pub fn newest(&mut self, scope: &Rc<Scope>) -> Option<Rc<Node>> {
+        let below = scope.below()?;
+        let domain = self.open(&scope.domain()?)?;
+        let ty = self.there(&domain, scope)?;
+        match (&domain.how, &below) {
+            (How::Proof(_), _) => Some(typed(scope, Truth::bound(&scope.context)?.star(), How::Leaf(Leaf::Star), &ty)),
+            _ => self.variable(scope, 0),
+        }
+    }
+
+    pub fn leaf(&mut self, scope: &Rc<Scope>, l: Leaf) -> Option<Rc<Node>> {
+        let has = Has::alone(&scope.context, l)?;
+        Some(match l {
+            Leaf::Dims | Leaf::Cofs => form_node(scope, has, How::Leaf(l)),
+            _ => node(scope, has, How::Leaf(l)),
+        })
+    }
+
+    pub fn universe(&mut self, scope: &Rc<Scope>, l: &Rc<Level>) -> Rc<Node> {
+        node(scope, Has::universe(&scope.context, l), How::Type(l.clone()))
+    }
+
+    pub fn product(&mut self, a: &Rc<Node>, b: &Rc<Node>) -> Option<Rc<Node>> {
+        let how = How::Pi(a.clone(), b.clone());
+        if a.form || b.form {
+            return Some(form_node(&a.scope, Has::form_product(&a.has, &b.has)?, how));
+        }
+        Some(node(&a.scope, Has::product(&a.has, &b.has)?, how))
+    }
+
+    /// `f`'s type is a product in sight, with `a`'s type as its domain.
+    pub fn apply(&mut self, f: &Rc<Node>, a: &Rc<Node>) -> Option<Rc<Node>> {
+        Some(node(&f.scope, Has::apply(&f.has, &a.has)?, How::App(f.clone(), a.clone())))
+    }
+
+    pub fn proofs(&mut self, a: &Rc<Node>) -> Option<Rc<Node>> {
+        Some(form_node(&a.scope, Has::proofs(&a.has)?, How::Proof(a.clone())))
+    }
+
+    pub fn constant(&mut self, scope: &Rc<Scope>, global: &Rc<Global>, ls: &Rc<Levels>) -> Option<Rc<Node>> {
+        let has = match global.kind {
+            Kind::Definition => Has::constant(&scope.context, &global.has, ls)?,
+            Kind::Seal => Has::sealed(&scope.context, global.number, &global.has, ls)?,
+            Kind::Symbol => Has::symbol(&scope.context, global.number, &global.has)?,
+        };
+        Some(node(scope, has, How::Constant(global.clone(), ls.clone())))
+    }
+
+    pub fn instance(&mut self, d: &Rc<Node>, ls: &Rc<Levels>, scope: &Rc<Scope>) -> Rc<Node> {
+        make(scope, d.has.instance(ls), How::Inst(d.clone(), ls.clone()), d.form, None)
+    }
+
+    /// The closed node at these levels, in a context.
+    pub fn placed(&mut self, d: &Rc<Node>, ls: &Rc<Levels>, scope: &Rc<Scope>) -> Option<Rc<Node>> {
+        let empty = self.empty.clone();
+        let there = self.instance(d, ls, &empty);
+        if scope.depth == 0 {
+            return Some(there);
+        }
+        let step = self.outer(scope);
+        self.moved(&there, &step)
+    }
+
+    /// `None` for what has the type `sort`.
+    pub fn type_of(&mut self, d: &Rc<Node>) -> Option<Rc<Node>> {
+        if d.form {
+            return None;
+        }
+        let kept = d.ty.borrow().clone();
+        if kept.is_some() {
+            return kept;
+        }
+        let ty = self.find_type(d)?;
+        d.ty.replace(Some(ty.clone()));
+        self.typed.push(d.clone());
+        Some(ty)
+    }
+
+    fn find_type(&mut self, d: &Rc<Node>) -> Option<Rc<Node>> {
+        match &d.how {
+            How::Var(i) => {
+                let mut at = d.scope.clone();
+                let mut left = *i;
+                loop {
+                    let below = match &at.last {
+                        Last::None => return None,
+                        Last::Given(_, below) => below.clone(),
+                        Last::Bind(ty, below) => {
+                            if left == 0 {
+                                let ty = ty.clone();
+                                return self.there(&ty, &d.scope);
+                            }
+                            left -= 1;
+                            below.clone()
+                        }
+                    };
+                    at = below;
+                }
+            }
+            How::Type(l) => Some(self.universe(&d.scope, &Rc::new(Level::Next(l.clone())))),
+            How::Pi(a, b) => {
+                let (one, other) = (self.type_of(a)?, self.type_of(b)?);
+                let ((one, _), (other, _)) = (self.whole(&one)?, self.whole(&other)?);
+                match (&one.how, &other.how) {
+                    (How::Type(l), How::Type(m)) => Some(self.universe(&d.scope, &Rc::new(Level::Join(l.clone(), m.clone())))),
+                    _ => None,
+                }
+            }
+            How::Lam(b) => {
+                let a = b.scope.domain()?;
+                let ty = self.type_of(b)?;
+                let ty = self.in_sort(&ty)?;
+                self.product(&a, &ty)
+            }
+            How::App(f, a) => {
+                let ty = self.type_of(f)?;
+                let open = self.open(&ty)?;
+                match &open.how {
+                    How::Pi(_, b) => {
+                        let put = self.put(a);
+                        self.moved(b, &put)
+                    }
+                    _ => None,
+                }
+            }
+            How::Constant(global, ls) => match global.kind {
+                Kind::Symbol => self.leaf(&d.scope, Leaf::Cofs),
+                _ => {
+                    let ty = self.type_node(global)?;
+                    self.placed(&ty, ls, &d.scope)
+                }
+            },
+            How::Leaf(Leaf::Zero) | How::Leaf(Leaf::One) => self.leaf(&d.scope, Leaf::Dims),
+            How::Leaf(Leaf::Top) | How::Leaf(Leaf::Bottom) | How::Two(..) => self.leaf(&d.scope, Leaf::Cofs),
+            How::Outs(t) => {
+                let ty = self.type_of(t)?;
+                let open = self.open(&ty)?;
+                match &open.how {
+                    How::Sub(a, _, _) => Some(a.clone()),
+                    _ => None,
+                }
+            }
+            How::Moved(inner, step) => {
+                let ty = self.type_of(inner)?;
+                self.moved(&ty, step)
+            }
+            How::Inst(inner, ls) => {
+                let ty = self.type_of(inner)?;
+                Some(self.instance(&ty, ls, &d.scope))
+            }
+            _ => None,
+        }
+    }
+
+    /// The same term, by the form at its head. Its type may be spelled in another way.
+    pub fn open(&mut self, d: &Rc<Node>) -> Option<Rc<Node>> {
+        match &d.how {
+            How::Moved(..) | How::Inst(..) | How::At(..) => {}
+            _ => return Some(d.clone()),
+        }
+        let kept = d.open.borrow().clone();
+        if kept.is_some() {
+            return kept;
+        }
+        self.step()?;
+        let it = match &d.how {
+            How::Moved(inner, step) => {
+                let inner = self.open(inner)?;
+                self.open_moved(&inner, step)?
+            }
+            How::Inst(inner, ls) => {
+                let inner = self.open(inner)?;
+                self.open_instance(&inner, ls, &d.scope)?
+            }
+            How::At(inner) => self.open(inner)?,
+            _ => return None,
+        };
+        d.open.replace(Some(it.clone()));
+        self.opened.push(d.clone());
+        Some(it)
+    }
+
+    fn open_moved(&mut self, d: &Rc<Node>, step: &Rc<Step>) -> Option<Rc<Node>> {
+        let how = match &d.how {
+            How::Var(i) => match &step.what {
+                What::Up(n) => How::Var(if *i < step.k { *i } else { i.checked_add(*n)? }),
+                What::By(a) => {
+                    if *i == step.k {
+                        let there = self.there(a, &step.to)?;
+                        return self.open(&there);
+                    }
+                    How::Var(if *i < step.k { *i } else { *i - 1 })
+                }
+                What::Keep => How::Var(*i),
+            },
+            How::Type(l) => How::Type(l.clone()),
+            How::Leaf(l) => How::Leaf(*l),
+            How::Pi(_, b) => {
+                let under = self.under(step, &b.scope)?;
+                let a = under.to.domain()?;
+                How::Pi(a, self.moved(b, &under)?)
+            }
+            How::Lam(b) => {
+                let under = self.under(step, &b.scope)?;
+                How::Lam(self.moved(b, &under)?)
+            }
+            How::App(f, a) => How::App(self.moved(f, step)?, self.moved(a, step)?),
+            How::Constant(global, ls) => How::Constant(global.clone(), ls.clone()),
+            How::Two(op, a, b) => How::Two(*op, self.moved(a, step)?, self.moved(b, step)?),
+            How::Proof(a) => How::Proof(self.moved(a, step)?),
+            How::Sub(a, face, u) => {
+                let under = self.under_given(step, face)?;
+                let face = match &under.to.last {
+                    Last::Given(face, _) => face.clone(),
+                    _ => return None,
+                };
+                How::Sub(self.moved(a, step)?, face, self.moved(u, &under)?)
+            }
+            How::Ins(a) => How::Ins(self.moved(a, step)?),
+            How::Outs(a) => How::Outs(self.moved(a, step)?),
+            How::Cases(one, other) => {
+                for it in [one, other] {
+                    let face = match &it.scope.last {
+                        Last::Given(face, _) => face.clone(),
+                        _ => return None,
+                    };
+                    let there = self.moved(&face, step)?;
+                    if let Some(truth) = self.truth(&there) {
+                        let meet = self.meet(step, &face, &truth)?;
+                        let it = self.moved(it, &meet)?;
+                        return self.open(&it);
+                    }
+                }
+                return None;
+            }
+            How::Absurd => {
+                let has = d.has.moved(&step.moves)?;
+                if d.form {
+                    return Some(form_node(&step.to, has, How::Absurd));
+                }
+                let ty = self.type_of(d)?;
+                let ty = self.moved(&ty, step)?;
+                return Some(typed(&step.to, has, How::Absurd, &ty));
+            }
+            _ => return None,
+        };
+        let has = d.has.moved(&step.moves)?;
+        if let (How::Leaf(Leaf::Star) | How::Ins(_), false) = (&how, d.form) {
+            let ty = self.type_of(d)?;
+            let ty = self.moved(&ty, step)?;
+            return Some(typed(&step.to, has, how, &ty));
+        }
+        Some(make(&step.to, has, how, d.form, None))
+    }
+
+    fn open_instance(&mut self, d: &Rc<Node>, ls: &Rc<Levels>, scope: &Rc<Scope>) -> Option<Rc<Node>> {
+        let how = match &d.how {
+            How::Var(i) => How::Var(*i),
+            How::Type(l) => How::Type(Rc::new(Level::Inst(l.clone(), ls.clone()))),
+            How::Leaf(l) => How::Leaf(*l),
+            How::Pi(a, b) => {
+                let a = self.instance(a, ls, scope);
+                let inner = self.extend(scope, &a)?;
+                How::Pi(a, self.instance(b, ls, &inner))
+            }
+            How::Lam(b) => {
+                let a = b.scope.domain()?;
+                let a = self.instance(&a, ls, scope);
+                let inner = self.extend(scope, &a)?;
+                How::Lam(self.instance(b, ls, &inner))
+            }
+            How::App(f, a) => How::App(self.instance(f, ls, scope), self.instance(a, ls, scope)),
+            How::Constant(global, ms) => How::Constant(global.clone(), levels_inst(ls, &**ms)),
+            How::Two(op, a, b) => How::Two(*op, self.instance(a, ls, scope), self.instance(b, ls, scope)),
+            How::Proof(a) => How::Proof(self.instance(a, ls, scope)),
+            How::Sub(a, face, u) => {
+                let face = self.instance(face, ls, scope);
+                let inner = self.assume(scope, &face)?;
+                How::Sub(self.instance(a, ls, scope), face, self.instance(u, ls, &inner))
+            }
+            How::Ins(a) => How::Ins(self.instance(a, ls, scope)),
+            How::Outs(a) => How::Outs(self.instance(a, ls, scope)),
+            How::Cases(one, other) => {
+                let mut parts = Vec::new();
+                for it in [one, other] {
+                    let face = match &it.scope.last {
+                        Last::Given(face, _) => face.clone(),
+                        _ => return None,
+                    };
+                    let face = self.instance(&face, ls, scope);
+                    let inner = self.assume(scope, &face)?;
+                    parts.push(self.instance(it, ls, &inner));
+                }
+                let other = parts.pop()?;
+                How::Cases(parts.pop()?, other)
+            }
+            How::Absurd => How::Absurd,
+            _ => return None,
+        };
+        let has = d.has.instance(ls);
+        if let (How::Leaf(Leaf::Star) | How::Ins(_) | How::Cases(..) | How::Absurd, false) = (&how, d.form) {
+            let ty = self.type_of(d)?;
+            let ty = self.instance(&ty, ls, scope);
+            return Some(typed(scope, has, how, &ty));
+        }
+        Some(make(scope, has, how, d.form, None))
+    }
+
+    /// The same node with its type spelled as `ty`, if they are the same.
+    pub fn spelled(&mut self, d: &Rc<Node>, ty: &Rc<Node>) -> Option<Rc<Node>> {
+        if Rc::ptr_eq(d.has.ty(), ty.has.term()) {
+            return Some(d.clone());
+        }
+        let has = d.has.respelled(d.has.term(), ty.has.term())?;
+        Some(typed(&d.scope, has, How::At(d.clone()), ty))
+    }
+}

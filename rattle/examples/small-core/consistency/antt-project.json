@@ -1,0 +1,11 @@
+{
+  "name": "SmallCoreConsistency",
+  "mounts": {
+    "Rattle.small_core.specs": "mounts/specs",
+    "std": "../../../../antt/lib",
+    "native": "../../../../antt/lib/native"
+  },
+  "native-extensions": [
+    "nat"
+  ]
+}

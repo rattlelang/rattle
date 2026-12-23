@@ -1,0 +1,338 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Looks for an equation between two terms, or two forms.
+
+use crate::nodes::{How, Node, Search};
+use crate::reduce::{Equal, equation};
+use crate::world::Split;
+use small_core::rules::Same;
+use small_core::terms::{Leaf, is_same};
+use std::rc::Rc;
+
+fn spelled_alike(one: &Rc<Node>, other: &Rc<Node>) -> Option<Rc<Same>> {
+    if !is_same(one.has.term(), other.has.term()) {
+        return None;
+    }
+    Some(Rc::new(Same::reflexive(&one.has).respelled(one.has.term(), other.has.term(), one.has.ty())?))
+}
+
+impl Search {
+    /// Two types, at the universe of the first, or two that are 𝕀, 𝔽, `[φ]` or forms.
+    pub fn alike(&mut self, one: &Rc<Node>, other: &Rc<Node>) -> Option<Rc<Same>> {
+        if let Some(it) = spelled_alike(one, other) {
+            let one = self.in_sort(one)?;
+            return if Rc::ptr_eq(one.has.ty(), it.ty()) { Some(it) } else { spelled_alike(&one, other) };
+        }
+        self.otherwise_alike(one, other)
+    }
+
+    /// Two that aren't spelled the same.
+    pub fn otherwise_alike(&mut self, one: &Rc<Node>, other: &Rc<Node>) -> Option<Rc<Same>> {
+        let one = self.in_sort(one)?;
+        let other = self.in_sort(other)?;
+        if !one.form && !other.form {
+            let universe = self.type_of(&one)?;
+            return self.otherwise_same(&one, &other, &universe);
+        }
+        self.step()?;
+        self.depth = self.depth.checked_sub(1)?;
+        let found = self.find_alike(&one, &other);
+        self.depth += 1;
+        found
+    }
+
+    fn find_alike(&mut self, one: &Rc<Node>, other: &Rc<Node>) -> Option<Rc<Same>> {
+        // What is under `[_]` is compared without taking the context apart, since `[_]` has no form to take apart.
+        if let (How::Proof(_), How::Proof(_)) = (&self.open(one)?.how, &self.open(other)?.how) {
+            let (left, right) = (self.open(one)?, self.open(other)?);
+            return self.same_forms(&left, &right);
+        }
+        match self.split(&one.scope)? {
+            Split::Settled => {}
+            Split::Never(no) => return Some(Rc::new(Same::absurd_forms(&no, &one.has, &other.has)?)),
+            Split::Either(either, first, second) => {
+                let (a, b) = (self.there(one, &first)?, self.there(other, &first)?);
+                let left = self.alike(&a, &b)?;
+                let (a, b) = (self.there(one, &second)?, self.there(other, &second)?);
+                let right = self.alike(&a, &b)?;
+                return Some(Rc::new(Same::cases(&either, &as_sorts(&left)?, &as_sorts(&right)?)?));
+            }
+        }
+        let (left, before) = self.as_form(one)?;
+        let (right, after) = self.as_form(other)?;
+        let middle = self.same_forms(&left, &right)?;
+        let all = self.chain(before, Some(middle))?;
+        let back: Equal = match &after {
+            Some(it) => Some(Rc::new(it.symmetric())),
+            None => None,
+        };
+        self.chain(all, back)?
+    }
+
+    /// By the form at its head, with an equation at `sort`.
+    fn as_form(&mut self, d: &Rc<Node>) -> Option<(Rc<Node>, Equal)> {
+        let (it, equal) = self.whole(d)?;
+        Some(match equal {
+            Some(equal) => (it, Some(as_sorts(&equal)?)),
+            None => (it, None),
+        })
+    }
+
+    fn same_forms(&mut self, left: &Rc<Node>, right: &Rc<Node>) -> Option<Rc<Same>> {
+        if let Some(it) = spelled_alike(left, right) {
+            return as_sorts(&it);
+        }
+        let all = match (&left.how, &right.how) {
+            (How::Proof(a), How::Proof(b)) => Same::proofs(&self.same_cofibrations(a, b)?)?,
+            (How::Pi(a, b), How::Pi(c, d)) => {
+                let domains = self.alike(a, c)?;
+                let b = self.in_sort(b)?;
+                let d = self.again(d, &b)?;
+                let codomains = self.alike(&b, &d)?;
+                Same::form_product(&*domains, &*codomains)?
+            }
+            (How::Sub(a, face, u), How::Sub(b, other_face, v)) => {
+                let types = self.alike(a, b)?;
+                let faces = self.same_cofibrations(face, other_face)?;
+                let there = self.there(other_face, &u.scope)?;
+                let truth = self.shown(&there)?;
+                let up = self.climb(&left.scope, &u.scope)?;
+                let step = self.meet(&up, other_face, &truth)?;
+                let v = self.moved(v, &step)?;
+                let ty = self.there(a, &u.scope)?;
+                let parts = self.same(u, &v, &ty)?;
+                Same::extent(&left.has, &*types, &faces, &*parts)?
+            }
+            _ => return None,
+        };
+        Some(Rc::new(all.respelled(left.has.term(), right.has.term(), all.ty())?))
+    }
+
+    /// `one` and `other` at the type `ty`, which both have.
+    pub fn same(&mut self, one: &Rc<Node>, other: &Rc<Node>, ty: &Rc<Node>) -> Option<Rc<Same>> {
+        let one = self.at(one, ty)?;
+        if is_same(one.has.term(), other.has.term()) {
+            let equal = Same::reflexive(&one.has);
+            return Some(Rc::new(equal.respelled(one.has.term(), other.has.term(), ty.has.term())?));
+        }
+        self.otherwise_same(&one, other, ty)
+    }
+
+    fn otherwise_same(&mut self, one: &Rc<Node>, other: &Rc<Node>, ty: &Rc<Node>) -> Option<Rc<Same>> {
+        let one = self.at(one, ty)?;
+        let other = self.at(other, ty)?;
+        self.step()?;
+        self.depth = self.depth.checked_sub(1)?;
+        let found = self.find_same(&one, &other, ty);
+        self.depth += 1;
+        found
+    }
+
+    fn find_same(&mut self, one: &Rc<Node>, other: &Rc<Node>, ty: &Rc<Node>) -> Option<Rc<Same>> {
+        match &self.open(ty)?.how {
+            How::Leaf(Leaf::Dims) => {
+                let (a, b) = (self.open(one)?, self.open(other)?);
+                let equal = self.same_points(&a, &b)?;
+                return Some(Rc::new(equal.respelled(one.has.term(), other.has.term(), ty.has.term())?));
+            }
+            How::Leaf(Leaf::Cofs) => {
+                let equal = self.same_cofibrations(one, other)?;
+                return Some(Rc::new(equal.respelled(one.has.term(), other.has.term(), ty.has.term())?));
+            }
+            _ => {}
+        }
+        match self.split(&one.scope)? {
+            Split::Settled => {}
+            Split::Never(no) => return Some(Rc::new(Same::absurd(&no, &one.has, &other.has)?)),
+            Split::Either(either, first, second) => {
+                let mut found = Vec::new();
+                for scope in [&first, &second] {
+                    let (a, b, ty) = (self.there(one, scope)?, self.there(other, scope)?, self.there(ty, scope)?);
+                    found.push(self.same(&a, &b, &ty)?);
+                }
+                return Some(Rc::new(Same::cases(&either, &**found.first()?, &**found.last()?)?));
+            }
+        }
+        let (mut left, mut before) = self.reduce(one)?;
+        let (mut right, mut after) = self.reduce(other)?;
+        loop {
+            if let Some(middle) = self.same_heads(&left, &right, ty)? {
+                let all = self.chain(before, Some(middle))?;
+                let back: Equal = match &after {
+                    Some(it) => Some(Rc::new(it.symmetric())),
+                    None => None,
+                };
+                let all = self.chain(all, back)?;
+                return Some(equation(one, &all));
+            }
+            // The later definition goes first, since it may stand for the other.
+            let unfold_left = match (self.head(&left), self.head(&right)) {
+                (Some(m), Some(n)) => m >= n,
+                (Some(_), None) => true,
+                (None, Some(_)) => false,
+                (None, None) => return None,
+            };
+            let at = if unfold_left { left.clone() } else { right.clone() };
+            let (next, more) = self.unfolded(&at)??;
+            let own = self.type_of(&at)?;
+            let more = self.equal_at(&more, Some(&own), ty)?;
+            if unfold_left {
+                before = self.chain(before, Some(more))?;
+                left = next;
+            } else {
+                after = self.chain(after, Some(more))?;
+                right = next;
+            }
+        }
+    }
+
+    /// Two reduced terms, without unfolding their heads. `Some(None)` leaves that to the caller.
+    fn same_heads(&mut self, left: &Rc<Node>, right: &Rc<Node>, ty: &Rc<Node>) -> Option<Option<Rc<Same>>> {
+        if is_same(left.has.term(), right.has.term()) {
+            let left = self.at(left, ty)?;
+            let equal = Same::reflexive(&left.has);
+            return Some(Some(Rc::new(equal.respelled(left.has.term(), right.has.term(), ty.has.term())?)));
+        }
+        match (&left.how, &right.how) {
+            (How::Pi(a, b), How::Pi(c, d)) => {
+                let domains = self.alike(a, c)?;
+                let b = self.in_sort(b)?;
+                let d = self.again(d, &b)?;
+                let codomains = self.alike(&b, &d)?;
+                let all = Rc::new(Same::product(&*domains, &*codomains)?);
+                let all = all.respelled(left.has.term(), right.has.term(), ty.has.term())?;
+                return Some(Some(Rc::new(all)));
+            }
+            (How::Lam(_), _) | (_, How::Lam(_)) | (How::Ins(_), _) | (_, How::Ins(_)) => return Some(Some(self.same_parts(left, right, ty)?)),
+            _ => {}
+        }
+        if let Some(it) = self.same_calls(left, right)? {
+            let own = self.type_of(left)?;
+            return Some(Some(self.equal_at(&it, Some(&own), ty)?));
+        }
+        if self.head(left).is_some() || self.head(right).is_some() {
+            return Some(None);
+        }
+        Some(Some(self.same_parts(left, right, ty)?))
+    }
+
+    /// `d`, whose last variable has another spelling of a type that `b`'s last variable has, over `b`'s context.
+    pub fn again(&mut self, d: &Rc<Node>, b: &Rc<Node>) -> Option<Rc<Node>> {
+        let theirs = d.scope.domain()?;
+        let ours = b.scope.domain()?;
+        if is_same(theirs.has.term(), ours.has.term()) {
+            return Some(d.clone());
+        }
+        let up = self.climb(&b.scope.below()?, &b.scope)?;
+        let under = self.under(&up, &d.scope)?;
+        let d = self.moved(d, &under)?;
+        let it = self.newest(&b.scope)?;
+        let there = self.moved(&theirs, &up)?;
+        let it = self.at(&it, &there)?;
+        let put = self.put(&it);
+        self.moved(&d, &put)
+    }
+
+    /// By η, at a product or a subtype.
+    fn same_parts(&mut self, left: &Rc<Node>, right: &Rc<Node>, ty: &Rc<Node>) -> Option<Rc<Same>> {
+        let (whole, _) = self.whole(ty)?;
+        let left = self.at(left, &whole)?;
+        let right = self.at(right, &whole)?;
+        let all = match &whole.how {
+            How::Pi(_, codomain) => {
+                let one = self.at_new(&left, codomain)?;
+                let other = self.at_new(&right, codomain)?;
+                let bodies = self.same(&one, &other, codomain)?;
+                let middle = Same::lambda(&*bodies)?;
+                let before = Same::eta(&left.has)?;
+                let after = Same::eta(&right.has)?.symmetric();
+                before.transitive(&middle)?.transitive(&after)?
+            }
+            How::Sub(a, _, _) => {
+                let (one, other) = (self.outside(&left)?, self.outside(&right)?);
+                let equal = self.same(&one, &other, a)?;
+                let before = Same::inside_outside(&left.has)?.symmetric();
+                let after = Same::inside_outside(&right.has)?;
+                // `in_s (out_s left)` has the subtype, since it equals `left`.
+                let it = self.inside_again(&whole, &one, &left)?;
+                before.transitive(&Same::inside(&it, &*equal)?)?.transitive(&after)?
+            }
+            _ => return None,
+        };
+        self.equal_at(&Rc::new(all), Some(&whole), ty)
+    }
+
+    /// `in_s t` at the subtype, where `t` is `out_s d`.
+    fn inside_again(&mut self, sub: &Rc<Node>, t: &Rc<Node>, d: &Rc<Node>) -> Option<small_core::rules::Has> {
+        let How::Sub(a, face, u) = &sub.how else {
+            return None;
+        };
+        let there = self.there(d, &u.scope)?;
+        let truth = small_core::rules::Truth::known(&u.scope.context)?;
+        let step = self.climb(&face.scope, &u.scope)?;
+        let sub_there = self.moved(sub, &step)?;
+        let (sub_there, _) = self.whole(&sub_there)?;
+        let there = self.at(&there, &sub_there)?;
+        let equal = Same::face(&there.has, &truth)?;
+        let t = self.at(t, a)?;
+        small_core::rules::Has::inside(&sub.has, &t.has, &equal)
+    }
+
+    fn at_new(&mut self, f: &Rc<Node>, codomain: &Rc<Node>) -> Option<Rc<Node>> {
+        let f = self.there(f, &codomain.scope)?;
+        let it = self.newest(&codomain.scope)?;
+        let (f, it) = self.as_function(&f, &it)?;
+        self.apply(&f, &it)
+    }
+
+    /// Two calls of one head. The equation is at `left`'s own type.
+    fn same_calls(&mut self, left: &Rc<Node>, right: &Rc<Node>) -> Option<Option<Rc<Same>>> {
+        self.step()?;
+        let (left, right) = (self.open(left)?, self.open(right)?);
+        if is_same(left.has.term(), right.has.term()) {
+            let equal = Same::reflexive(&left.has);
+            return Some(Some(Rc::new(equal.respelled(left.has.term(), right.has.term(), left.has.ty())?)));
+        }
+        let all = match (&left.how, &right.how) {
+            (How::App(f, a), How::App(g, b)) => {
+                let functions = match self.same_calls(f, g)? {
+                    Some(it) => it,
+                    None => return Some(None),
+                };
+                let own = self.type_of(f)?;
+                let (product, _) = self.whole(&own)?;
+                let functions = self.equal_at(&functions, Some(&own), &product)?;
+                let domain = match &product.how {
+                    How::Pi(domain, _) => domain.clone(),
+                    _ => return None,
+                };
+                let arguments = match self.same(a, b, &domain) {
+                    Some(it) => it,
+                    None => return Some(None),
+                };
+                Same::apply(&*functions, &*arguments)?
+            }
+            (How::Outs(t), How::Outs(u)) => {
+                let parts = match self.same_calls(t, u)? {
+                    Some(it) => it,
+                    None => return Some(None),
+                };
+                let own = self.type_of(t)?;
+                let (sub, _) = self.whole(&own)?;
+                self.equal_at(&parts, Some(&own), &sub)?.outside()?
+            }
+            _ => return Some(None),
+        };
+        let ty = self.type_of(&left)?;
+        Some(Some(self.equal_at(&Rc::new(all), None, &ty)?))
+    }
+}
+
+/// An equation of types, at `sort`.
+fn as_sorts(equal: &Rc<Same>) -> Option<Rc<Same>> {
+    match equal.widened() {
+        Some(it) => Some(Rc::new(it)),
+        None => Some(equal.clone()),
+    }
+}

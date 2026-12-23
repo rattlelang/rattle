@@ -1,0 +1,193 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a function type and a subtype mean.
+
+from Prim.Axiom use Lem
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from SmallCoreConsistency.Meaning use Is, One, Yes, has_is, is_in, is_out, one_in, one_out, rel_of
+from SmallCoreConsistency.Terms use Tm, fill, tapp, touts, tpi, tsub
+from SmallCoreConsistency.Types use
+    Cof, CofAt, IsTy, PiAt, Rel, Stage, SubAt, cofR, cof_same, is_pi, is_sub, over_all, piR,
+    same_end, says_in, says_out, says_true, squash, stop, subR
+from SmallCoreConsistency.Unique use at_left, pi_out, sub_out, with_rel
+from SmallCoreConsistency.Universes use
+    Any, Has, Two, form, form_any, has_in, kan_form, types, univ, univ_types, univ_up
+from std.Bool use Bool, Bool-set, true
+from std.Logic use ∥∥₁_elim, ∥∥₁_map
+from std.Path use ap, refl, subst as over, sym, ◌≡◌
+
+mod _ (lem : Lem {0}) where
+  types_pi : {τ : ℕ → Rel} {F : Rel} {s : Stage}
+      → ((A B : Tm) (R : Rel) → IsTy lem τ F s A B R → Any lem A B R)
+      → {A A' B B' : Tm} → types lem τ F s A A' ≡ true
+      → ((x x' : Tm) → Is lem A A' x x' → types lem τ F s (fill B x) (fill B' x') ≡ true)
+      → types lem τ F s (tpi A B) (tpi A' B') ≡ true
+  types_pi {τ} {F} {s} emb {A} {A'} {B} {B'} h f = says_true lem (Two lem τ F s A A') _ h λ k.
+      says_in lem (Two lem τ F s (tpi A B) (tpi A' B'))
+        (piR lem k.0 λ a a'. has_in lem (fill B a) (fill B' a'),
+          is_pi stop stop k.1 λ a a' r.
+            says_out lem (Two lem τ F s (fill B a) (fill B' a'))
+              (IsTy lem τ F s (fill B a) (fill B' a') (has_in lem (fill B a) (fill B' a'))) squash
+              (f a a' (is_in lem (emb A A' k.0 k.1) r))
+              λ m. with_rel lem (sym (has_is lem (emb _ _ m.0 m.1))) m.1)
+
+  pub pi_one : {A A' B B' : Tm}
+      → One lem A A'
+      → ((x x' : Tm) → Is lem A A' x x' → One lem (fill B x) (fill B' x'))
+      → One lem (tpi A B) (tpi A' B')
+  pi_one = types_pi λ A B R d. form_any lem d
+
+  pub pi_small : (n m k : ℕ)
+      → n < suc k
+      → m < suc k
+      → {A A' B B' : Tm} → univ lem n A A' ≡ true
+      → ((x x' : Tm) → Is lem A A' x x' → univ lem m (fill B x) (fill B' x') ≡ true)
+      → univ lem k (tpi A B) (tpi A' B') ≡ true
+  pi_small n m k p q {A} {A'} {B} {B'} h f =
+      over (λ (T : Rel). T (tpi A B) (tpi A' B') ≡ true) (sym (univ_types lem k))
+        (types_pi (λ A B R d. form_any lem (kan_form lem d))
+          (over (λ (T : Rel). T A A' ≡ true) (univ_types lem k) (univ_up lem n k A A' p h))
+          λ x x' r.
+            over (λ (T : Rel). T (fill B x) (fill B' x') ≡ true) (univ_types lem k)
+              (univ_up lem m k _ _ q (f x x' r)))
+
+  pub pi_in : {A A' B B' f g : Tm}
+      → One lem A A'
+      → ((a a' : Tm) → Is lem A A' a a' → Is lem (fill B a) (fill B' a') (tapp f a) (tapp g a'))
+      → Is lem (tpi A B) (tpi A' B') f g
+  pi_in {A} {A'} {B} {B'} {f} {g} h k = one_out lem _ h λ R d.
+      let S : Tm → Tm → Rel = λ a a'. has_in lem (fill B a) (fill B' a') in
+      is_in lem {R = piR lem R S}
+        (is_pi stop stop (form_any lem d) λ a a' r.
+          says_out lem (Has lem (fill B a) (fill B' a') (tapp f a) (tapp g a'))
+            (Any lem (fill B a) (fill B' a') (S a a')) squash
+            (k a a' (is_in lem (form_any lem d) r)) λ m. with_rel lem (sym (has_is lem m.1)) m.1)
+        (says_in lem (PiAt lem R S f g) λ a a' r. k a a' (is_in lem (form_any lem d) r))
+
+  dom : {A B A' B' : Tm} → tpi A B ≡ tpi A' B' → A ≡ A'
+  dom {A} p = ap (elim [ tpi x _ ↦ x | _ ↦ A ]) p
+
+  cod : {A B A' B' : Tm} → tpi A B ≡ tpi A' B' → B ≡ B'
+  cod {B} p = ap (elim [ tpi _ x ↦ x | _ ↦ B ]) p
+
+  abbrev PiInv : Tm → Tm → Tm → Tm → Rel → Type 0
+  PiInv A A' B B' T =
+      (R : Rel) × (S : Tm → Tm → Rel) × Any lem A A' R
+      × ((a a' : Tm) → R a a' ≡ true → Any lem (fill B a) (fill B' a') (S a a'))
+      × (T ≡ piR lem R S)
+
+  pi_inv : {A A' B B' : Tm} {T : Rel} → Any lem (tpi A B) (tpi A' B') T → ∥ PiInv A A' B B' T ∥₁
+  pi_inv {A} {A'} {B} {B'} {T} d = ∥∥₁_map (at_left lem d stop refl) λ h.
+      let p : tpi A' B' ≡ tpi h.0 h.1 = same_end refl refl stop h.4 in
+      (h.2, h.3, over (λ t. Any lem A t h.2) (sym (dom p)) h.5,
+        λ a a' r. over (λ t. Any lem (fill B a) (fill t a') (h.3 a a')) (sym (cod p)) (h.6 a a' r),
+        h.7)
+
+  pub pi_use : {A A' B B' f g a a' : Tm}
+      → Is lem (tpi A B) (tpi A' B') f g
+      → Is lem A A' a a'
+      → Is lem (fill B a) (fill B' a') (tapp f a) (tapp g a')
+  pi_use {A} {A'} {B} {B'} {f} {g} {a} {a'} h k = is_out lem _ h λ T d r.
+      ∥∥₁_elim (pi_inv d) (Bool-set _ _) λ i.
+        let r' : i.0 a a' ≡ true = rel_of lem i.2 k in
+        is_in lem (i.3 a a' r')
+          (pi_out lem i.0 i.1 f g (over (λ (T : Rel). T f g ≡ true) i.4 r) a a' r')
+
+  -- Another function on the right, when it gives the same.
+  pub pi_swap : {A A' B B' f f' g : Tm}
+      → Is lem (tpi A B) (tpi A' B') f f'
+      → ((a a' : Tm) → Is lem A A' a a' → Is lem (fill B a) (fill B' a') (tapp f a) (tapp g a'))
+      → Is lem (tpi A B) (tpi A' B') f g
+  pi_swap {A} {A'} {B} {B'} {f} {f'} {g} h k = is_out lem _ h λ T d r.
+      ∥∥₁_elim (pi_inv d) (Bool-set _ _) λ i. is_in lem d (
+        over (λ (T : Rel). T f g ≡ true) (sym i.4)
+          (says_in lem (PiAt lem i.0 i.1 f g)
+            λ a a' r. rel_of lem (i.3 a a' r) (k a a' (is_in lem i.2 r))))
+
+  -- Subtypes.
+  pub sub_one : {A A' φ φ' u u' : Tm}
+      → One lem A A'
+      → cofR lem φ φ' ≡ true
+      → (Yes lem φ → Is lem A A' u u')
+      → One lem (tsub A φ u) (tsub A' φ' u')
+  sub_one {A} {A'} {φ} {φ'} {u} {u'} h k f = one_out lem _ h λ R d.
+      says_true lem (CofAt lem φ φ') _ k λ c. one_in lem (
+        is_sub c.0 tt stop stop d c.1 c.2
+          λ e. rel_of lem (form_any lem d) (f (says_in lem (Cof φ true) (over (Cof φ) e c.1))))
+
+  abbrev SubInv : Stage → Rel → Tm → Tm → Tm → Tm → Tm → Rel → Type 0
+  SubInv s F A A' φ u u' T =
+      (R : Rel) × (b : Bool) × IsTy lem (univ lem) F s A A' R
+      × Cof φ b
+      × (b ≡ true → R u u' ≡ true)
+      × (T ≡ subR lem R b u)
+
+  sub_ty : {A φ u A' φ' u' : Tm} → tsub A φ u ≡ tsub A' φ' u' → A ≡ A'
+  sub_ty {A} p = ap (elim [ tsub x _ _ ↦ x | _ ↦ A ]) p
+
+  sub_term : {A φ u A' φ' u' : Tm} → tsub A φ u ≡ tsub A' φ' u' → u ≡ u'
+  sub_term {u} p = ap (elim [ tsub _ _ x ↦ x | _ ↦ u ]) p
+
+  sub_inv : {s : Stage} {F : Rel} {A A' φ φ' u u' : Tm} {T : Rel}
+      → IsTy lem (univ lem) F s (tsub A φ u) (tsub A' φ' u') T
+      → ∥ SubInv s F A A' φ u u' T ∥₁
+  sub_inv {s} {F} {A} {A'} {φ} {φ'} {u} {u'} {T} d = ∥∥₁_map (at_left lem d stop refl) λ h.
+      let p : tsub A' φ' u' ≡ tsub h.0 h.1 h.2 = same_end refl refl stop h.6 in
+      (h.3, h.4, over (λ t. IsTy lem (univ lem) F s A t h.3) (sym (sub_ty p)) h.7, h.8,
+        λ e. over (λ t. h.3 u t ≡ true) (sym (sub_term p)) (h.10 e), h.11)
+
+  is_yes : {φ : Tm} {b : Bool} → Cof φ b → Yes lem φ → b ≡ true
+  is_yes {φ} {b} c h = says_true lem (Cof φ true) b h λ d. cof_same c d
+
+  yes_of : {φ : Tm} {b : Bool} → Cof φ b → b ≡ true → Yes lem φ
+  yes_of {φ} c e = says_in lem (Cof φ true) (over (Cof φ) e c)
+
+  pub sub_parts : {A A' φ φ' u u' : Tm}
+      → One lem (tsub A φ u) (tsub A' φ' u')
+      → One lem A A' × (Yes lem φ → Is lem A A' u u')
+  sub_parts {A} {A'} {φ} {φ'} {u} {u'} h =
+      (one_out lem _ h λ T d. ∥∥₁_elim (sub_inv d) (Bool-set _ _) λ i. one_in lem i.2,
+        λ y. one_out lem _ h λ T d.
+          ∥∥₁_elim (sub_inv d) (Bool-set _ _)
+            λ i. is_in lem (form_any lem i.2) (i.4 (is_yes i.3 y)))
+
+  pub sub_in : {A A' φ φ' u u' x y : Tm}
+      → One lem (tsub A φ u) (tsub A' φ' u')
+      → Is lem A A' (touts x) (touts y)
+      → (Yes lem φ → Is lem A A' (touts x) u)
+      → Is lem (tsub A φ u) (tsub A' φ' u') x y
+  sub_in {A} {A'} {φ} {φ'} {u} {u'} {x} {y} h k f = one_out lem _ h λ T d.
+      ∥∥₁_elim (sub_inv d) (Bool-set _ _) λ i.
+        let e : Any lem A A' i.0 = form_any lem i.2 in
+        is_in lem (form_any lem d) (
+          over (λ (T : Rel). T x y ≡ true) (sym i.5)
+            (says_in lem (SubAt lem i.0 i.1 u x y)
+              (rel_of lem e k, λ p. rel_of lem e (f (yes_of i.3 p)))))
+
+  -- Another element on the right.
+  pub sub_swap : {A A' φ φ' u u' x y z : Tm}
+      → Is lem (tsub A φ u) (tsub A' φ' u') x y
+      → Is lem A A' (touts x) (touts z)
+      → Is lem (tsub A φ u) (tsub A' φ' u') x z
+  sub_swap {A} {A'} {φ} {φ'} {u} {u'} {x} {y} {z} h k = is_out lem _ h λ T d r.
+      ∥∥₁_elim (sub_inv d) (Bool-set _ _) λ i. is_in lem d (
+        over (λ (T : Rel). T x z ≡ true) (sym i.5)
+          (says_in lem (SubAt lem i.0 i.1 u x z) (rel_of lem i.2 k,
+            (sub_out lem i.0 i.1 u x y (over (λ (T : Rel). T x y ≡ true) i.5 r)).1)))
+
+  pub sub_use : {A A' φ φ' u u' x y : Tm}
+      → Is lem (tsub A φ u) (tsub A' φ' u') x y
+      → Is lem A A' (touts x) (touts y) × (Yes lem φ → Is lem A A' (touts x) u × Is lem A A' u u')
+  sub_use {A} {A'} {φ} {φ'} {u} {u'} {x} {y} h =
+      (is_out lem _ h λ T d r. ∥∥₁_elim (sub_inv d) (Bool-set _ _) λ i. is_in lem i.2 ((out i r).0),
+        λ p.
+          (is_out lem _ h λ T d r.
+              ∥∥₁_elim (sub_inv d) (Bool-set _ _) λ i. is_in lem i.2 ((out i r).1 (is_yes i.3 p)),
+            is_out lem _ h
+              λ T d r. ∥∥₁_elim (sub_inv d) (Bool-set _ _) λ i. is_in lem i.2 (i.4 (is_yes i.3 p))))
+    where
+      out : {T : Rel} (i : SubInv over_all (form lem) A A' φ u u' T)
+          → T x y ≡ true
+          → SubAt lem i.0 i.1 u x y
+      out i r = sub_out lem i.0 i.1 u x y (over (λ (T : Rel). T x y ≡ true) i.5 r)

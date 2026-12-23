@@ -1,0 +1,213 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reads an export's definitions. A mistake here gives a term that the core won't find in the file.
+
+use small_core::levels::{Level, Levels};
+use small_core::terms::{Leaf, Op};
+use std::rc::Rc;
+
+#[derive(Drop)]
+pub struct Raw {
+    pub id: u32,
+    pub form: Form,
+}
+
+#[derive(Drop)]
+pub enum Form {
+    Var(u32),
+    Constant(Vec<u8>, Rc<Levels>),
+    Type(Rc<Level>),
+    Pi(Rc<Raw>, Rc<Raw>),
+    Lam(Rc<Raw>),
+    App(Rc<Raw>, Rc<Raw>),
+    Leaf(Leaf),
+    Two(Op, Rc<Raw>, Rc<Raw>),
+    Proof(Rc<Raw>),
+    /// Over 𝕀 or 𝔽.
+    LamLeaf(Leaf, Rc<Raw>),
+    LamProof(Rc<Raw>, Rc<Raw>),
+    Sub(Rc<Raw>, Rc<Raw>, Rc<Raw>),
+    Ins(Rc<Raw>),
+    Outs(Rc<Raw>),
+    Symbol(Vec<u8>),
+}
+
+#[derive(Clone, Copy)]
+pub struct Reader<'a> {
+    pub rest: &'a [u8],
+}
+
+#[derive(Drop)]
+pub struct Entry<'a> {
+    pub kind: u8,
+    pub name: &'a [u8],
+    pub first: &'a [u8],
+    pub second: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    pub fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        if n > self.rest.len() {
+            return None;
+        }
+        let (now, later) = self.rest.split_at(n);
+        self.rest = later;
+        Some(now)
+    }
+
+    pub fn u8(&mut self) -> Option<u8> {
+        self.take(1)?.first().copied()
+    }
+
+    pub fn u32(&mut self) -> Option<u32> {
+        match self.take(4)? {
+            [a, b, c, d] => Some(u32::from_le_bytes([*a, *b, *c, *d])),
+            _ => None,
+        }
+    }
+
+    pub fn small(&mut self) -> Option<u32> {
+        let low = self.u32()?;
+        if self.u32()? == 0 { Some(low) } else { None }
+    }
+
+    pub fn bytes(&mut self) -> Option<&'a [u8]> {
+        let n = self.small()?;
+        self.take(n as usize)
+    }
+
+    pub fn entry(&mut self) -> Option<Entry<'a>> {
+        let kind = self.u8()?;
+        let name = self.bytes()?;
+        self.u32()?;
+        self.u8()?;
+        self.take(32)?;
+        let first = self.bytes()?;
+        let second = if kind == 1 {
+            self.take(32)?;
+            self.bytes()?
+        } else {
+            self.take(0)?
+        };
+        self.bytes()?;
+        Some(Entry { kind, name, first, second })
+    }
+
+    fn level(&mut self) -> Option<Rc<Level>> {
+        let number = self.small()?;
+        let mut all: Option<Rc<Level>> = if number == 0 { None } else { Some(Rc::new(Level::Number(number))) };
+        let left = self.u32()?;
+        for _ in 0..left {
+            let mut one = Rc::new(Level::Parameter(self.u32()?));
+            let offset = self.small()?;
+            if offset > 4096 {
+                return None;
+            }
+            for _ in 0..offset {
+                one = Rc::new(Level::Next(one));
+            }
+            all = Some(match all {
+                Some(before) => Rc::new(Level::Join(before, one)),
+                None => one,
+            });
+        }
+        Some(all.unwrap_or(Rc::new(Level::Number(0))))
+    }
+
+    fn levels(&mut self) -> Option<Rc<Levels>> {
+        let mut all = Vec::new();
+        for _ in 0..self.u32()? {
+            all.push(self.level()?);
+        }
+        let mut list = Rc::new(Levels::Empty);
+        while let Some(l) = all.pop() {
+            list = Rc::new(Levels::More(l, list));
+        }
+        Some(list)
+    }
+
+    /// `next` is the last number given to a term.
+    pub fn root(&mut self, next: &mut u32) -> Option<Rc<Raw>> {
+        let mut met = Vec::new();
+        let it = self.term(&mut met, next)?;
+        if self.u8()? == 255 { Some(it) } else { None }
+    }
+
+    fn term(&mut self, met: &mut Vec<Option<Rc<Raw>>>, next: &mut u32) -> Option<Rc<Raw>> {
+        let tag = self.u8()?;
+        if tag == 0 {
+            return met.get(self.u32()? as usize)?.clone();
+        }
+        let place = met.len();
+        met.push(None);
+        let form = match tag {
+            1 => Form::Var(self.u32()?),
+            2 => {
+                let mut name = Vec::new();
+                name.extend_from_slice(self.bytes()?);
+                Form::Constant(name, self.levels()?)
+            }
+            5 => Form::Type(self.level()?),
+            6 => {
+                let a = self.term(met, next)?;
+                Form::Pi(a, self.term(met, next)?)
+            }
+            7 => Form::Lam(self.term(met, next)?),
+            8 => {
+                let f = self.term(met, next)?;
+                Form::App(f, self.term(met, next)?)
+            }
+            20..=40 => {
+                let parts = self.u32()?;
+                self.cubical(tag, parts, met, next)?
+            }
+            53 => {
+                let mut name = Vec::new();
+                name.extend_from_slice(self.bytes()?);
+                Form::Symbol(name)
+            }
+            _ => return None,
+        };
+        *next = next.checked_add(1)?;
+        let it = Rc::new(Raw { id: *next, form });
+        *met.get_mut(place)? = Some(it.clone());
+        Some(it)
+    }
+
+    fn cubical(&mut self, tag: u8, parts: u32, met: &mut Vec<Option<Rc<Raw>>>, next: &mut u32) -> Option<Form> {
+        Some(match (tag, parts) {
+            (20, 0) => Form::Leaf(Leaf::Dims),
+            (21, 0) => Form::Leaf(Leaf::Zero),
+            (22, 0) => Form::Leaf(Leaf::One),
+            (23, 0) => Form::Leaf(Leaf::Cofs),
+            (27, 0) => Form::Leaf(Leaf::Top),
+            (28, 0) => Form::Leaf(Leaf::Bottom),
+            (30, 0) => Form::Leaf(Leaf::Star),
+            (24, 2) | (25, 2) | (26, 2) => {
+                let op = match tag {
+                    24 => Op::Equal,
+                    25 => Op::Both,
+                    _ => Op::Either,
+                };
+                let a = self.term(met, next)?;
+                Form::Two(op, a, self.term(met, next)?)
+            }
+            (29, 1) => Form::Proof(self.term(met, next)?),
+            (32, 1) => Form::LamLeaf(Leaf::Dims, self.term(met, next)?),
+            (33, 1) => Form::LamLeaf(Leaf::Cofs, self.term(met, next)?),
+            (34, 2) => {
+                let a = self.term(met, next)?;
+                Form::LamProof(a, self.term(met, next)?)
+            }
+            (38, 3) => {
+                let a = self.term(met, next)?;
+                let b = self.term(met, next)?;
+                Form::Sub(a, b, self.term(met, next)?)
+            }
+            (39, 1) => Form::Ins(self.term(met, next)?),
+            (40, 1) => Form::Outs(self.term(met, next)?),
+            _ => return None,
+        })
+    }
+}

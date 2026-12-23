@@ -1,0 +1,579 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Every rule of small_core/specs/Lib.antt is true in the model of Values.antt (`sound`). So nothing false about
+-- cofibrations, dimensions, proofs, or about which forms are types can be derived.
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Bool use Bool, true, false, cond, ◌&&◌
+from std.Path use ◌≡◌, refl, sym, ap, fun_ext, ◌∙◌, subst as over
+from SmallCoreModel.Values use D, Env, andV, apart, bad, cofT, cofV, cons, deep, dimT, dimV, elem, eqV, ev, ev_inst,
+  ev_moved, ev_shift, ev_subst, ff, ff2, form, is_cof, is_dim, is_kan, isort, isty, kan, kk, leafV, mapped, none_is,
+  one_on, opV, orV, piV, prfT, proofV, small, sortT, starV, subV, tail
+from Rattle.small_core.specs use Context, Holds, Judgment, Leaf, Level, Map, Op, Term, abstract, absurd,
+  absurd_form, absurd_forms, absurd_holds, absurd_same, alone, app, apply, assume, beta, bind, both, bottom,
+  bottom_is, bound_proof, bounded, by, cases, cases_same, cofs, constant, context_inst, convert, convert_same,
+  defined, delta, dims, either, empty, entail, equal, equation, eta, extend, extent, face, first, form_product,
+  given, has, holds, hypothesis, ins, ins_outs, inside, inst, instance, is_form, is_sort, is_symbols, joined, keep,
+  lam, lam_at, lambda, leaf, leaf_type, left, meet, move, move_same, moved, moves, newest, number, ok, one_end,
+  outer, outs, outs_ins, outside, pair, part_type, pass, pi, product, proof, proofs, put, reflect, reflexive, rest,
+  right, same, same_apply, same_extent, same_form_product, same_inside, same_lambda, same_outside, same_product,
+  same_proofs, seal, sealed, second, shift, sort, star, stay, sub, subst, symbol, symbols, symmetric, top,
+  top_holds, transitive, two, type, type_at, under, universe, unseal, up, var, variable, weaken, widen, widen_same,
+  zero_end
+
+abbrev good : Context → Env → Type 0
+good [] ρ = (i : ℕ) → small (ρ i) ≡ true
+good (bind A ∷ Γ) ρ = good Γ (tail ρ) × (elem (ρ 0) (ev A (tail ρ)) ≡ true)
+good (given φ ∷ Γ) ρ = good Γ ρ × (ev φ ρ ≡ cofV true)
+
+abbrev fine : Context → Type 0
+fine [] = Unit {0}
+fine (bind A ∷ Γ) = fine Γ × ((ρ : Env) → good Γ ρ → isort (ev A ρ) ≡ true)
+fine (given φ ∷ Γ) = fine Γ
+
+abbrev V : Judgment → Type 0
+V (ok Γ) = fine Γ
+V (has Γ t A) = fine Γ × ((ρ : Env) → good Γ ρ → elem (ev t ρ) (ev A ρ) ≡ true)
+V (same Γ t u A) = fine Γ × ((ρ : Env) → good Γ ρ → (ev t ρ ≡ ev u ρ) × (elem (ev t ρ) (ev A ρ) ≡ true))
+V (moves Γ k m Δ) = fine Δ × (fine Γ → (ρ : Env) → good Δ ρ → good Γ (mapped m k ρ))
+
+-- Facts about the values.
+small_elem : (x a : D) → isort a ≡ true → elem x a ≡ true → small x ≡ true
+small_elem x a p q = grind_qf
+
+kan_of : (x a : D) → isty a ≡ true → elem x a ≡ true → x ≡ kan
+kan_of x a p q = grind_qf
+
+elem_kan : (a : D) → isty a ≡ true → elem kan a ≡ true
+elem_kan a p = grind_qf
+
+true_of : (a : D) → elem starV (proofV a) ≡ true → a ≡ cofV true
+true_of a p = grind_qf
+
+of_true : (a : D) → a ≡ cofV true → elem starV (proofV a) ≡ true
+of_true a p = grind_qf
+
+sort_of : (a : D) → isty a ≡ true → isort a ≡ true
+sort_of a p = grind_qf
+
+of_sort : (S : Term) (a : D) (ρ : Env) → is_sort S ≡ true → elem a (ev S ρ) ≡ true → isort a ≡ true
+of_sort (type l) a ρ p q = grind_qf
+of_sort (leaf sort) a ρ p q = q
+of_sort S a ρ p q = apart p
+
+abbrev okform : D → Bool
+okform dimT = false
+okform cofT = false
+okform sortT = false
+okform (prfT _) = false
+okform _ = true
+
+kk_okform : (x : D) → okform (kk x) ≡ true
+kk_okform x = grind_qf
+
+ff_okform : (x : D) → okform (ff x) ≡ true
+ff_okform x = grind_qf
+
+ff2_okform : (x y : D) → okform (ff2 x y) ≡ true
+ff2_okform x y = grind_qf
+
+pi_okform : (a : D) (g : D → D) → okform (piV a g) ≡ true
+pi_okform kan g = kk_okform (g kan)
+pi_okform form g = ff_okform (g kan)
+pi_okform dimT g = ff2_okform (g (dimV false)) (g (dimV true))
+pi_okform cofT g = ff2_okform (g (cofV false)) (g (cofV true))
+pi_okform (prfT true) g = ff_okform (g starV)
+pi_okform (prfT false) g = refl
+pi_okform sortT g = refl
+pi_okform starV g = refl
+pi_okform bad g = refl
+pi_okform (dimV _) g = refl
+pi_okform (cofV _) g = refl
+
+sub_okform : (a b c : D) → okform (subV a b c) ≡ true
+sub_okform a b c = grind_qf
+
+op_okform : (o : Op) (a b : D) → okform (opV o a b) ≡ true
+op_okform equal a b = grind_qf
+op_okform both a b = grind_qf
+op_okform either a b = grind_qf
+
+small_okform : (x : D) → small x ≡ true → okform x ≡ true
+small_okform x p = grind_qf
+
+cond_okform : (b : Bool) → okform (cond b (cofV true) bad) ≡ true
+cond_okform b = grind_qf
+
+form_value : (B : Term) (ρ : Env) → ((i : ℕ) → small (ρ i) ≡ true) → is_form B ≡ true → okform (ev B ρ) ≡ true
+form_value (var i) ρ s p = small_okform (ρ i) (s i)
+form_value (type l) ρ s p = refl
+form_value (pi a b) ρ s p = pi_okform (ev a ρ) (λ d. ev b (cons d ρ))
+form_value (lam b) ρ s p = refl
+form_value (lam_at a b) ρ s p = refl
+form_value (app f a) ρ s p = refl
+form_value (defined ty body ls) ρ s p = refl
+form_value (leaf l) ρ s p = apart p
+form_value (two o a b) ρ s p = op_okform o (ev a ρ) (ev b ρ)
+form_value (proof a) ρ s p = apart p
+form_value (sub a b c) ρ s p = sub_okform (ev a ρ) (ev b ρ) (ev c ρ)
+form_value (ins a) ρ s p = refl
+form_value (outs a) ρ s p = refl
+form_value (sealed n a b c ls) ρ s p = refl
+form_value (symbol n a) ρ s p = cond_okform (deep a)
+
+holds_type : (x y : D) → okform y ≡ true → elem x y ≡ true → isty y ≡ true
+holds_type x y p q = grind_qf
+
+sort_type : (y : D) → okform y ≡ true → isort y ≡ true → isty y ≡ true
+sort_type y p q = grind_qf
+
+ff_ok : (x : D) → isty x ≡ true → isty (ff x) ≡ true
+ff_ok x p = grind_qf
+
+kk_ok : (x : D) → isty x ≡ true → isty (kk x) ≡ true
+kk_ok x p = grind_qf
+
+ff2_ok : (x y : D) → isty x ≡ true → isty y ≡ true → isty (ff2 x y) ≡ true
+ff2_ok x y p q = grind_qf
+
+pi_ok : (a : D) (g : D → D) → isort a ≡ true → ((d : D) → elem d a ≡ true → isty (g d) ≡ true) → isty (piV a g) ≡ true
+pi_ok kan g p h = kk_ok (g kan) (h kan refl)
+pi_ok form g p h = ff_ok (g kan) (h kan refl)
+pi_ok dimT g p h = ff2_ok (g (dimV false)) (g (dimV true)) (h (dimV false) refl) (h (dimV true) refl)
+pi_ok cofT g p h = ff2_ok (g (cofV false)) (g (cofV true)) (h (cofV false) refl) (h (cofV true) refl)
+pi_ok (prfT true) g p h = ff_ok (g starV) (h starV refl)
+pi_ok (prfT false) g p h = refl
+pi_ok sortT g p h = apart p
+pi_ok starV g p h = apart p
+pi_ok bad g p h = apart p
+pi_ok (dimV _) g p h = apart p
+pi_ok (cofV _) g p h = apart p
+
+ff_inv : (x : D) → isty (ff x) ≡ true → isty x ≡ true
+ff_inv x p = grind_qf
+
+kk_inv : (x : D) → isty (kk x) ≡ true → isty x ≡ true
+kk_inv x p = grind_qf
+
+ff2_inv : (x y : D) → isty (ff2 x y) ≡ true → (isty x ≡ true) × (isty y ≡ true)
+ff2_inv x y p = (grind_qf, grind_qf)
+
+at_kan : (g : D → D) (d : D) → is_kan d ≡ true → isty (g kan) ≡ true → isty (g d) ≡ true
+at_kan g kan p q = q
+at_kan g form p q = apart p
+at_kan g dimT p q = apart p
+at_kan g cofT p q = apart p
+at_kan g sortT p q = apart p
+at_kan g starV p q = apart p
+at_kan g bad p q = apart p
+at_kan g (dimV _) p q = apart p
+at_kan g (cofV _) p q = apart p
+at_kan g (prfT _) p q = apart p
+
+pi_inv : (a : D) (g : D → D) (d : D) → isty (piV a g) ≡ true → elem d a ≡ true → isty (g d) ≡ true
+pi_inv kan g d p q = at_kan g d q (kk_inv (g kan) p)
+pi_inv form g d p q = at_kan g d q (ff_inv (g kan) p)
+pi_inv dimT g (dimV false) p q = (ff2_inv (g (dimV false)) (g (dimV true)) p).0
+pi_inv dimT g (dimV true) p q = (ff2_inv (g (dimV false)) (g (dimV true)) p).1
+pi_inv dimT g d p q = apart q
+pi_inv cofT g (cofV false) p q = (ff2_inv (g (cofV false)) (g (cofV true)) p).0
+pi_inv cofT g (cofV true) p q = (ff2_inv (g (cofV false)) (g (cofV true)) p).1
+pi_inv cofT g d p q = apart q
+pi_inv (prfT true) g starV p q = ff_inv (g starV) p
+pi_inv (prfT true) g d p q = apart q
+pi_inv (prfT false) g starV p q = apart q
+pi_inv (prfT false) g d p q = apart q
+pi_inv sortT g d p q = apart p
+pi_inv starV g d p q = apart p
+pi_inv bad g d p q = apart p
+pi_inv (dimV _) g d p q = apart p
+pi_inv (cofV _) g d p q = apart p
+
+pi_kan : (a : D) (g : D → D) → is_kan a ≡ true → ((d : D) → elem d a ≡ true → is_kan (g d) ≡ true) → is_kan (piV a g) ≡ true
+pi_kan kan g p h = go (g kan) (h kan refl)
+  where
+    go : (x : D) → is_kan x ≡ true → is_kan (kk x) ≡ true
+    go x p = grind_qf
+pi_kan form g p h = apart p
+pi_kan dimT g p h = apart p
+pi_kan cofT g p h = apart p
+pi_kan (prfT _) g p h = apart p
+pi_kan sortT g p h = apart p
+pi_kan starV g p h = apart p
+pi_kan bad g p h = apart p
+pi_kan (dimV _) g p h = apart p
+pi_kan (cofV _) g p h = apart p
+
+pi_ext : (a : D) (g h : D → D) → ((d : D) → elem d a ≡ true → g d ≡ h d) → piV a g ≡ piV a h
+pi_ext kan g h e = ap kk (e kan refl)
+pi_ext form g h e = ap ff (e kan refl)
+pi_ext dimT g h e = λ i. ff2 (e (dimV false) refl i) (e (dimV true) refl i)
+pi_ext cofT g h e = λ i. ff2 (e (cofV false) refl i) (e (cofV true) refl i)
+pi_ext (prfT true) g h e = ap ff (e starV refl)
+pi_ext (prfT false) g h e = refl
+pi_ext sortT g h e = refl
+pi_ext starV g h e = refl
+pi_ext bad g h e = refl
+pi_ext (dimV _) g h e = refl
+pi_ext (cofV _) g h e = refl
+
+smalls : (Γ : Context) (ρ : Env) → fine Γ → good Γ ρ → (i : ℕ) → small (ρ i) ≡ true
+smalls [] ρ f g i = g i
+smalls (bind A ∷ Γ) ρ f g zero = small_elem (ρ 0) (ev A (tail ρ)) (f.1 (tail ρ) (g.0)) (g.1)
+smalls (bind A ∷ Γ) ρ f g (suc i) = smalls Γ (tail ρ) (f.0) (g.0) i
+smalls (given φ ∷ Γ) ρ f g i = smalls Γ ρ f (g.0) i
+
+look : (Γ : Context) (ρ : Env) (i : ℕ) (A : Term) → good Γ ρ → type_at Γ i ≡ some A → elem (ρ i) (ev A (λ j. ρ (j + (i + 1)))) ≡ true
+look [] ρ i A g e = none_is e
+look (given φ ∷ Γ) ρ i A g e = look Γ ρ i A (g.0) e
+look (bind B ∷ Γ) ρ zero A g e = over (λ T. elem (ρ 0) (ev T (λ j. ρ (j + (0 + 1)))) ≡ true) (some_inj e)
+    (over (λ σ. elem (ρ 0) (ev B σ) ≡ true) (fun_ext (λ j. ap ρ (up_one j))) (g.1))
+  where
+    up_one : (j : ℕ) → suc j ≡ j + (0 + 1)
+    up_one j = omega
+    some_inj : {A B : Term} → some A ≡ some B → A ≡ B
+    some_inj p = cc
+look (bind B ∷ Γ) ρ (suc i) A g e = over (λ σ. elem (ρ (suc i)) (ev A σ) ≡ true) (fun_ext (λ j. ap ρ (up_two j i))) (look Γ (tail ρ) i A (g.0) e)
+  where
+    up_two : (j i : ℕ) → suc (j + (i + 1)) ≡ j + (suc i + 1)
+    up_two j i = omega
+
+good_inst : (ls : List Level) (Γ : Context) (ρ : Env) → good (context_inst ls Γ) ρ → good Γ ρ
+good_inst ls [] ρ g = g
+good_inst ls (bind A ∷ Γ) ρ g = (good_inst ls Γ (tail ρ) (g.0), over (λ x. elem (ρ 0) x ≡ true) (ev_inst A ls (tail ρ)) (g.1))
+good_inst ls (given φ ∷ Γ) ρ g = (good_inst ls Γ ρ (g.0), sym (ev_inst φ ls ρ) ∙ g.1)
+
+fine_inst : (ls : List Level) (Γ : Context) → fine Γ → fine (context_inst ls Γ)
+fine_inst ls [] f = f
+fine_inst ls (bind A ∷ Γ) f = (fine_inst ls Γ (f.0), λ ρ g. over (λ x. isort x ≡ true) (sym (ev_inst A ls ρ)) (f.1 ρ (good_inst ls Γ ρ g)))
+fine_inst ls (given φ ∷ Γ) f = fine_inst ls Γ f
+
+deep_true : (φ : Term) (ρ : Env) → deep φ ≡ true → ev φ ρ ≡ cofV true
+deep_true (symbol n a) ρ p = ap (λ b. cond b (cofV true) bad) p
+deep_true (leaf top) ρ p = refl
+deep_true (two both a b) ρ p = both_true (deep a) (deep b) p (deep_true a ρ) (deep_true b ρ)
+  where
+    both_true : (x y : Bool) → (x && y) ≡ true → (x ≡ true → ev a ρ ≡ cofV true) → (y ≡ true → ev b ρ ≡ cofV true) → andV (ev a ρ) (ev b ρ) ≡ cofV true
+    both_true true y p f g = λ i. andV (f refl i) (g p i)
+    both_true false y p f g = apart p
+deep_true t ρ p = apart p
+
+and_cof : (a b : D) → is_cof (andV a b) ≡ true → (is_cof a ≡ true) × (is_cof b ≡ true)
+and_cof a b p = (grind_qf, grind_qf)
+
+deep_of : (φ : Term) (ρ : Env) → is_symbols φ ≡ true → is_cof (ev φ ρ) ≡ true → deep φ ≡ true
+deep_of (symbol n a) ρ p q = go (deep a) q
+  where
+    go : (b : Bool) → is_cof (cond b (cofV true) bad) ≡ true → b ≡ true
+    go b q = grind_qf
+deep_of (leaf top) ρ p q = refl
+deep_of (two both a b) ρ p q = both_deep (is_symbols a) p refl (λ e. deep_of a ρ e (and_cof (ev a ρ) (ev b ρ) q).0) (λ e. deep_of b ρ e (and_cof (ev a ρ) (ev b ρ) q).1)
+  where
+    both_deep : (x : Bool) → elim x [ true ↦ is_symbols b | false ↦ false ] ≡ true → is_symbols a ≡ x
+        → (is_symbols a ≡ true → deep a ≡ true) → (is_symbols b ≡ true → deep b ≡ true) → (deep a && deep b) ≡ true
+    both_deep true p e f g = λ i. f e i && g p i
+    both_deep false p e f g = apart p
+deep_of t ρ p q = apart p
+
+-- Values of what the rules conclude.
+abstract_kan : (A b : Term) (ρ : Env) → ev (abstract A b) ρ ≡ kan
+abstract_kan A b ρ = go (is_form A)
+  where
+    go : (x : Bool) → ev (elim x [ true ↦ lam b | false ↦ lam_at A b ]) ρ ≡ kan
+    go true = refl
+    go false = refl
+
+part_cof : (o : Op) (a b : D) (ρ : Env) → elem a (ev (part_type o) ρ) ≡ true → elem b (ev (part_type o) ρ) ≡ true → is_cof (opV o a b) ≡ true
+part_cof equal a b ρ p q = grind_qf
+part_cof both a b ρ p q = grind_qf
+part_cof either a b ρ p q = grind_qf
+
+proof_sort : (a : D) → is_cof a ≡ true → isort (proofV a) ≡ true
+proof_sort a p = grind_qf
+
+kan_sort : (a : D) → is_kan a ≡ true → isort a ≡ true
+kan_sort a p = grind_qf
+
+some_same : {A B : Term} → some A ≡ some B → A ≡ B
+some_same p = cc
+
+leaf_ok : (l : Leaf) (A : Term) (ρ : Env) → leaf_type l ≡ some A → elem (leafV l) (ev A ρ) ≡ true
+leaf_ok dims A ρ e = over (λ T. elem dimT (ev T ρ) ≡ true) (some_same e) refl
+leaf_ok cofs A ρ e = over (λ T. elem cofT (ev T ρ) ≡ true) (some_same e) refl
+leaf_ok zero_end A ρ e = over (λ T. elem (dimV false) (ev T ρ) ≡ true) (some_same e) refl
+leaf_ok one_end A ρ e = over (λ T. elem (dimV true) (ev T ρ) ≡ true) (some_same e) refl
+leaf_ok top A ρ e = over (λ T. elem (cofV true) (ev T ρ) ≡ true) (some_same e) refl
+leaf_ok bottom A ρ e = over (λ T. elem (cofV false) (ev T ρ) ≡ true) (some_same e) refl
+leaf_ok star A ρ e = none_is e
+leaf_ok sort A ρ e = none_is e
+
+eq_out : (a b : D) → eqV a b ≡ cofV true → (a ≡ b) × (is_dim a ≡ true)
+eq_out a b p = (grind_qf, grind_qf)
+
+eq_in : (a b : D) → a ≡ b → is_dim a ≡ true → eqV a b ≡ cofV true
+eq_in a b p q = grind_qf
+
+and_in : (a b : D) → a ≡ cofV true → b ≡ cofV true → andV a b ≡ cofV true
+and_in a b p q = grind_qf
+
+and_out : (a b : D) → andV a b ≡ cofV true → (a ≡ cofV true) × (b ≡ cofV true)
+and_out a b p = (grind_qf, grind_qf)
+
+or_left : (a b : D) → a ≡ cofV true → is_cof b ≡ true → orV a b ≡ cofV true
+or_left a b p q = grind_qf
+
+or_right : (a b : D) → is_cof a ≡ true → b ≡ cofV true → orV a b ≡ cofV true
+or_right a b p q = grind_qf
+
+or_cases : {X : Type 0} (a b : D) → orV a b ≡ cofV true → (a ≡ cofV true → X) → (b ≡ cofV true → X) → X
+or_cases (cofV true) b p f g = f refl
+or_cases (cofV false) (cofV true) p f g = g refl
+or_cases (cofV false) (cofV false) p f g = apart (ap (λ x. elem starV (proofV x)) p)
+or_cases (cofV false) kan p f g = apart (ap is_cof p)
+or_cases (cofV false) form p f g = apart (ap is_cof p)
+or_cases (cofV false) dimT p f g = apart (ap is_cof p)
+or_cases (cofV false) cofT p f g = apart (ap is_cof p)
+or_cases (cofV false) sortT p f g = apart (ap is_cof p)
+or_cases (cofV false) starV p f g = apart (ap is_cof p)
+or_cases (cofV false) bad p f g = apart (ap is_cof p)
+or_cases (cofV false) (dimV _) p f g = apart (ap is_cof p)
+or_cases (cofV false) (prfT _) p f g = apart (ap is_cof p)
+or_cases kan b p f g = apart (ap is_cof p)
+or_cases form b p f g = apart (ap is_cof p)
+or_cases dimT b p f g = apart (ap is_cof p)
+or_cases cofT b p f g = apart (ap is_cof p)
+or_cases sortT b p f g = apart (ap is_cof p)
+or_cases starV b p f g = apart (ap is_cof p)
+or_cases bad b p f g = apart (ap is_cof p)
+or_cases (dimV _) b p f g = apart (ap is_cof p)
+or_cases (prfT _) b p f g = apart (ap is_cof p)
+
+no_false : {X : Type 0} → elem starV (proofV (cofV false)) ≡ true → X
+no_false p = apart p
+
+same_cof : (a b : D) → is_cof a ≡ true → is_cof b ≡ true → (a ≡ cofV true → b ≡ cofV true) → (b ≡ cofV true → a ≡ cofV true) → a ≡ b
+same_cof (cofV true) (cofV b) p q f g = sym (f refl)
+same_cof (cofV false) (cofV true) p q f g = g refl
+same_cof (cofV false) (cofV false) p q f g = refl
+same_cof a b p q f g = grind_qf
+
+sub_in : (a b c : D) → isty a ≡ true → is_cof b ≡ true → (b ≡ cofV true → is_kan c ≡ true) → isty (subV a b c) ≡ true
+sub_in kan (cofV true) c p q f = go c (f refl)
+  where
+    go : (c : D) → is_kan c ≡ true → isty (cond (is_kan c) form bad) ≡ true
+    go c p = grind_qf
+sub_in form (cofV true) c p q f = go c (f refl)
+  where
+    go : (c : D) → is_kan c ≡ true → isty (cond (is_kan c) form bad) ≡ true
+    go c p = grind_qf
+sub_in kan (cofV false) c p q f = refl
+sub_in form (cofV false) c p q f = refl
+sub_in a b c p q f = grind_qf
+
+sub_out : (a b c : D) → isty (subV a b c) ≡ true → (isty a ≡ true) × (b ≡ cofV true → c ≡ kan)
+sub_out a b c p = (grind_qf, λ q. grind_qf)
+
+sub_kan : (x a b c : D) → elem x (subV a b c) ≡ true → (x ≡ kan) × (isty (subV a b c) ≡ true)
+sub_kan x a b c p = (grind_qf, grind_qf)
+
+kan_is : (a : D) → is_kan a ≡ true → a ≡ kan
+kan_is a p = grind_qf
+
+fetch : {a b : D} (x : D) → a ≡ b → elem x a ≡ true → elem x b ≡ true
+fetch x p q = over (λ y. elem x y ≡ true) p q
+
+swap : {x y : D} (a : D) → x ≡ y → elem x a ≡ true → elem y a ≡ true
+swap a p q = over (λ y. elem y a ≡ true) p q
+
+sub_ext : (a b c d : D) → (b ≡ cofV true → c ≡ d) → subV a b c ≡ subV a b d
+sub_ext a (cofV true) c d e = ap (subV a (cofV true)) (e refl)
+sub_ext a b c d e = grind_qf
+
+shown : (x a : D) → elem x (proofV a) ≡ true → a ≡ cofV true
+shown x a p = grind_qf
+
+deep_cond : (b : Bool) → cond b (cofV true) bad ≡ cofV true → b ≡ true
+deep_cond b p = grind_qf
+
+is_type : (Γ : Context) (B : Term) (x : D) (ρ : Env) → fine Γ → good Γ ρ → is_form B ≡ true → elem x (ev B ρ) ≡ true → isty (ev B ρ) ≡ true
+is_type Γ B x ρ f g p q = holds_type x (ev B ρ) (form_value B ρ (smalls Γ ρ f g) p) q
+
+is_type_by : (Γ : Context) (B S : Term) (ρ : Env) → fine Γ → good Γ ρ → is_form B ≡ true → is_sort S ≡ true → elem (ev B ρ) (ev S ρ) ≡ true → isty (ev B ρ) ≡ true
+is_type_by Γ B S ρ f g p s q = sort_type (ev B ρ) (form_value B ρ (smalls Γ ρ f g) p) (of_sort S (ev B ρ) ρ s q)
+
+pi_type : (A B : Term) (x : D) (ρ : Env) → elem x (ev (pi A B) ρ) ≡ true → isty (ev (pi A B) ρ) ≡ true
+pi_type A B x ρ p = holds_type x (ev (pi A B) ρ) (pi_okform (ev A ρ) (λ d. ev B (cons d ρ))) p
+
+at_type : (A B a : Term) (x : D) (ρ : Env) → elem x (ev (pi A B) ρ) ≡ true → elem (ev a ρ) (ev A ρ) ≡ true → elem kan (ev (subst 0 a B) ρ) ≡ true
+at_type A B a x ρ p q = fetch kan (sym (ev_subst B 0 a ρ)) (elem_kan (ev B (cons (ev a ρ) ρ)) (pi_inv (ev A ρ) (λ d. ev B (cons d ρ)) (ev a ρ) (pi_type A B x ρ p) q))
+
+sub_elem : (A φ u : Term) (x : D) (ρ : Env) → elem x (ev (sub A φ u) ρ) ≡ true → elem kan (ev A ρ) ≡ true
+sub_elem A φ u x ρ p = elem_kan (ev A ρ) ((sub_out (ev A ρ) (ev φ ρ) (ev u ρ) ((sub_kan x (ev A ρ) (ev φ ρ) (ev u ρ) p).1)).0)
+
+closed_type : (A t : Term) (ls : List Level) (ρ : Env) → is_form A ≡ true → V (has [] t A) → ((i : ℕ) → small (ρ i) ≡ true) → elem kan (ev (inst ls A) ρ) ≡ true
+closed_type A t ls ρ f h g = fetch kan (sym (ev_inst A ls ρ)) (elem_kan (ev A ρ) (is_type [] A (ev t ρ) ρ tt g f (h.1 ρ g)))
+
+sealed_sort : (A φ t : Term) (ρ : Env) → V (has [] (sub A φ t) (leaf sort)) → ((i : ℕ) → small (ρ i) ≡ true) → isty (ev (sub A φ t) ρ) ≡ true
+sealed_sort A φ t ρ h g = sort_type (ev (sub A φ t) ρ) (sub_okform (ev A ρ) (ev φ ρ) (ev t ρ)) (h.1 ρ g)
+
+sealed_type : (A φ t : Term) (ls : List Level) (ρ : Env) → V (has [] (sub A φ t) (leaf sort)) → ((i : ℕ) → small (ρ i) ≡ true) → elem kan (ev (inst ls A) ρ) ≡ true
+sealed_type A φ t ls ρ h g = fetch kan (sym (ev_inst A ls ρ)) (elem_kan (ev A ρ) ((sub_out (ev A ρ) (ev φ ρ) (ev t ρ) (sealed_sort A φ t ρ h g)).0))
+
+lambda_type : (Γ : Context) (A B b : Term) → is_form B ≡ true → V (has (bind A ∷ Γ) b B) → (ρ : Env) → good Γ ρ → elem kan (ev (pi A B) ρ) ≡ true
+lambda_type Γ A B b f h ρ g = elem_kan (ev (pi A B) ρ)
+  (pi_ok (ev A ρ) (λ d. ev B (cons d ρ)) ((h.0).1 ρ g) (λ d m. is_type (bind A ∷ Γ) B (ev b (cons d ρ)) (cons d ρ) (h.0) (g, m) f (h.1 (cons d ρ) (g, m))))
+
+split : (m : Map) (k : ℕ) (Γ : Context) (A : Term) (ρ : Env) → good Γ (mapped m k (tail ρ)) → elem (ρ 0) (ev A (mapped m k (tail ρ))) ≡ true → good (bind A ∷ Γ) (mapped m (k + 1) ρ)
+split keep k Γ A ρ p q = (p, q)
+split (up n) k Γ A ρ p q = over (λ j. good (bind A ∷ Γ) (mapped (up n) j ρ)) (sym (one_on k)) (p, q)
+split (by u) k Γ A ρ p q = over (λ j. good (bind A ∷ Γ) (mapped (by u) j ρ)) (sym (one_on k)) (p, q)
+
+pub sound : {J : Judgment} → Holds J → V J
+sound empty = tt
+sound (extend {Γ} {A} {S} s o h) = (sound o, λ ρ g. of_sort S (ev A ρ) ρ s ((sound h).1 ρ g))
+sound (assume o h) = sound o
+sound (variable {Γ} {A} i o e p) = (sound o, λ ρ g. fetch (ρ i) (sym (ev_shift A 0 (i + 1) ρ)) (look Γ ρ i A g e))
+sound (universe l o) = (sound o, λ ρ g. refl)
+sound (widen {Γ} {A} h) = ((sound h).0, λ ρ g. kan_sort (ev A ρ) ((sound h).1 ρ g))
+sound (widen_same {Γ} {A} {B} h) = ((sound h).0, λ ρ g. (((sound h).1 ρ g).0, kan_sort (ev A ρ) (((sound h).1 ρ g).1)))
+sound (alone {Γ} {A} l o e) = (sound o, λ ρ g. leaf_ok l A ρ e)
+sound (joined {Γ} {a} {b} o h k) = ((sound h).0, λ ρ g. part_cof o (ev a ρ) (ev b ρ) ρ ((sound h).1 ρ g) ((sound k).1 ρ g))
+sound (proofs {Γ} {φ} h) = ((sound h).0, λ ρ g. proof_sort (ev φ ρ) ((sound h).1 ρ g))
+sound (product {Γ} {A} {B} h k) = ((sound h).0, λ ρ g. pi_kan (ev A ρ) (λ d. ev B (cons d ρ)) ((sound h).1 ρ g) (λ d m. (sound k).1 (cons d ρ) (g, m)))
+sound (form_product {Γ} {A} {B} {S} {T} s t f h k) = ((sound h).0, λ ρ g. sort_of (ev (pi A B) ρ)
+  (pi_ok (ev A ρ) (λ d. ev B (cons d ρ)) (of_sort S (ev A ρ) ρ s ((sound h).1 ρ g))
+    (λ d m. is_type_by (bind A ∷ Γ) B T (cons d ρ) ((sound k).0) (g, m) f t ((sound k).1 (cons d ρ) (g, m)))))
+sound (lambda {Γ} {A} {B} {b} f h) = (((sound h).0).0, λ ρ g. swap (ev (pi A B) ρ) (sym (abstract_kan A b ρ)) (lambda_type Γ A B b f (sound h) ρ g))
+sound (apply {Γ} {A} {B} {f} {a} h k) = ((sound h).0, λ ρ g. at_type A B a (ev f ρ) ρ ((sound h).1 ρ g) ((sound k).1 ρ g))
+sound (beta {Γ} {A} {B} {b} {a} f h k) = ((sound k).0, λ ρ g.
+  ( sym (ev_subst b 0 a ρ ∙ kan_of (ev b (cons (ev a ρ) ρ)) (ev B (cons (ev a ρ) ρ))
+      (is_type (bind A ∷ Γ) B (ev b (cons (ev a ρ) ρ)) (cons (ev a ρ) ρ) ((sound h).0) (g, (sound k).1 ρ g) f ((sound h).1 (cons (ev a ρ) ρ) (g, (sound k).1 ρ g)))
+      ((sound h).1 (cons (ev a ρ) ρ) (g, (sound k).1 ρ g)))
+  , at_type A B a kan ρ (lambda_type Γ A B b f (sound h) ρ g) ((sound k).1 ρ g)))
+sound (eta {Γ} {A} {B} {f} h) = ((sound h).0, λ ρ g.
+  ( kan_of (ev f ρ) (ev (pi A B) ρ) (pi_type A B (ev f ρ) ρ ((sound h).1 ρ g)) ((sound h).1 ρ g) ∙ sym (abstract_kan A (app (shift 0 1 f) (newest A)) ρ)
+  , (sound h).1 ρ g))
+sound (hypothesis {Γ} {φ} o) = (sound o, λ ρ g. of_true (ev φ ρ) (g.1))
+sound (bound_proof {Γ} {φ} o) = (sound o, λ ρ g. of_true (ev (shift 0 1 φ) ρ) (ev_shift φ 0 1 ρ ∙ ap (ev φ) (fun_ext (λ i. ap ρ (one_on i))) ∙ shown (ρ 0) (ev φ (tail ρ)) (g.1)))
+sound (top_holds o) = (sound o, λ ρ g. refl)
+sound (reflect {Γ} {r} {s} h) = ((sound h).0, λ ρ g. eq_out (ev r ρ) (ev s ρ) (true_of (ev (two equal r s) ρ) ((sound h).1 ρ g)))
+sound (equation {Γ} {r} {s} h) = ((sound h).0, λ ρ g. of_true (ev (two equal r s) ρ) (eq_in (ev r ρ) (ev s ρ) (((sound h).1 ρ g).0) (((sound h).1 ρ g).1)))
+sound (pair {Γ} {φ} {ψ} h k) = ((sound h).0, λ ρ g. of_true (ev (two both φ ψ) ρ) (and_in (ev φ ρ) (ev ψ ρ) (true_of (ev φ ρ) ((sound h).1 ρ g)) (true_of (ev ψ ρ) ((sound k).1 ρ g))))
+sound (first {Γ} {φ} {ψ} h) = ((sound h).0, λ ρ g. of_true (ev φ ρ) ((and_out (ev φ ρ) (ev ψ ρ) (true_of (ev (two both φ ψ) ρ) ((sound h).1 ρ g))).0))
+sound (second {Γ} {φ} {ψ} h) = ((sound h).0, λ ρ g. of_true (ev ψ ρ) ((and_out (ev φ ρ) (ev ψ ρ) (true_of (ev (two both φ ψ) ρ) ((sound h).1 ρ g))).1))
+sound (left {Γ} {φ} {ψ} h k) = ((sound h).0, λ ρ g. of_true (ev (two either φ ψ) ρ) (or_left (ev φ ρ) (ev ψ ρ) (true_of (ev φ ρ) ((sound h).1 ρ g)) ((sound k).1 ρ g)))
+sound (right {Γ} {φ} {ψ} h k) = ((sound h).0, λ ρ g. of_true (ev (two either φ ψ) ρ) (or_right (ev φ ρ) (ev ψ ρ) ((sound h).1 ρ g) (true_of (ev ψ ρ) ((sound k).1 ρ g))))
+sound (cases {Γ} {φ} {ψ} {t} {A} h k l) = ((sound h).0, λ ρ g. or_cases (ev φ ρ) (ev ψ ρ) (true_of (ev (two either φ ψ) ρ) ((sound h).1 ρ g)) (λ e. (sound k).1 ρ (g, e)) (λ e. (sound l).1 ρ (g, e)))
+sound (cases_same {Γ} {φ} {ψ} {t} {u} {A} h k l) = ((sound h).0, λ ρ g. or_cases (ev φ ρ) (ev ψ ρ) (true_of (ev (two either φ ψ) ρ) ((sound h).1 ρ g)) (λ e. (sound k).1 ρ (g, e)) (λ e. (sound l).1 ρ (g, e)))
+sound (absurd h s f k t) = ((sound h).0, λ ρ g. no_false ((sound h).1 ρ g))
+sound (absurd_form h t) = ((sound h).0, λ ρ g. no_false ((sound h).1 ρ g))
+sound (absurd_holds h k) = ((sound h).0, λ ρ g. no_false ((sound h).1 ρ g))
+sound (absurd_same h f k l) = ((sound h).0, λ ρ g. no_false ((sound h).1 ρ g))
+sound (absurd_forms h s t j k a b) = ((sound h).0, λ ρ g. no_false ((sound h).1 ρ g))
+sound (bottom_is h) = ((sound h).0, λ ρ g. (sound h).1 ρ g)
+sound (entail {Γ} {φ} {ψ} h k p q) = ((sound h).0, λ ρ g.
+  ( same_cof (ev φ ρ) (ev ψ ρ) ((sound h).1 ρ g) ((sound k).1 ρ g) (λ e. true_of (ev ψ ρ) ((sound p).1 ρ (g, e))) (λ e. true_of (ev φ ρ) ((sound q).1 ρ (g, e)))
+  , (sound h).1 ρ g))
+sound (same_proofs {Γ} {φ} {ψ} h) = ((sound h).0, λ ρ g. (ap proofV (((sound h).1 ρ g).0), proof_sort (ev φ ρ) (((sound h).1 ρ g).1)))
+sound (extent {Γ} {A} {φ} {u} {S} s f h k l) = ((sound h).0, λ ρ g.
+  let a : isty (ev A ρ) ≡ true = is_type_by Γ A S ρ ((sound h).0) g f s ((sound h).1 ρ g) in
+  sort_of (ev (sub A φ u) ρ) (sub_in (ev A ρ) (ev φ ρ) (ev u ρ) a ((sound k).1 ρ g) (λ e. ap is_kan (kan_of (ev u ρ) (ev A ρ) a ((sound l).1 ρ (g, e))))))
+sound (inside {Γ} {A} {φ} {u} {t} h k l) = ((sound h).0, λ ρ g. elem_kan (ev (sub A φ u) ρ) (sort_type (ev (sub A φ u) ρ) (sub_okform (ev A ρ) (ev φ ρ) (ev u ρ)) ((sound h).1 ρ g)))
+sound (outside {Γ} {A} {φ} {u} {t} h) = ((sound h).0, λ ρ g. sub_elem A φ u (ev t ρ) ρ ((sound h).1 ρ g))
+sound (outs_ins {Γ} {A} {φ} {u} {t} h k) = ((sound h).0, λ ρ g.
+  ( sym (kan_of (ev t ρ) (ev A ρ) ((sub_out (ev A ρ) (ev φ ρ) (ev u ρ) ((sub_kan kan (ev A ρ) (ev φ ρ) (ev u ρ) ((sound h).1 ρ g)).1)).0) ((sound k).1 ρ g))
+  , sub_elem A φ u kan ρ ((sound h).1 ρ g)))
+sound (ins_outs {Γ} {A} {φ} {u} {t} h) = ((sound h).0, λ ρ g.
+  let t_kan : ev t ρ ≡ kan = (sub_kan (ev t ρ) (ev A ρ) (ev φ ρ) (ev u ρ) ((sound h).1 ρ g)).0 in
+  (sym t_kan, swap (ev (sub A φ u) ρ) t_kan ((sound h).1 ρ g)))
+sound (face {Γ} {A} {φ} {u} {t} h k) = ((sound h).0, λ ρ g.
+  ( sym ((sub_out (ev A ρ) (ev φ ρ) (ev u ρ) ((sub_kan (ev t ρ) (ev A ρ) (ev φ ρ) (ev u ρ) ((sound h).1 ρ g)).1)).1 (true_of (ev φ ρ) ((sound k).1 ρ g)))
+  , sub_elem A φ u (ev t ρ) ρ ((sound h).1 ρ g)))
+sound (same_extent {Γ} {A} {B} {φ} {ψ} {u} {v} s h k l m) = ((sound h).0, λ ρ g.
+  ( sub_ext (ev A ρ) (ev φ ρ) (ev u ρ) (ev v ρ) (λ e. ((sound m).1 ρ (g, e)).0) ∙ (λ i. subV (((sound k).1 ρ g).0 i) (((sound l).1 ρ g).0 i) (ev v ρ))
+  , (sound h).1 ρ g))
+sound (same_inside h k) = ((sound h).0, λ ρ g. (refl, (sound h).1 ρ g))
+sound (same_outside {Γ} {A} {φ} {u} {t} {v} h) = ((sound h).0, λ ρ g. (refl, sub_elem A φ u (ev t ρ) ρ (((sound h).1 ρ g).1)))
+sound (convert {Γ} {A} {B} {t} s h k) = ((sound h).0, λ ρ g. fetch (ev t ρ) (((sound k).1 ρ g).0) ((sound h).1 ρ g))
+sound (convert_same {Γ} {A} {B} {t} s h k) = ((sound h).0, λ ρ g. (((sound h).1 ρ g).0, fetch (ev t ρ) (((sound k).1 ρ g).0) (((sound h).1 ρ g).1)))
+sound (reflexive h) = ((sound h).0, λ ρ g. (refl, (sound h).1 ρ g))
+sound (symmetric {Γ} {A} h) = ((sound h).0, λ ρ g. (sym (((sound h).1 ρ g).0), swap (ev A ρ) (((sound h).1 ρ g).0) (((sound h).1 ρ g).1)))
+sound (transitive h k) = ((sound h).0, λ ρ g. (((sound h).1 ρ g).0 ∙ ((sound k).1 ρ g).0, ((sound h).1 ρ g).1))
+sound (same_product {Γ} {A} {B} {C} {D = E} h k) = ((sound h).0, λ ρ g.
+  ( ap (λ x. piV x (λ d. ev B (cons d ρ))) (((sound h).1 ρ g).0) ∙ pi_ext (ev C ρ) (λ d. ev B (cons d ρ)) (λ d. ev E (cons d ρ)) (λ d m. ((sound k).1 (cons d ρ) (g, fetch d (sym (((sound h).1 ρ g).0)) m)).0)
+  , pi_kan (ev A ρ) (λ d. ev B (cons d ρ)) (((sound h).1 ρ g).1) (λ d m. ((sound k).1 (cons d ρ) (g, m)).1)))
+sound (same_form_product {Γ} {A} {B} {C} {D = E} {S} {T} s t p q h k) = ((sound h).0, λ ρ g.
+  ( ap (λ x. piV x (λ d. ev B (cons d ρ))) (((sound h).1 ρ g).0) ∙ pi_ext (ev C ρ) (λ d. ev B (cons d ρ)) (λ d. ev E (cons d ρ)) (λ d m. ((sound k).1 (cons d ρ) (g, fetch d (sym (((sound h).1 ρ g).0)) m)).0)
+  , sort_of (ev (pi A B) ρ) (pi_ok (ev A ρ) (λ d. ev B (cons d ρ)) (of_sort S (ev A ρ) ρ s (((sound h).1 ρ g).1))
+      (λ d m. is_type_by (bind A ∷ Γ) B T (cons d ρ) ((sound k).0) (g, m) p t (((sound k).1 (cons d ρ) (g, m)).1)))))
+sound (same_lambda {Γ} {A} {B} {b} {c} f h) = (((sound h).0).0, λ ρ g.
+  ( abstract_kan A b ρ ∙ sym (abstract_kan A c ρ)
+  , swap (ev (pi A B) ρ) (sym (abstract_kan A b ρ)) (lambda_type Γ A B b f ((sound h).0, λ σ k. ((sound h).1 σ k).1) ρ g)))
+sound (same_apply {Γ} {A} {B} {f} {g = f'} {a} h k) = ((sound h).0, λ ρ g. (refl, at_type A B a (ev f ρ) ρ (((sound h).1 ρ g).1) (((sound k).1 ρ g).1)))
+sound (stay {Γ} o) = (sound o, λ f ρ g. over (good Γ) (fun_ext (λ i. ap ρ (none_on i))) g)
+  where
+    none_on : (i : ℕ) → i ≡ i + 0
+    none_on i = omega
+sound (rest o) = (sound o, λ f ρ g. g)
+sound (weaken {Γ} {Δ} {A} {n} h o) = (sound o, λ f ρ g. over (good Γ) (fun_ext (λ i. ap ρ (more i n))) ((sound h).1 f (tail ρ) (g.0)))
+  where
+    more : (i n : ℕ) → suc (i + n) ≡ i + (n + 1)
+    more i n = omega
+sound (pass h o) = (sound o, λ f ρ g. (sound h).1 f ρ (g.0))
+sound (put h) = ((sound h).0, λ f ρ g. (g, (sound h).1 ρ g))
+sound (meet {Γ} {Δ} {φ} {k} {m} h j) = ((sound h).0, λ f ρ g. ((sound h).1 f ρ g, sym (ev_moved φ k m ρ) ∙ true_of (ev (moved k m φ) ρ) ((sound j).1 ρ g)))
+sound (outer {Γ} o) = (sound o, λ f ρ g. smalls Γ ρ (sound o) g)
+sound (under {Γ} {Δ} {A} {S} {k} {m} s h j) =
+  ( ((sound h).0, λ ρ g. over (λ x. isort x ≡ true) (sym (ev_moved A k m ρ)) (of_sort S (ev A (mapped m k ρ)) (mapped m k ρ) s ((sound j).1 (mapped m k ρ) ((sound h).1 ((sound j).0) ρ g))))
+  , λ f ρ g. split m k Γ A ρ ((sound h).1 (f.0) (tail ρ) (g.0)) (fetch (ρ 0) (ev_moved A k m (tail ρ)) (g.1)))
+sound (move {Γ} {Δ} {A} {t} {k} {m} h j) = ((sound h).0, λ ρ g.
+  over (λ x. elem x (ev (moved k m A) ρ) ≡ true) (sym (ev_moved t k m ρ)) (fetch (ev t (mapped m k ρ)) (sym (ev_moved A k m ρ)) ((sound j).1 (mapped m k ρ) ((sound h).1 ((sound j).0) ρ g))))
+sound (move_same {Γ} {Δ} {A} {t} {u} {k} {m} h j) = ((sound h).0, λ ρ g.
+  ( ev_moved t k m ρ ∙ ((sound j).1 (mapped m k ρ) ((sound h).1 ((sound j).0) ρ g)).0 ∙ sym (ev_moved u k m ρ)
+  , over (λ x. elem x (ev (moved k m A) ρ) ≡ true) (sym (ev_moved t k m ρ)) (fetch (ev t (mapped m k ρ)) (sym (ev_moved A k m ρ)) (((sound j).1 (mapped m k ρ) ((sound h).1 ((sound j).0) ρ g)).1))))
+sound (instance {Γ} {A} {t} ls h) = (fine_inst ls Γ ((sound h).0), λ ρ g.
+  over (λ x. elem x (ev (inst ls A) ρ) ≡ true) (sym (ev_inst t ls ρ)) (fetch (ev t ρ) (sym (ev_inst A ls ρ)) ((sound h).1 ρ (good_inst ls Γ ρ g))))
+sound (constant {Γ} {A} {t} ls f o h) = (sound o, λ ρ g. closed_type A t ls ρ f (sound h) (smalls Γ ρ (sound o) g))
+sound (delta {Γ} {A} {t} ls f o h) = (sound o, λ ρ g.
+  ( sym (ev_inst t ls ρ ∙ kan_of (ev t ρ) (ev A ρ) (is_type [] A (ev t ρ) ρ tt (smalls Γ ρ (sound o) g) f ((sound h).1 ρ (smalls Γ ρ (sound o) g))) ((sound h).1 ρ (smalls Γ ρ (sound o) g)))
+  , closed_type A t ls ρ f (sound h) (smalls Γ ρ (sound o) g)))
+sound (symbols {Γ} {φ} n s o h) = (sound o, λ ρ g. ap (λ b. is_cof (cond b (cofV true) bad)) (deep_of φ ρ s ((sound h).1 ρ (smalls Γ ρ (sound o) g))))
+sound (bounded {Γ} {φ} {n} h) = ((sound h).0, λ ρ g. of_true (ev φ ρ) (deep_true φ ρ (deep_cond (deep φ) (true_of (ev (symbol n φ) ρ) ((sound h).1 ρ g)))))
+sound (seal {Γ} {A} {φ} {t} n ls s o h) = (sound o, λ ρ g. sealed_type A φ t ls ρ (sound h) (smalls Γ ρ (sound o) g))
+sound (unseal {Γ} {A} {φ} {t} n ls s h k) = ((sound k).0, λ ρ g.
+  ( sym (ev_inst t ls ρ ∙ (sub_out (ev A ρ) (ev φ ρ) (ev t ρ) (sealed_sort A φ t ρ (sound h) (smalls Γ ρ ((sound k).0) g))).1 (true_of (ev φ ρ) ((sound k).1 ρ g)))
+  , sealed_type A φ t ls ρ (sound h) (smalls Γ ρ ((sound k).0) g)))
+
+-- What the model shows of the rules.
+all_kan : Env
+all_kan = λ _. kan
+
+pub nothing_false : Holds (holds [] (leaf bottom)) → ⊥
+nothing_false h = no_false ((sound h).1 (λ _. kan) (λ _. refl))
+
+pub ends_differ : Holds (same [] (leaf zero_end) (leaf one_end) (leaf dims)) → ⊥
+ends_differ h = nothing_false (bottom_is (equation h))
+
+pub no_type_of_dims : Holds (has [] (leaf dims) (type (number 0))) → ⊥
+no_type_of_dims h = apart ((sound h).1 (λ _. kan) (λ _. refl))
+
+pub no_subtype_is_a_type : {A φ u : Term} {l : Level} → Holds (has [] (sub A φ u) (type l)) → ⊥
+no_subtype_is_a_type {A} {φ} {u} h = go (ev A (λ _. kan)) (ev φ (λ _. kan)) (ev u (λ _. kan)) ((sound h).1 (λ _. kan) (λ _. refl))
+  where
+    go : (a b c : D) → is_kan (subV a b c) ≡ true → ⊥
+    go a b c p = grind_qf
+
+pub no_line_is_a_type : {B : Term} {l : Level} → Holds (has [] (pi (leaf dims) B) (type l)) → ⊥
+no_line_is_a_type {B} h = go (ev B (cons (dimV false) (λ _. kan))) (ev B (cons (dimV true) (λ _. kan))) ((sound h).1 (λ _. kan) (λ _. refl))
+  where
+    go : (x y : D) → is_kan (ff2 x y) ≡ true → ⊥
+    go x y p = grind_qf
+
+pub no_term_of_sort : {S : Term} → Holds (has [] (leaf sort) S) → ⊥
+no_term_of_sort {S} h = go (ev S (λ _. kan)) ((sound h).1 (λ _. kan) (λ _. refl))
+  where
+    go : (x : D) → elem sortT x ≡ true → ⊥
+    go x p = grind_qf

@@ -1,0 +1,528 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Whether bytes of an export spell a term of the core. Each function gives the bytes after what it read.
+
+ghost { from std.Option use some };
+ghost { from std.Bool use true };
+ghost { from std.List use ◌∷◌ };
+
+use crate::levels::{Level, Levels, is_same_level};
+use crate::parts::{is_the, proved_by};
+use crate::terms::{Leaf, Op, Term, is_same, view};
+use std::collections::HashMap;
+use std::marker::Model;
+use std::rc::Rc;
+
+/// What a name in the file stands for: a term of the core, but for its levels.
+#[derive(Drop)]
+pub(crate) enum Meaning {
+    /// Its type and its body.
+    Definition(Rc<Term>, Rc<Term>),
+    /// Its type, its cofibration, and what it is under that.
+    Seal(Rc<Term>, Rc<Term>, Rc<Term>),
+    /// What it makes true.
+    Symbol(Rc<Term>),
+}
+
+impl Model for Meaning {
+    ghost Value = { specs.Meaning };
+    ghost Definition = { specs.definition };
+    ghost Seal = { specs.a_seal };
+    ghost Symbol = { specs.a_symbol };
+}
+
+/// An accepted item, by its name in the file and with how many levels it takes.
+#[derive(Drop)]
+pub(crate) struct Constant {
+    pub(crate) name: Vec<u8>,
+    pub(crate) arity: u32,
+    pub(crate) meaning: Meaning,
+}
+
+impl Model for Constant {
+    ghost Value = { specs.Constant };
+    ghost Constant = { λ name arity meaning. specs.constant_of name arity meaning };
+}
+
+/// The accepted items in order.
+#[derive(Drop)]
+pub(crate) struct Known {
+    pub(crate) constants: Vec<Constant>,
+    /// Where a name may be. What it says is checked.
+    pub(crate) places: HashMap<Vec<u8>, usize>,
+}
+
+fn yes(it: bool) -> Option<()>
+    ensures { elim result [ Some _ ↦ it ≡ true | None ↦ ⊤ ] }
+{
+    if it { Some(()) } else { None }
+}
+
+pub(crate) fn word<'a>(s: &'a [u8]) -> Option<(u32, &'a [u8])>
+    ensures { elim result [ Some it ↦ specs.word_at s.now ≡ some (it.0 , it.1.now) | None ↦ ⊤ ] }
+{
+    match s {
+        [a, b, c, d, rest @ ..] => {
+            let low = *a as u32 + 256 * *b as u32;
+            let high = *c as u32 + 256 * *d as u32;
+            Some((low + 65536 * high, rest))
+        }
+        _ => None,
+    }
+}
+
+fn long<'a>(s: &'a [u8]) -> Option<(u32, &'a [u8])>
+    ensures { elim result [ Some it ↦ specs.long_at s.now ≡ some (it.0 , it.1.now) | None ↦ ⊤ ] }
+{
+    let (low, rest) = word(s)?;
+    let (high, rest) = word(rest)?;
+    if high == 0 { Some((low, rest)) } else { None }
+}
+
+pub(crate) fn text<'a>(s: &'a [u8]) -> Option<(&'a [u8], &'a [u8])>
+    ensures { elim result [ Some it ↦ specs.text_at s.now ≡ some (it.0.now , it.1.now) | None ↦ ⊤ ] }
+{
+    let (n, rest) = long(s)?;
+    if n as usize > rest.len() { None } else { Some(rest.split_at(n as usize)) }
+}
+
+fn raised(l: Rc<Level>, k: u32) -> Rc<Level>
+    ensures { result ≡ specs.raised k l }
+{
+    if k == 0 { l } else { Rc::new(Level::Next(raised(l, k - 1))) }
+}
+
+fn sum<'a>(s: &'a [u8], arity: u32, n: u32, l: Rc<Level>) -> Option<(Rc<Level>, &'a [u8])>
+    ensures { elim result [ Some it ↦ specs.sum_at arity n l s.now ≡ some (it.0 , it.1.now) | None ↦ ⊤ ] }
+{
+    if n == 0 {
+        return Some((l, s));
+    }
+    let (p, rest) = word(s)?;
+    if p >= arity {
+        return None;
+    }
+    let (k, rest) = long(rest)?;
+    // Each is a step of a list, so a large one would take the stack.
+    if k > 4096 {
+        return None;
+    }
+    let one = raised(Rc::new(Level::Parameter(p)), k);
+    sum(rest, arity, n - 1, Rc::new(Level::Join(l, one)))
+}
+
+fn level<'a>(s: &'a [u8], arity: u32) -> Option<(Rc<Level>, &'a [u8])>
+    ensures { elim result [ Some it ↦ specs.a_level_at arity s.now ≡ some (it.0 , it.1.now) | None ↦ ⊤ ] }
+{
+    let (m, rest) = long(s)?;
+    let (n, rest) = word(rest)?;
+    if n > 4096 { None } else { sum(rest, arity, n, Rc::new(Level::Number(m))) }
+}
+
+fn levels<'a>(s: &'a [u8], arity: u32, n: u32, ls: &Rc<Levels>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.some_levels_at arity n s.now ≡ some (ls.now , end.now) | None ↦ ⊤ ] }
+{
+    match &**ls {
+        Levels::Empty => if n == 0 { Some(s) } else { None },
+        Levels::More(l, more) => {
+            if n == 0 {
+                return None;
+            }
+            let (it, rest) = level(s, arity)?;
+            yes(is_same_level(&it, l))?;
+            levels(rest, arity, n - 1, more)
+        }
+    }
+}
+
+fn place<'a>(known: &'a Known, name: &[u8]) -> Option<(usize, &'a Constant)>
+    ensures { elim result [ Some it ↦ (specs.constant_at known.now.constants it.0 ≡ some it.1.now) × (specs.name_of it.1.now ≡ name.now) | None ↦ ⊤ ] }
+{
+    let place = *known.places.get(name)?;
+    let it = known.constants.get(place)?;
+    if it.name.as_slice() != name {
+        return None;
+    }
+    Some((place, it))
+}
+
+/// The end of a tree, and of its message.
+pub(crate) fn end(s: &[u8]) -> Option<()>
+    ensures { elim result [ Some _ ↦ s.now ≡ [ 255 ] | None ↦ ⊤ ] }
+{
+    match s {
+        [255] => Some(()),
+        _ => None,
+    }
+}
+
+fn first<'a>(s: &'a [u8]) -> Option<(u8, &'a [u8])>
+    ensures { elim result [ Some it ↦ s.now ≡ it.0 ∷ it.1.now | None ↦ ⊤ ] }
+{
+    match s {
+        [tag, rest @ ..] => Some((*tag, rest)),
+        _ => None,
+    }
+}
+
+/// Whether `s` begins with the tree of `term`. `met` lists the trees that began before.
+pub(crate) fn tree<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, _) = first(s)?;
+    match tag {
+        0 => back(known, arity, met, s, term),
+        1 => variable(known, arity, met, s, term),
+        2 => constant(known, arity, met, s, term),
+        5 => universe(known, arity, met, s, term),
+        6 => product(known, arity, met, s, term),
+        7 => abstraction(known, arity, met, s, term),
+        8 => application(known, arity, met, s, term),
+        24 | 25 | 26 => joined(known, arity, met, s, term),
+        29 => proofs(known, arity, met, s, term),
+        32 => over_dims(known, arity, met, s, term),
+        33 => over_cofs(known, arity, met, s, term),
+        34 => over_proofs(known, arity, met, s, term),
+        38 => extent(known, arity, met, s, term),
+        39 => inside(known, arity, met, s, term),
+        40 => outside(known, arity, met, s, term),
+        53 => symbol(known, arity, met, s, term),
+        _ => alone(known, arity, met, s, term),
+    }
+}
+
+/// A tree that began before, by its place.
+fn back<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 0)?;
+    let (i, s) = word(s)?;
+    yes(is_same(met.get(i as usize)?, term))?;
+    Some(s)
+}
+
+fn variable<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 1)?;
+    let it = view(term)?;
+    let Term::Var(i) = &*it else {
+        return None;
+    };
+    let (j, s) = word(s)?;
+    yes(j == *i)?;
+    met.push(term.clone());
+    Some(s)
+}
+
+fn universe<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 5)?;
+    let it = view(term)?;
+    let Term::Type(l) = &*it else {
+        return None;
+    };
+    let (m, s) = level(s, arity)?;
+    yes(is_same_level(&m, l))?;
+    met.push(term.clone());
+    Some(s)
+}
+
+fn constant<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let it = view(term)?;
+    match &*it {
+        Term::Defined(..) => defined(known, arity, met, s, term),
+        Term::Sealed(..) => sealed(known, arity, met, s, term),
+        _ => None,
+    }
+}
+
+fn defined<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 2)?;
+    let it = view(term)?;
+    let Term::Defined(ty, body, ls) = &*it else {
+        return None;
+    };
+    let (name, s) = text(s)?;
+    let (i, constant) = place(known, name)?;
+    let Meaning::Definition(a, t) = &constant.meaning else {
+        return None;
+    };
+    yes(is_same(a, ty) && is_same(t, body))?;
+    let (count, s) = word(s)?;
+    yes(count == constant.arity)?;
+    let s = levels(s, arity, count, ls)?;
+    met.push(term.clone());
+    Some(s)
+}
+
+fn sealed<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 2)?;
+    let it = view(term)?;
+    let Term::Sealed(n, ty, face, body, ls) = &*it else {
+        return None;
+    };
+    let (name, s) = text(s)?;
+    let (i, constant) = place(known, name)?;
+    let Meaning::Seal(a, b, t) = &constant.meaning else {
+        return None;
+    };
+    yes(i == *n as usize && is_same(a, ty) && is_same(b, face) && is_same(t, body))?;
+    let (count, s) = word(s)?;
+    yes(count == constant.arity)?;
+    let s = levels(s, arity, count, ls)?;
+    met.push(term.clone());
+    Some(s)
+}
+
+fn symbol<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 53)?;
+    let it = view(term)?;
+    let Term::Symbol(n, bound) = &*it else {
+        return None;
+    };
+    let (name, s) = text(s)?;
+    let (i, constant) = place(known, name)?;
+    let Meaning::Symbol(a) = &constant.meaning else {
+        return None;
+    };
+    yes(constant.arity == 0 && i == *n as usize && is_same(a, bound))?;
+    met.push(term.clone());
+    Some(s)
+}
+
+fn product<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 6)?;
+    let it = view(term)?;
+    let Term::Pi(a, b) = &*it else {
+        return None;
+    };
+    met.push(term.clone());
+    let s = tree(known, arity, met, s, a)?;
+    let s = tree(known, arity, met, s, b)?;
+    Some(s)
+}
+
+fn abstraction<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 7)?;
+    let it = view(term)?;
+    let Term::Lam(b) = &*it else {
+        return None;
+    };
+    met.push(term.clone());
+    let s = tree(known, arity, met, s, b)?;
+    Some(s)
+}
+
+fn application<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 8)?;
+    let it = view(term)?;
+    let Term::App(f, a) = &*it else {
+        return None;
+    };
+    met.push(term.clone());
+    let s = tree(known, arity, met, s, f)?;
+    let s = tree(known, arity, met, s, a)?;
+    Some(s)
+}
+
+/// These forms, and those below, say how many parts they have.
+fn alone<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    let it = view(term)?;
+    let Term::Leaf(l) = &*it else {
+        return None;
+    };
+    yes(tag == leaf_code(*l)?)?;
+    let (parts, s) = word(s)?;
+    yes(parts == 0)?;
+    met.push(term.clone());
+    Some(s)
+}
+
+fn joined<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    let it = view(term)?;
+    let Term::Two(op, a, b) = &*it else {
+        return None;
+    };
+    yes(tag == op_code(*op))?;
+    met.push(term.clone());
+    let (parts, s) = word(s)?;
+    yes(parts == 2)?;
+    let s = tree(known, arity, met, s, a)?;
+    let s = tree(known, arity, met, s, b)?;
+    Some(s)
+}
+
+fn proofs<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 29)?;
+    let it = view(term)?;
+    let Term::Proof(a) = &*it else {
+        return None;
+    };
+    met.push(term.clone());
+    let (parts, s) = word(s)?;
+    yes(parts == 1)?;
+    let s = tree(known, arity, met, s, a)?;
+    Some(s)
+}
+
+fn over_dims<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 32)?;
+    let it = view(term)?;
+    let Term::LamAt(a, b) = &*it else {
+        return None;
+    };
+    is_the(a, Leaf::Dims)?;
+    met.push(term.clone());
+    let (parts, s) = word(s)?;
+    yes(parts == 1)?;
+    let s = tree(known, arity, met, s, b)?;
+    Some(s)
+}
+
+fn over_cofs<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 33)?;
+    let it = view(term)?;
+    let Term::LamAt(a, b) = &*it else {
+        return None;
+    };
+    is_the(a, Leaf::Cofs)?;
+    met.push(term.clone());
+    let (parts, s) = word(s)?;
+    yes(parts == 1)?;
+    let s = tree(known, arity, met, s, b)?;
+    Some(s)
+}
+
+fn over_proofs<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 34)?;
+    let it = view(term)?;
+    let Term::LamAt(a, b) = &*it else {
+        return None;
+    };
+    let a = proved_by(a)?;
+    met.push(term.clone());
+    let (parts, s) = word(s)?;
+    yes(parts == 2)?;
+    let s = tree(known, arity, met, s, &a)?;
+    let s = tree(known, arity, met, s, b)?;
+    Some(s)
+}
+
+fn extent<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 38)?;
+    let it = view(term)?;
+    let Term::Sub(a, b, c) = &*it else {
+        return None;
+    };
+    met.push(term.clone());
+    let (parts, s) = word(s)?;
+    yes(parts == 3)?;
+    let s = tree(known, arity, met, s, a)?;
+    let s = tree(known, arity, met, s, b)?;
+    let s = tree(known, arity, met, s, c)?;
+    Some(s)
+}
+
+fn inside<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 39)?;
+    let it = view(term)?;
+    let Term::Ins(a) = &*it else {
+        return None;
+    };
+    met.push(term.clone());
+    let (parts, s) = word(s)?;
+    yes(parts == 1)?;
+    let s = tree(known, arity, met, s, a)?;
+    Some(s)
+}
+
+fn outside<'a>(known: &Known, arity: u32, met: &mut Vec<Rc<Term>>, s: &'a [u8], term: &Rc<Term>) -> Option<&'a [u8]>
+    ensures { elim result [ Some end ↦ specs.Reads known.now.constants arity met.old s.now term.now met.new end.now | None ↦ ⊤ ] }
+{
+    let (tag, s) = first(s)?;
+    yes(tag == 40)?;
+    let it = view(term)?;
+    let Term::Outs(a) = &*it else {
+        return None;
+    };
+    met.push(term.clone());
+    let (parts, s) = word(s)?;
+    yes(parts == 1)?;
+    let s = tree(known, arity, met, s, a)?;
+    Some(s)
+}
+
+fn leaf_code(l: Leaf) -> Option<u8>
+    ensures { elim result [ Some it ↦ specs.leaf_code l ≡ some it | None ↦ ⊤ ] }
+{
+    match l {
+        Leaf::Dims => Some(20),
+        Leaf::Zero => Some(21),
+        Leaf::One => Some(22),
+        Leaf::Cofs => Some(23),
+        Leaf::Top => Some(27),
+        Leaf::Bottom => Some(28),
+        Leaf::Star => Some(30),
+        Leaf::Sort => None,
+    }
+}
+
+fn op_code(op: Op) -> u8
+    ensures { result ≡ specs.op_code op }
+{
+    match op {
+        Op::Equal => 24,
+        Op::Both => 25,
+        Op::Either => 26,
+    }
+}

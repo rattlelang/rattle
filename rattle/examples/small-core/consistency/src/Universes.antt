@@ -1,0 +1,150 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The universes, one for each number, and what it is for two terms to be one element of a type.
+
+from Prim.Axiom use Lem
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from SmallCoreConsistency.Terms use Tm, tuniv
+from SmallCoreConsistency.Types use
+    IsTy, Nice, Rel, Stage, free, kan, noR, over_all, says, says_in, says_map, says_out, says_true,
+    stop
+from SmallCoreConsistency.Unique use at_left, glue, known, turn_ty, ty_back, ty_on, widen
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, true
+from std.HLevel use ⊥_prop
+from std.Logic use ∥∥₁_elim
+from std.Path use ap, refl, subst as over, sym, ◌∙◌, ◌≡◌
+
+mod _ (lem : Lem {0}) where
+  -- Types at a stage, as a relation.
+  abbrev pub Two : (ℕ → Rel) → Rel → Stage → Tm → Tm → Type 0
+  Two τ F s A B = (R : Rel) × IsTy lem τ F s A B R
+
+  abbrev pub types : (ℕ → Rel) → Rel → Stage → Rel
+  types τ F s A B = says lem (Two τ F s A B)
+
+  pub types_nice :
+      (τ : ℕ → Rel) (F : Rel) (s : Stage) → ((m : ℕ) → Nice (τ m)) → Nice F → Nice (types τ F s)
+  types_nice τ F s t f = record {
+    turn = λ A B. says_map lem (Two τ F s A B) (Two τ F s B A) λ h. (h.0, turn_ty lem t f h.1);
+    then = λ A B C p q. says_true lem (Two τ F s A B) (types τ F s A C) p λ h.
+        says_true lem (Two τ F s B C) (types τ F s A C) q
+          λ k. says_in lem (Two τ F s A C) (h.0, glue lem t f h.1 k.1);
+    back = λ A A' B r. says_map lem (Two τ F s A' B) (Two τ F s A B) λ h. (h.0, ty_back lem r h.1);
+    on = λ A A' B r. says_map lem (Two τ F s A B) (Two τ F s A' B) λ h. (h.0, ty_on lem r h.1);
+  }
+
+  no_nice : Nice (noR lem)
+  no_nice = record {
+    turn = λ x y p. p;
+    then = λ x y z p q. p;
+    back = λ x x' y r p. p;
+    on = λ x x' y r p. p;
+  }
+
+  -- The universes below `n`. That of `m` is in the table from `m + 1` on.
+  abbrev pub below : ℕ → ℕ → Rel
+  below zero m = noR lem
+  below (suc n) m = cond (eqb m n) (types (below n) (noR lem) (kan n)) (below n m)
+
+  pub univ : ℕ → Rel
+  univ m = below (suc m) m
+
+  below_nice : (n m : ℕ) → Nice (below n m)
+  below_nice zero m = no_nice
+  below_nice (suc n) m =
+      pick (eqb m n) (types_nice (below n) (noR lem) (kan n) (below_nice n) no_nice)
+        (below_nice n m)
+    where
+      pick : (b : Bool)
+          → Nice (types (below n) (noR lem) (kan n))
+          → Nice (below n m)
+          → Nice (cond b (types (below n) (noR lem) (kan n)) (below n m))
+      pick true k k' = k
+      pick false k k' = k'
+
+  pub univ_nice : (m : ℕ) → Nice (univ m)
+  unfolding univ
+  univ_nice m = below_nice (suc m) m
+
+  pub below_is : (n m : ℕ) → m < n → below n m ≡ univ m
+  unfolding univ
+  below_is zero m h = absurd omega
+  below_is (suc n) m h = pick (eqb m n) refl (below_is n m)
+    where
+      less : (m ≡ n → ⊥) → m < n
+      less k = omega
+
+      pick : (b : Bool)
+          → eqb m n ≡ b
+          → (m < n → below n m ≡ below (suc m) m)
+          → below (suc n) m ≡ below (suc m) m
+      pick true e k = ap (λ x. below (suc x) m) (sym ((eqb-eq-true_iff m n).0 e))
+      pick false e k =
+          ap (λ b. cond b (types (below n) (noR lem) (kan n)) (below n m)) e
+          ∙ k (less ((eqb-eq-false_iff m n).0 e))
+
+  pub univ_types : (n : ℕ) → univ n ≡ types (below n) (noR lem) (kan n)
+  unfolding univ
+  univ_types n =
+      ap (λ b. cond b (types (below n) (noR lem) (kan n)) (below n n))
+        ((eqb-eq-true_iff n n).1 refl)
+
+  -- All the forms, and those with `sort` beside them.
+  abbrev pub Form : Tm → Tm → Rel → Type 0
+  Form = IsTy lem univ (noR lem) free
+
+  abbrev pub form : Rel
+  form = types univ (noR lem) free
+
+  abbrev pub Any : Tm → Tm → Rel → Type 0
+  Any = IsTy lem univ form over_all
+
+  pub form_nice : Nice form
+  form_nice = types_nice univ (noR lem) free univ_nice no_nice
+
+  pub kan_form :
+      {n : ℕ} {A B : Tm} {R : Rel} → IsTy lem (below n) (noR lem) (kan n) A B R → Form A B R
+  kan_form {n} = widen lem (λ m h. (tt, below_is n m h)) (λ z. absurd z) λ z. absurd z
+
+  -- A type of `Type n` is a form, and a form may stand where `sort` may.
+  pub univ_form : (n : ℕ) (A B : Tm) → univ n A B ≡ true → form A B ≡ true
+  univ_form n A B e =
+      says_map lem (Two (below n) (noR lem) (kan n) A B) (Two univ (noR lem) free A B)
+        (λ h. (h.0, kan_form h.1)) (over (λ T. T A B ≡ true) (univ_types n) e)
+
+  pub form_any : {A B : Tm} {R : Rel} → Form A B R → Any A B R
+  form_any = widen lem (λ m h. (tt, refl)) (λ z. z) λ z. absurd z
+
+  pub univ_up : (n m : ℕ) (A B : Tm) → n < suc m → univ n A B ≡ true → univ m A B ≡ true
+  univ_up n m A B h e =
+      over (λ T. T A B ≡ true) (sym (univ_types m))
+        (says_map lem (Two (below n) (noR lem) (kan n) A B) (Two (below m) (noR lem) (kan m) A B)
+          (λ k. (k.0,
+            widen lem (λ i j. (up i j, below_is n i j ∙ sym (below_is m i (up i j)))) (λ z. z)
+              (λ z. absurd z) k.1))
+          (over (λ T. T A B ≡ true) (univ_types n) e))
+    where
+      up : (i : ℕ) → i < n → i < m
+      up i j = omega
+
+  -- `A` and `B` are one type, of which `x` and `y` are one element.
+  abbrev pub Has : Tm → Tm → Tm → Tm → Type 0
+  Has A B x y = (R : Rel) × Any A B R × (R x y ≡ true)
+
+  abbrev pub has_in : Tm → Tm → Tm → Tm → Bool
+  has_in A B x y = says lem (Has A B x y)
+
+  pub any_known : {A B : Tm} {R : Rel} → Any A B R → Nice R
+  any_known d = (known lem univ_nice form_nice d).0
+
+  -- `Type n` is no type of `Type n`.
+  pub no_self : (n : ℕ) (B : Tm) → univ n (tuniv n) B ≡ true → ⊥
+  no_self n B e =
+      says_out lem (Two (below n) (noR lem) (kan n) (tuniv n) B) ⊥ ⊥_prop
+        (over (λ T. T (tuniv n) B ≡ true) (univ_types n) e)
+        λ h. ∥∥₁_elim (at_left lem h.1 stop refl) ⊥_prop λ k. never k.0
+    where
+      never : n < n → ⊥
+      never h = omega

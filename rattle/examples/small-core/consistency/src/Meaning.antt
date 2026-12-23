@@ -1,0 +1,330 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What each former means: how a type of it is made, and how its elements are made and used.
+
+from Prim.Axiom use Lem
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from Rattle.small_core.specs use both, either, equal
+from SmallCoreConsistency.Terms use
+    Tm, tcofs, tdims, tempty, tend, tproof, tsort, ttruth, ttwo, tuniv
+from SmallCoreConsistency.Types use
+    Cof, CofAt, EndAt, Red, Rel, apart, bool_ext, cofR, cof_same, dimR, free, is_both, is_cofs,
+    is_dims, is_either, is_empty, is_equal, is_later, is_proof, is_sort, is_truth, is_univ, kan,
+    noR, same_end, says, says_in, says_map, says_true, stop
+from SmallCoreConsistency.Unique use at_left, glue, known, known_across, turn_ty
+from SmallCoreConsistency.Universes use
+    Any, Form, Has, Two, any_known, below, form, form_any, form_nice, has_in, univ, univ_nice,
+    univ_types
+from std.Bool use Bool, Bool-set, beq, false, true, ◌&&◌, ◌||◌
+from std.Logic use ∥∥₁_elim
+from std.Option use none
+from std.Path use ap, fun_ext, refl, subst as over, sym, ◌∙◌, ◌≡◌
+
+mod _ (lem : Lem {0}) where
+  abbrev pub Is : Tm → Tm → Tm → Tm → Type 0
+  Is A B x y = has_in lem A B x y ≡ true
+
+  abbrev pub One : Tm → Tm → Type 0
+  One A B = form lem A B ≡ true
+
+  abbrev pub yes_is : Tm → Bool
+  yes_is φ = says lem (Cof φ true)
+
+  abbrev pub Yes : Tm → Type 0
+  Yes φ = yes_is φ ≡ true
+
+  pub re :
+      {A A' B B' x x' y y' : Tm} → A ≡ A' → B ≡ B' → x ≡ x' → y ≡ y' → Is A B x y → Is A' B' x' y'
+  re p q r s h = over (λ (T : Bool). T ≡ true) (λ i. has_in lem (p i) (q i) (r i) (s i)) h
+
+  pub is_in : {A B x y : Tm} {R : Rel} → Any lem A B R → R x y ≡ true → Is A B x y
+  is_in {A} {B} {x} {y} {R} d r = says_in lem (Has lem A B x y) (R, d, r)
+
+  pub is_out : {A B x y : Tm} (b : Bool)
+      → Is A B x y
+      → ((R : Rel) → Any lem A B R → R x y ≡ true → b ≡ true)
+      → b ≡ true
+  is_out {A} {B} {x} {y} b h f = says_true lem (Has lem A B x y) b h λ k. f k.0 k.1 k.2
+
+  pub has_is : {A B : Tm} {R : Rel} → Any lem A B R → has_in lem A B ≡ R
+  has_is {A} {B} {R} d = fun_ext λ x. fun_ext λ y.
+      bool_ext _ _
+        (λ h. is_out (R x y) h λ R' d' r.
+          over (λ (T : Rel). T x y ≡ true)
+            ((known lem (univ_nice lem) (form_nice lem) d').1 _ _ _ d) r)
+        (is_in d)
+
+  pub is_turn : {A B x y : Tm} → Is A B x y → Is B A y x
+  is_turn {A} {B} {x} {y} h =
+      is_out (has_in lem B A y x) h λ R d r.
+        is_in (turn_ty lem (univ_nice lem) (form_nice lem) d) ((any_known lem d).turn _ _ r)
+
+  pub is_then : {A B C x y z : Tm} → Is A B x y → Is B C y z → Is A C x z
+  is_then {A} {B} {C} {x} {y} {z} h k = is_out (has_in lem A C x z) h λ R d r.
+      is_out (has_in lem A C x z) k λ R' d' r'.
+        is_in (glue lem (univ_nice lem) (form_nice lem) d d') (
+          (any_known lem d).then _ _ _ r (
+            over (λ (T : Rel). T y z ≡ true)
+              (sym (known_across lem (univ_nice lem) (form_nice lem) d d')) r'))
+
+  pub is_back : {A B x x' y : Tm} → Red x x' → Is A B x' y → Is A B x y
+  is_back {A} {B} {x} {y} p h =
+      is_out (has_in lem A B x y) h λ R d r. is_in d ((any_known lem d).back _ _ _ p r)
+
+  pub is_back2 : {A B x y y' : Tm} → Red y y' → Is A B x y' → Is A B x y
+  is_back2 p h = is_turn (is_back p (is_turn h))
+
+  pub one_turn : {A B : Tm} → One A B → One B A
+  one_turn h = (form_nice lem).turn _ _ h
+
+  pub one_then : {A B C : Tm} → One A B → One B C → One A C
+  one_then h k = (form_nice lem).then _ _ _ h k
+
+  pub one_out : {A B : Tm} (b : Bool) → One A B → ((R : Rel) → Form lem A B R → b ≡ true) → b ≡ true
+  one_out {A} {B} b h f = says_true lem (Two lem (univ lem) (noR lem) free A B) b h λ k. f k.0 k.1
+
+  pub is_conv : {A B C x y : Tm} → One A C → Is A B x y → Is C B x y
+  is_conv {A} {B} {C} {x} {y} p h = one_out (has_in lem C B x y) p λ R' e.
+      is_out (has_in lem C B x y) h λ R d r.
+        let e' : Any lem C A R' = turn_ty lem (univ_nice lem) (form_nice lem) (form_any lem e) in
+        is_in (glue lem (univ_nice lem) (form_nice lem) e' d) (
+          over (λ (T : Rel). T x y ≡ true)
+            (sym (known_across lem (univ_nice lem) (form_nice lem) e' d)) r)
+
+  pub is_conv2 : {A B C x y : Tm} → One B C → Is A B x y → Is A C x y
+  is_conv2 p h = is_turn (is_conv p (is_turn h))
+
+  -- The same, where an element shows that the types are one.
+  pub is_like : {A B C x y p q : Tm} → Is A C p q → Is A B x y → Is C B x y
+  is_like {A} {B} {C} {x} {y} m h = is_out (has_in lem C B x y) m λ R' e _.
+      is_out (has_in lem C B x y) h λ R d r.
+        let e' : Any lem C A R' = turn_ty lem (univ_nice lem) (form_nice lem) e in
+        is_in (glue lem (univ_nice lem) (form_nice lem) e' d) (
+          over (λ (T : Rel). T x y ≡ true)
+            (sym (known_across lem (univ_nice lem) (form_nice lem) e' d)) r)
+
+  pub is_like2 : {A B C x y p q : Tm} → Is B C p q → Is A B x y → Is A C x y
+  is_like2 m h = is_turn (is_like m (is_turn h))
+
+  pub is_on : {A B x y z : Tm} → Is A B x y → Is A B y z → Is A B x z
+  is_on {A} {B} {x} {y} {z} h k = is_out (has_in lem A B x z) h λ R d r.
+      is_in d ((any_known lem d).then _ _ _ r (over (λ (T : Rel). T y z ≡ true) (has_is d) k))
+
+  -- 𝕀, 𝔽, the types of all forms, and the universes.
+  pub rel_of : {A B x y : Tm} {R : Rel} → Any lem A B R → Is A B x y → R x y ≡ true
+  rel_of {x} {y} d h = over (λ (T : Rel). T x y ≡ true) (has_is d) h
+
+  pub sort_in : {A B : Tm} → One A B → Is tsort tsort A B
+  sort_in h = is_in (is_sort tt stop stop) h
+
+  pub sort_out : {A B : Tm} → Is tsort tsort A B → One A B
+  sort_out h = rel_of (is_sort tt stop stop) h
+
+  pub univ_in : {n : ℕ} {A B : Tm} → univ lem n A B ≡ true → Is (tuniv n) (tuniv n) A B
+  univ_in {n} h = is_in (is_univ n tt stop stop) h
+
+  pub univ_out : {n : ℕ} {A B : Tm} → Is (tuniv n) (tuniv n) A B → univ lem n A B ≡ true
+  univ_out {n} h = rel_of (is_univ n tt stop stop) h
+
+  pub dim_in : {r s : Tm} → dimR lem r s ≡ true → Is tdims tdims r s
+  dim_in h = is_in (is_dims tt stop stop) h
+
+  pub dim_out : {r s : Tm} → Is tdims tdims r s → dimR lem r s ≡ true
+  dim_out h = rel_of (is_dims tt stop stop) h
+
+  pub cof_in : {φ ψ : Tm} → cofR lem φ ψ ≡ true → Is tcofs tcofs φ ψ
+  cof_in h = is_in (is_cofs tt stop stop) h
+
+  pub cof_out : {φ ψ : Tm} → Is tcofs tcofs φ ψ → cofR lem φ ψ ≡ true
+  cof_out h = rel_of (is_cofs tt stop stop) h
+
+  pub one_in : {A B : Tm} {R : Rel} → Form lem A B R → One A B
+  one_in {A} {B} {R} d = says_in lem (Two lem (univ lem) (noR lem) free A B) (R, d)
+
+  pub dims_one : One tdims tdims
+  dims_one = one_in (is_dims tt stop stop)
+
+  pub cofs_one : One tcofs tcofs
+  cofs_one = one_in (is_cofs tt stop stop)
+
+  pub empty_small : univ lem 0 tempty tempty ≡ true
+  empty_small =
+      over (λ (T : Rel). T tempty tempty ≡ true) (sym (univ_types lem 0))
+        (says_in lem (Two lem (below lem 0) (noR lem) (kan 0) tempty tempty)
+          (noR lem, is_empty stop stop))
+
+  pub no_element : {x y : Tm} → Is tempty tempty x y → ⊥
+  no_element h = apart (rel_of (is_empty stop stop) h)
+
+  pub univ_small : (n : ℕ) → univ lem (suc n) (tuniv n) (tuniv n) ≡ true
+  univ_small n =
+      over (λ (T : Rel). T (tuniv n) (tuniv n) ≡ true) (sym (univ_types lem (suc n)))
+        (says_in lem (Two lem (below lem (suc n)) (noR lem) (kan (suc n)) (tuniv n) (tuniv n))
+          (below lem (suc n) n, is_univ n less stop stop))
+    where
+      less : n < suc n
+      less = omega
+
+  -- Cofibrations.
+  pub yes_both : {φ ψ : Tm} → cofR lem φ ψ ≡ true → Yes φ → Yes ψ
+  yes_both {φ} {ψ} h y = says_true lem (CofAt lem φ ψ) (yes_is ψ) h λ k.
+      says_true lem (Cof φ true) (yes_is ψ) y
+        λ c. says_in lem (Cof ψ true) (over (Cof ψ) (cof_same k.1 c) k.2)
+
+  pub cof_yes : {φ ψ : Tm} → Yes φ → Yes ψ → cofR lem φ ψ ≡ true
+  cof_yes {φ} {ψ} y z =
+      says_true lem (Cof φ true) (cofR lem φ ψ) y λ c.
+        says_true lem (Cof ψ true) (cofR lem φ ψ) z λ d. says_in lem (CofAt lem φ ψ) (true, c, d)
+
+  pub cof_when : {φ ψ : Tm}
+      → cofR lem φ φ ≡ true
+      → cofR lem ψ ψ ≡ true
+      → (Yes φ → Yes ψ)
+      → (Yes ψ → Yes φ)
+      → cofR lem φ ψ ≡ true
+  cof_when {φ} {ψ} h k f g = says_true lem (CofAt lem φ φ) (cofR lem φ ψ) h λ c.
+      says_true lem (CofAt lem ψ ψ) (cofR lem φ ψ) k
+        λ d. says_in lem (CofAt lem φ ψ) (c.0, c.1, over (Cof ψ) (sym (agree c d)) d.1)
+    where
+      agree : (c : CofAt lem φ φ) (d : CofAt lem ψ ψ) → c.0 ≡ d.0
+      agree c d =
+          bool_ext c.0 d.0
+            (λ e.
+              says_true lem (Cof ψ true) d.0 (f (says_in lem (Cof φ true) (over (Cof φ) e c.1)))
+                λ x. cof_same d.1 x)
+            λ e.
+              says_true lem (Cof φ true) c.0 (g (says_in lem (Cof ψ true) (over (Cof ψ) e d.1)))
+                λ x. cof_same c.1 x
+
+  pub yes_top : Yes (ttruth true)
+  yes_top = says_in lem (Cof (ttruth true) true) (is_truth refl)
+
+  pub no_bottom : {X : Type 0} → Yes (ttruth false) → X
+  no_bottom h =
+      apart (says_true lem (Cof (ttruth false) true) false h λ c. cof_same (is_truth refl) c)
+
+  pub truth_cof : (b : Bool) → cofR lem (ttruth b) (ttruth b) ≡ true
+  truth_cof b = says_in lem (CofAt lem (ttruth b) (ttruth b)) (b, is_truth refl, is_truth refl)
+
+  pub end_dim : (b : Bool) → dimR lem (tend b) (tend b) ≡ true
+  end_dim b = says_in lem (EndAt lem (tend b) (tend b)) (b, stop, stop)
+
+  pub equal_cof : {r r' s s' : Tm}
+      → dimR lem r r' ≡ true
+      → dimR lem s s' ≡ true
+      → cofR lem (ttwo equal r s) (ttwo equal r' s') ≡ true
+  equal_cof {r} {r'} {s} {s'} h k = says_true lem (EndAt lem r r') _ h λ c.
+      says_true lem (EndAt lem s s') _ k λ d.
+        says_in lem (CofAt lem (ttwo equal r s) (ttwo equal r' s'))
+          (beq c.0 d.0, is_equal c.1 d.1 refl, is_equal c.2 d.2 refl)
+
+  pub both_cof : {r r' s s' : Tm}
+      → cofR lem r r' ≡ true
+      → cofR lem s s' ≡ true
+      → cofR lem (ttwo both r s) (ttwo both r' s') ≡ true
+  both_cof {r} {r'} {s} {s'} h k = says_true lem (CofAt lem r r') _ h λ c.
+      says_true lem (CofAt lem s s') _ k λ d.
+        says_in lem (CofAt lem (ttwo both r s) (ttwo both r' s'))
+          (c.0 && d.0, is_both c.1 d.1 refl, is_both c.2 d.2 refl)
+
+  pub either_cof : {r r' s s' : Tm}
+      → cofR lem r r' ≡ true
+      → cofR lem s s' ≡ true
+      → cofR lem (ttwo either r s) (ttwo either r' s') ≡ true
+  either_cof {r} {r'} {s} {s'} h k = says_true lem (CofAt lem r r') _ h λ c.
+      says_true lem (CofAt lem s s') _ k λ d.
+        says_in lem (CofAt lem (ttwo either r s) (ttwo either r' s'))
+          (c.0 || d.0, is_either c.1 d.1 refl, is_either c.2 d.2 refl)
+
+  beq_same : (d e : Bool) → beq d e ≡ true → d ≡ e
+  beq_same true e p = grind_qf
+  beq_same false e p = grind_qf
+
+  same_beq : (d : Bool) → beq d d ≡ true
+  same_beq true = refl
+  same_beq false = refl
+
+  pub equal_out : {r s : Tm} → Yes (ttwo equal r s) → dimR lem r s ≡ true
+  equal_out {r} {s} h = says_true lem (Cof (ttwo equal r s) true) _ h at
+    where
+      at : Cof (ttwo equal r s) true → dimR lem r s ≡ true
+      at (is_equal {d} {e} p q b) =
+          says_in lem (EndAt lem r s) (d, p, over (λ x. Red s (tend x)) (sym (beq_same d e b)) q)
+      at (is_later p c) = apart (ap (λ o. elim o [ none ↦ false | _ ↦ true ]) p)
+
+  pub equal_in : {r s : Tm} → dimR lem r s ≡ true → Yes (ttwo equal r s)
+  equal_in {r} {s} h =
+      says_map lem (EndAt lem r s) (Cof (ttwo equal r s) true)
+        (λ c. is_equal c.1 c.2 (same_beq c.0)) h
+
+  pub both_in : {φ ψ : Tm} → Yes φ → Yes ψ → Yes (ttwo both φ ψ)
+  both_in {φ} {ψ} h k = says_true lem (Cof φ true) _ h λ c.
+      says_true lem (Cof ψ true) _ k λ d. says_in lem (Cof (ttwo both φ ψ) true) (is_both c d refl)
+
+  pub both_out : {φ ψ : Tm} → Yes (ttwo both φ ψ) → Yes φ × Yes ψ
+  both_out {φ} {ψ} h = (says_map lem (Cof (ttwo both φ ψ) true) (Cof φ true) (λ c. (at c).0) h,
+      says_map lem (Cof (ttwo both φ ψ) true) (Cof ψ true) (λ c. (at c).1) h)
+    where
+      split : (d e : Bool) → (d && e) ≡ true → (d ≡ true) × (e ≡ true)
+      split true e p = (refl, p)
+      split false e p = apart p
+
+      at : Cof (ttwo both φ ψ) true → Cof φ true × Cof ψ true
+      at (is_both {d} {e} p q b) =
+          (over (Cof φ) ((split d e b).0) p, over (Cof ψ) ((split d e b).1) q)
+      at (is_later p c) = apart (ap (λ o. elim o [ none ↦ false | _ ↦ true ]) p)
+
+  pub either_left : {φ ψ : Tm} → Yes φ → cofR lem ψ ψ ≡ true → Yes (ttwo either φ ψ)
+  either_left {φ} {ψ} h k = says_true lem (Cof φ true) _ h λ c.
+      says_true lem (CofAt lem ψ ψ) _ k
+        λ d. says_in lem (Cof (ttwo either φ ψ) true) (is_either c d.1 refl)
+
+  pub either_right : {φ ψ : Tm} → cofR lem φ φ ≡ true → Yes ψ → Yes (ttwo either φ ψ)
+  either_right {φ} {ψ} h k = says_true lem (CofAt lem φ φ) _ h λ c.
+      says_true lem (Cof ψ true) _ k
+        λ d. says_in lem (Cof (ttwo either φ ψ) true) (is_either c.1 d (or_true c.0))
+    where
+      or_true : (b : Bool) → (b || true) ≡ true
+      or_true true = refl
+      or_true false = refl
+
+  pub either_out : {φ ψ : Tm} (b : Bool)
+      → Yes (ttwo either φ ψ)
+      → (Yes φ → b ≡ true)
+      → (Yes ψ → b ≡ true)
+      → b ≡ true
+  either_out {φ} {ψ} b h f g = says_true lem (Cof (ttwo either φ ψ) true) b h at
+    where
+      which : (d e : Bool) → (d || e) ≡ true → Cof φ d → Cof ψ e → b ≡ true
+      which true e p c c' = f (says_in lem (Cof φ true) c)
+      which false e p c c' = g (says_in lem (Cof ψ true) (over (Cof ψ) p c'))
+
+      at : Cof (ttwo either φ ψ) true → b ≡ true
+      at (is_either {d} {e} p q r) = which d e r p q
+      at (is_later p c) = apart (ap (λ o. elim o [ none ↦ false | _ ↦ true ]) p)
+
+  -- [φ]
+  pub proof_one : {φ ψ : Tm} → cofR lem φ ψ ≡ true → One (tproof φ) (tproof ψ)
+  proof_one {φ} {ψ} h =
+      says_true lem (CofAt lem φ ψ) _ h λ c. one_in (is_proof c.0 tt stop stop c.1 c.2)
+
+  pub proof_in : {φ ψ x y : Tm} → Yes φ → Yes ψ → Is (tproof φ) (tproof ψ) x y
+  proof_in {φ} {ψ} h k =
+      says_true lem (Cof φ true) _ h
+        λ c. says_true lem (Cof ψ true) _ k λ d. is_in (is_proof true tt stop stop c d) refl
+
+  part : {A B : Tm} → tproof A ≡ tproof B → A ≡ B
+  part {A} p = ap (elim [ tproof x ↦ x | _ ↦ A ]) p
+
+  pub proof_out : {φ ψ x y : Tm} → Is (tproof φ) (tproof ψ) x y → Yes φ × Yes ψ
+  proof_out {φ} {ψ} {x} {y} h =
+      (is_out (yes_is φ) h λ R d r. (at R d r).0, is_out (yes_is ψ) h λ R d r. (at R d r).1)
+    where
+      at : (R : Rel) → Any lem (tproof φ) (tproof ψ) R → R x y ≡ true → Yes φ × Yes ψ
+      at R d r =
+          (∥∥₁_elim (at_left lem d stop refl) (Bool-set _ _) λ h.
+              says_in lem (Cof φ true) (over (Cof φ) (sym (ap (λ (T : Rel). T x y) h.6) ∙ r) h.4),
+            ∥∥₁_elim (at_left lem d stop refl) (Bool-set _ _) λ h. says_in lem (Cof ψ true) (
+              over (λ t. Cof t true) (sym (part (same_end refl refl stop h.3)))
+                (over (Cof h.0) (sym (ap (λ (T : Rel). T x y) h.6) ∙ r) h.5)))

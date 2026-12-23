@@ -1,0 +1,842 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Every rule of small_core/specs/Lib.antt is true in the model (`sound`). So no closed term has the
+-- type `(X : Type l) → X`, and no universe is its own element. The theorems are at the end.
+--
+-- This is about those written rules, and not about AnTT's theory or its kernel. It assumes excluded
+-- middle for propositions of `Type 0`: that is the hypothesis `lem`, which every theorem here has.
+
+from Prim.Axiom use Lem
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌+◌, ◌<◌
+from Rattle.small_core.specs use
+    Context, Holds, Judgment, Leaf, Level, Map, Op, Term, abstract, absurd, absurd_form,
+    absurd_forms, absurd_holds, absurd_same, alone, app, apply, assume, beta, bind, both, bottom,
+    bottom_is, bound_proof, bounded, by, cases, cases_same, cofs, constant, context_inst, convert,
+    convert_same, defined, delta, dims, either, empty, entail, equal, equation, eta, extend, extent,
+    face, first, form_product, given, has, holds, hypothesis, ins, ins_outs, inside, inst, instance,
+    is_form, is_sort, is_symbols, joined, keep, lam, lam_at, lambda, leaf, leaf_type, left, meet,
+    move, move_same, moved, moves, newest, ok, one_end, outer, outs, outs_ins, outside, pair,
+    part_type, pass, pi, product, proof, proofs, put, reflect, reflexive, rest, right, same,
+    same_apply, same_extent, same_form_product, same_inside, same_lambda, same_outside,
+    same_product, same_proofs, seal, sealed, second, shift, sort, star, stay, sub, subst, symbol,
+    symbols, symmetric, top, top_holds, transitive, two, type, type_at, under, universe, unseal, up,
+    var, variable, weaken, widen, widen_same, zero_end
+from SmallCoreConsistency.Functions use
+    pi_in, pi_one, pi_small, pi_swap, pi_use, sub_in, sub_one, sub_parts, sub_swap, sub_use
+from SmallCoreConsistency.Meaning use
+    Is, One, Yes, both_cof, both_in, both_out, cof_in, cof_out, cof_when, cof_yes, cofs_one, dim_in,
+    dim_out, dims_one, either_cof, either_left, either_out, either_right, empty_small, end_dim,
+    equal_cof, equal_in, equal_out, is_back, is_back2, is_conv, is_conv2, is_like, is_like2, is_on,
+    is_then, is_turn, no_bottom, no_element, one_turn, proof_in, proof_one, proof_out, re, sort_in,
+    sort_out, truth_cof, univ_in, univ_out, univ_small, yes_both, yes_is, yes_top
+from SmallCoreConsistency.Shape use
+    H, HM, H_at, H_inst, H_moved, H_shift, H_subst, deep_H, deep_of, deep_yes, tm, yes_re
+from SmallCoreConsistency.Terms use
+    Sub, Tm, close, close_inst, close_moved, close_shift, close_subst, cons, deep, fill, fill_sb,
+    given_by, mapped, one_on, sb, sb_var, tail, tapp, tbad, tcofs, tdims, tempty, tend, tlam,
+    ttruth, ttwo, tuniv, tvar, upS
+from SmallCoreConsistency.Types use
+    Cof, EndAt, Red, apart, end_same, is_later, no_step, one, says_true, stop
+from SmallCoreConsistency.Universes use form, no_self, univ_form, univ_up
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, fun_ext, refl, subst as over, sym, ◌∙◌, ◌≡◌
+
+mod _ (lem : Lem {0}) where
+  -- Two substitutions that agree on a context, with `v` the numbers of the level parameters.
+  abbrev pub good : (ℕ → ℕ) → Context → Sub → Sub → Type 0
+  good v [] σ ς = Unit {0}
+  good v (bind A ∷ Γ) σ ς =
+      good v Γ (tail σ) (tail ς) × Is lem (tm v A (tail σ)) (tm v A (tail ς)) (σ 0) (ς 0)
+  good v (given φ ∷ Γ) σ ς = good v Γ σ ς × Yes lem (tm v φ σ) × Yes lem (tm v φ ς)
+
+  -- The context's own types are types, and its cofibrations are cofibrations.
+  abbrev pub fine : Context → Type 0
+  fine [] = Unit {0}
+  fine (bind A ∷ Γ) =
+      fine Γ
+      × ((v : ℕ → ℕ) (σ ς : Sub) → good v Γ σ ς → One lem (tm v A σ) (tm v A ς) × H lem v A σ ς)
+  fine (given φ ∷ Γ) =
+      fine Γ
+      × ((v : ℕ → ℕ) (σ ς : Sub)
+          → good v Γ σ ς
+          → Is lem tcofs tcofs (tm v φ σ) (tm v φ ς) × H lem v φ σ ς)
+
+  -- What each judgment means: under every two substitutions that agree, both sides are one element.
+  -- `H` is what Shape.antt keeps beside that.
+  abbrev pub V : Judgment → Type 0
+  V (ok Γ) = fine Γ
+  V (has Γ t A) =
+      fine Γ
+      × ((v : ℕ → ℕ) (σ ς : Sub)
+          → good v Γ σ ς
+          → Is lem (tm v A σ) (tm v A ς) (tm v t σ) (tm v t ς) × H lem v t σ ς × H lem v A σ ς)
+  V (same Γ t u A) =
+      fine Γ
+      × ((v : ℕ → ℕ) (σ ς : Sub)
+          → good v Γ σ ς
+          → Is lem (tm v A σ) (tm v A ς) (tm v t σ) (tm v u ς)
+            × H lem v t σ ς
+            × H lem v u σ ς
+            × H lem v A σ ς)
+  V (moves Γ k m Δ) =
+      fine Δ
+      × ((v : ℕ → ℕ) (σ ς : Sub)
+          → good v Δ σ ς
+          → good v Γ (mapped v m k σ) (mapped v m k ς) × HM lem v m k σ ς)
+
+  turn : (v : ℕ → ℕ) (Γ : Context) {σ ς : Sub} → good v Γ σ ς → good v Γ ς σ
+  turn v [] g = tt
+  turn v (bind A ∷ Γ) g = (turn v Γ g.0, is_turn lem g.1)
+  turn v (given φ ∷ Γ) g = (turn v Γ g.0, g.2, g.1)
+
+  then : (v : ℕ → ℕ) (Γ : Context) {σ ς τ : Sub} → good v Γ σ ς → good v Γ ς τ → good v Γ σ τ
+  then v [] g k = tt
+  then v (bind A ∷ Γ) g k = (then v Γ g.0 k.0, is_then lem g.1 k.1)
+  then v (given φ ∷ Γ) g k = (then v Γ g.0 k.0, g.1, k.2)
+
+  gl : (v : ℕ → ℕ) (Γ : Context) {σ ς : Sub} → good v Γ σ ς → good v Γ σ σ
+  gl v Γ g = then v Γ g (turn v Γ g)
+
+  gr : (v : ℕ → ℕ) (Γ : Context) {σ ς : Sub} → good v Γ σ ς → good v Γ ς ς
+  gr v Γ g = then v Γ (turn v Γ g) g
+
+  good_at : (v : ℕ → ℕ) (Γ : Context) {σ ς τ ϱ : Sub}
+      → ((i : ℕ) → σ i ≡ τ i)
+      → ((i : ℕ) → ς i ≡ ϱ i)
+      → good v Γ σ ς
+      → good v Γ τ ϱ
+  good_at v Γ p q g = over (λ (x : Sub × Sub). good v Γ x.0 x.1) (λ i. (fun_ext p i, fun_ext q i)) g
+
+  -- Each side of an equation, by itself.
+  lhs : (Γ : Context) (t u A : Term) → V (same Γ t u A) → V (has Γ t A)
+  lhs Γ t u A h = (h.0,
+      λ v σ ς g. (is_then lem ((h.1 v σ ς g).0) (is_turn lem ((h.1 v ς ς (gr v Γ g)).0)),
+        (h.1 v σ ς g).1, (h.1 v σ ς g).3))
+
+  rhs : (Γ : Context) (t u A : Term) → V (same Γ t u A) → V (has Γ u A)
+  rhs Γ t u A h = (h.0,
+      λ v σ ς g. (is_then lem (is_turn lem ((h.1 v σ σ (gl v Γ g)).0)) ((h.1 v σ ς g).0),
+        (h.1 v σ ς g).2, (h.1 v σ ς g).3))
+
+  of_sort : (v : ℕ → ℕ) (S : Term) (σ ς : Sub) {A B : Tm}
+      → is_sort S ≡ true
+      → Is lem (tm v S σ) (tm v S ς) A B
+      → One lem A B
+  of_sort v (type l) σ ς p h = univ_form lem (l v) _ _ (univ_out lem h)
+  of_sort v (leaf sort) σ ς p h = sort_out lem h
+  of_sort v S σ ς p h = apart p
+
+  holds_out : (v : ℕ → ℕ) (Γ : Context) (φ : Term) (σ ς : Sub)
+      → V (holds Γ φ)
+      → good v Γ σ ς
+      → Yes lem (tm v φ σ) × Yes lem (tm v φ ς)
+  holds_out v Γ φ σ ς h g = proof_out lem ((h.1 v σ ς g).0)
+
+  holds_in : {Γ : Context} {φ : Term}
+      → fine Γ
+      → ((v : ℕ → ℕ) (σ ς : Sub)
+          → good v Γ σ ς
+          → Yes lem (tm v φ σ) × Yes lem (tm v φ ς) × H lem v φ σ ς)
+      → V (holds Γ φ)
+  holds_in f h = (f,
+      λ v σ ς g. let k : _ = h v σ ς g in (proof_in lem k.0 k.1, tt, (k.2, cof_yes lem k.0 k.1)))
+
+  -- A variable, and what its type says.
+  some_same : {A B : Term} → some A ≡ some B → A ≡ B
+  some_same {A} p = ap (elim [ none ↦ A | some x ↦ x ]) p
+
+  none_is : {A : Term} {X : Type 0} → none ≡ some A → X
+  none_is p = apart (ap (elim [ none ↦ false | some _ ↦ true ]) p)
+
+  look : (v : ℕ → ℕ) (Γ : Context) (σ ς : Sub) (i : ℕ) (A : Term)
+      → fine Γ
+      → good v Γ σ ς
+      → type_at Γ i ≡ some A
+      → Is lem (tm v A λ j. σ (j + (i + 1))) (tm v A λ j. ς (j + (i + 1))) (σ i) (ς i)
+        × H lem v A (λ j. σ (j + (i + 1))) λ j. ς (j + (i + 1))
+  look v [] σ ς i A f g e = none_is e
+  look v (given φ ∷ Γ) σ ς i A f g e = look v Γ σ ς i A f.0 g.0 e
+  look v (bind B ∷ Γ) σ ς zero A f g e =
+      over
+        (λ T.
+          Is lem (tm v T λ j. σ (j + (0 + 1))) (tm v T λ j. ς (j + (0 + 1))) (σ 0) (ς 0)
+          × H lem v T (λ j. σ (j + (0 + 1))) λ j. ς (j + (0 + 1)))
+        (some_same e)
+        (re lem (ap (sb (close v B)) (fun_ext λ j. ap σ (up_one j)))
+            (ap (sb (close v B)) (fun_ext λ j. ap ς (up_one j))) refl refl g.1,
+          H_at lem v B (λ j. ap σ (up_one j)) (λ j. ap ς (up_one j))
+            ((f.1 v (tail σ) (tail ς) g.0).1))
+    where
+      up_one : (j : ℕ) → suc j ≡ j + (0 + 1)
+      up_one j = omega
+  look v (bind B ∷ Γ) σ ς (suc i) A f g e =
+      let h : _ = look v Γ (tail σ) (tail ς) i A f.0 g.0 e in
+      (re lem (ap (sb (close v A)) (fun_ext λ j. ap σ (up_two j i)))
+          (ap (sb (close v A)) (fun_ext λ j. ap ς (up_two j i))) refl refl h.0,
+        H_at lem v A (λ j. ap σ (up_two j i)) (λ j. ap ς (up_two j i)) h.1)
+    where
+      up_two : (j i : ℕ) → suc (j + (i + 1)) ≡ j + (suc i + 1)
+      up_two j i = omega
+
+  inst_tm : (v : ℕ → ℕ) (ls : List Level) (t : Term) (σ : Sub)
+      → tm v (inst ls t) σ ≡ tm (given_by ls v) t σ
+  inst_tm v ls t σ = ap (λ x. sb x σ) (close_inst v ls t)
+
+  good_inst : (v : ℕ → ℕ) (ls : List Level) (Γ : Context) (σ ς : Sub)
+      → good v (context_inst ls Γ) σ ς
+      → good (given_by ls v) Γ σ ς
+  good_inst v ls [] σ ς g = tt
+  good_inst v ls (bind A ∷ Γ) σ ς g = (good_inst v ls Γ (tail σ) (tail ς) g.0,
+      re lem (inst_tm v ls A (tail σ)) (inst_tm v ls A (tail ς)) refl refl g.1)
+  good_inst v ls (given φ ∷ Γ) σ ς g = (good_inst v ls Γ σ ς g.0, yes_re lem (inst_tm v ls φ σ) g.1,
+      yes_re lem (inst_tm v ls φ ς) g.2)
+
+  one_re : {A A' B B' : Tm} → A ≡ A' → B ≡ B' → One lem A B → One lem A' B'
+  one_re p q h = over (λ (T : Bool). T ≡ true) (λ i. form lem (p i) (q i)) h
+
+  fine_inst : (ls : List Level) (Γ : Context) → fine Γ → fine (context_inst ls Γ)
+  fine_inst ls [] f = tt
+  fine_inst ls (bind A ∷ Γ) f = (fine_inst ls Γ f.0,
+      λ v σ ς g.
+        let h : _ = f.1 (given_by ls v) σ ς (good_inst v ls Γ σ ς g) in
+        (one_re (sym (inst_tm v ls A σ)) (sym (inst_tm v ls A ς)) h.0, H_inst lem v A ls σ ς h.1))
+  fine_inst ls (given φ ∷ Γ) f = (fine_inst ls Γ f.0,
+      λ v σ ς g.
+        let h : _ = f.1 (given_by ls v) σ ς (good_inst v ls Γ σ ς g) in
+        (re lem refl refl (sym (inst_tm v ls φ σ)) (sym (inst_tm v ls φ ς)) h.0,
+          H_inst lem v φ ls σ ς h.1))
+
+  -- Under a binder.
+  filled : (v : ℕ → ℕ) (b : Term) (a : Tm) (σ : Sub)
+      → sb (close v b) (cons a σ) ≡ fill (sb (close v b) (upS σ)) a
+  filled v b a σ = sym (fill_sb (close v b) a σ)
+
+  abstract_is :
+      (v : ℕ → ℕ) (A b : Term) (σ : Sub) → tm v (abstract A b) σ ≡ tlam (sb (close v b) (upS σ))
+  abstract_is v A b σ = go (is_form A)
+    where
+      go : (x : Bool)
+          → tm v (elim x [ true ↦ lam b | false ↦ lam_at A b ]) σ ≡ tlam (sb (close v b) (upS σ))
+      go true = refl
+      go false = refl
+
+  abstract_H : (v : ℕ → ℕ) (A b : Term) (σ ς : Sub) → H lem v (abstract A b) σ ς
+  abstract_H v A b σ ς = go (is_form A)
+    where
+      go : (x : Bool) → H lem v (elim x [ true ↦ lam b | false ↦ lam_at A b ]) σ ς
+      go true = tt
+      go false = tt
+
+  put_tm :
+      (v : ℕ → ℕ) (B a : Term) (σ : Sub) → tm v (subst 0 a B) σ ≡ sb (close v B) (cons (tm v a σ) σ)
+  put_tm v B a σ = close_subst v B 0 a σ
+
+  nought : (σ : Sub) (i : ℕ) → σ i ≡ σ (i + 0)
+  nought σ i = ap σ omega
+
+  put_H : (v : ℕ → ℕ) (B a : Term) (σ ς : Sub)
+      → H lem v a σ ς
+      → H lem v B (cons (tm v a σ) σ) (cons (tm v a ς) ς)
+      → H lem v (subst 0 a B) σ ς
+  put_H v B a σ ς g h = H_subst lem v B 0 a σ ς (H_at lem v a (nought σ) (nought ς) g) h
+
+  -- An abstraction applied.
+  applied : (v : ℕ → ℕ) (b : Term) (a : Tm) (σ : Sub)
+      → Red (tapp (tlam (sb (close v b) (upS σ))) a) (sb (close v b) (cons a σ))
+  applied v b a σ =
+      over (Red (tapp (tlam (sb (close v b) (upS σ))) a)) (fill_sb (close v b) a σ) (one refl)
+
+  lambda_ok : (v : ℕ → ℕ) (A B b c : Term) (σ ς : Sub)
+      → One lem (tm v A σ) (tm v A ς)
+      → ((x x' : Tm)
+          → Is lem (tm v A σ) (tm v A ς) x x'
+          → Is lem
+              (sb (close v B) (cons x σ))
+              (sb (close v B) (cons x' ς))
+              (sb (close v b) (cons x σ))
+              (sb (close v c) (cons x' ς)))
+      → Is lem
+          (tm v (pi A B) σ)
+          (tm v (pi A B) ς)
+          (tlam (sb (close v b) (upS σ)))
+          (tlam (sb (close v c) (upS ς)))
+  lambda_ok v A B b c σ ς h k = pi_in lem h λ x x' r.
+      re lem (filled v B x σ) (filled v B x' ς) refl refl
+        (is_back lem (applied v b x σ) (is_back2 lem (applied v c x' ς) (k x x' r)))
+
+  at_arg : (v : ℕ → ℕ) (A B : Term) (σ ς : Sub) {f g a a' : Tm}
+      → Is lem (tm v (pi A B) σ) (tm v (pi A B) ς) f g
+      → Is lem (tm v A σ) (tm v A ς) a a'
+      → Is lem (sb (close v B) (cons a σ)) (sb (close v B) (cons a' ς)) (tapp f a) (tapp g a')
+  at_arg v A B σ ς {a} {a'} h k =
+      re lem (sym (filled v B a σ)) (sym (filled v B a' ς)) refl refl (pi_use lem h k)
+
+  newest_is : (v : ℕ → ℕ) (A : Term) (σ ς : Sub) (x x' : Tm)
+      → Is lem (tm v A σ) (tm v A ς) x x'
+      → Is lem (tm v A σ) (tm v A ς) x (sb (close v (newest A)) (cons x' ς))
+  newest_is v (proof φ) σ ς x x' h = let y : _ = proof_out lem h in proof_in lem y.0 y.1
+  newest_is v (var i) σ ς x x' h = h
+  newest_is v (type l) σ ς x x' h = h
+  newest_is v (pi a b) σ ς x x' h = h
+  newest_is v (lam b) σ ς x x' h = h
+  newest_is v (lam_at a b) σ ς x x' h = h
+  newest_is v (app f a) σ ς x x' h = h
+  newest_is v (defined a b ls) σ ς x x' h = h
+  newest_is v (leaf l) σ ς x x' h = h
+  newest_is v (two o a b) σ ς x x' h = h
+  newest_is v (sub a b c) σ ς x x' h = h
+  newest_is v (ins a) σ ς x x' h = h
+  newest_is v (outs a) σ ς x x' h = h
+  newest_is v (sealed n a b c ls) σ ς x x' h = h
+  newest_is v (symbol n a) σ ς x x' h = h
+
+  -- A closed term, shut in a constant.
+  shut : (v : ℕ → ℕ) (A t : Term) (ls : List Level) (σ ς : Sub)
+      → V (has [] t A)
+      → Is lem
+          (tm v (inst ls A) σ)
+          (tm v (inst ls A) ς)
+          (close (given_by ls v) t)
+          (close (given_by ls v) t)
+        × H lem v (inst ls A) σ ς
+  shut v A t ls σ ς h =
+      let w : ℕ → ℕ = given_by ls v in
+      let e : _ = sb_var (close w t) in
+      (re lem (sym (inst_tm v ls A σ)) (sym (inst_tm v ls A ς)) e e (
+          is_like lem (is_turn lem ((h.1 w σ tvar tt).0))
+            (is_like2 lem ((h.1 w tvar ς tt).0) ((h.1 w tvar tvar tt).0))),
+        H_inst lem v A ls σ ς ((h.1 w σ ς tt).2))
+
+  split : (v : ℕ → ℕ) (m : Map) (k : ℕ) (Γ : Context) (A : Term) (σ ς : Sub)
+      → good v Γ (mapped v m k (tail σ)) (mapped v m k (tail ς))
+      → Is lem (tm v A (mapped v m k (tail σ))) (tm v A (mapped v m k (tail ς))) (σ 0) (ς 0)
+      → good v (bind A ∷ Γ) (mapped v m (k + 1) σ) (mapped v m (k + 1) ς)
+  split v keep k Γ A σ ς p q = (p, q)
+  split v (up n) k Γ A σ ς p q =
+      over (λ j. good v (bind A ∷ Γ) (mapped v (up n) j σ) (mapped v (up n) j ς)) (sym (one_on k))
+        (p, q)
+  split v (by u) k Γ A σ ς p q =
+      over (λ j. good v (bind A ∷ Γ) (mapped v (by u) j σ) (mapped v (by u) j ς)) (sym (one_on k))
+        (p, q)
+
+  under_HM : (v : ℕ → ℕ) (m : Map) (k : ℕ) (σ ς : Sub)
+      → HM lem v m k (tail σ) (tail ς)
+      → HM lem v m (k + 1) σ ς
+  under_HM v keep k σ ς h = tt
+  under_HM v (up n) k σ ς h = tt
+  under_HM v (by u) k σ ς h = H_at lem v u (λ i. ap σ (more i k)) (λ i. ap ς (more i k)) h
+    where
+      more : (i k : ℕ) → suc (i + k) ≡ i + (k + 1)
+      more i k = omega
+
+  leaf_ok : (l : Leaf) (A : Term) (v : ℕ → ℕ) (σ ς : Sub)
+      → leaf_type l ≡ some A
+      → Is lem (tm v A σ) (tm v A ς) (tm v (leaf l) σ) (tm v (leaf l) ς) × H lem v A σ ς
+  leaf_ok dims A v σ ς e =
+      over (λ T. Is lem (tm v T σ) (tm v T ς) tdims tdims × H lem v T σ ς) (some_same e)
+        (sort_in lem (dims_one lem), tt)
+  leaf_ok cofs A v σ ς e =
+      over (λ T. Is lem (tm v T σ) (tm v T ς) tcofs tcofs × H lem v T σ ς) (some_same e)
+        (sort_in lem (cofs_one lem), tt)
+  leaf_ok zero_end A v σ ς e =
+      over (λ T. Is lem (tm v T σ) (tm v T ς) (tend false) (tend false) × H lem v T σ ς)
+        (some_same e) (dim_in lem (end_dim lem false), tt)
+  leaf_ok one_end A v σ ς e =
+      over (λ T. Is lem (tm v T σ) (tm v T ς) (tend true) (tend true) × H lem v T σ ς) (some_same e)
+        (dim_in lem (end_dim lem true), tt)
+  leaf_ok top A v σ ς e =
+      over (λ T. Is lem (tm v T σ) (tm v T ς) (ttruth true) (ttruth true) × H lem v T σ ς)
+        (some_same e) (cof_in lem (truth_cof lem true), tt)
+  leaf_ok bottom A v σ ς e =
+      over (λ T. Is lem (tm v T σ) (tm v T ς) (ttruth false) (ttruth false) × H lem v T σ ς)
+        (some_same e) (cof_in lem (truth_cof lem false), tt)
+  leaf_ok star A v σ ς e = none_is e
+  leaf_ok sort A v σ ς e = none_is e
+
+  join_ok : (v : ℕ → ℕ) (o : Op) (a b : Term) (σ ς : Sub)
+      → Is lem (tm v (part_type o) σ) (tm v (part_type o) ς) (tm v a σ) (tm v a ς)
+      → Is lem (tm v (part_type o) σ) (tm v (part_type o) ς) (tm v b σ) (tm v b ς)
+      → H lem v a σ ς
+      → H lem v b σ ς
+      → Is lem tcofs tcofs (tm v (two o a b) σ) (tm v (two o a b) ς) × H lem v (two o a b) σ ς
+  join_ok v equal a b σ ς h k p q =
+      (cof_in lem (equal_cof lem (dim_out lem h) (dim_out lem k)), (p, q, h, k))
+  join_ok v both a b σ ς h k p q =
+      (cof_in lem (both_cof lem (cof_out lem h) (cof_out lem k)), (p, q, h, k))
+  join_ok v either a b σ ς h k p q =
+      (cof_in lem (either_cof lem (cof_out lem h) (cof_out lem k)), (p, q, h, k))
+
+  no_case : {X : Type 0} (v : ℕ → ℕ) (Γ : Context) {σ ς : Sub}
+      → V (holds Γ (leaf bottom))
+      → good v Γ σ ς
+      → X
+  no_case v Γ h g = no_bottom lem ((holds_out v Γ (leaf bottom) _ _ h g).0)
+
+  under_max : (a b : ℕ) → (a < suc (max a b)) × (b < suc (max a b))
+  under_max a b = (omega, omega)
+
+  -- Which of `φ` and `ψ` is true, for both substitutions at once.
+  by_cases : (v : ℕ → ℕ) (Γ : Context) (φ ψ : Term) (σ ς : Sub)
+      → V (holds Γ (two either φ ψ))
+      → good v Γ σ ς
+      → good v (given φ ∷ Γ) σ ς ⊎ good v (given ψ ∷ Γ) σ ς
+  by_cases v Γ φ ψ σ ς h g = go (yes_is lem (tm v φ σ)) refl
+    where
+      s : H lem v (two either φ ψ) σ ς
+      s = ((h.1 v σ ς g).2).0
+
+      go : (b : Bool)
+          → yes_is lem (tm v φ σ) ≡ b
+          → good v (given φ ∷ Γ) σ ς ⊎ good v (given ψ ∷ Γ) σ ς
+      go true e = inl (g, e, yes_both lem (cof_out lem s.2) e)
+      go false e =
+          let y : Yes lem (tm v ψ σ) =
+            either_out lem (yes_is lem (tm v ψ σ)) ((holds_out v Γ (two either φ ψ) σ ς h g).0)
+              (λ p. apart (sym e ∙ p)) λ p. p in
+          inr (g, y, yes_both lem (cof_out lem s.3) y)
+
+  past_new : (v : ℕ → ℕ) (f : Term) (a : Tm) (σ : Sub) → tm v (shift 0 1 f) (cons a σ) ≡ tm v f σ
+  past_new v f a σ =
+      close_shift v f 0 1 (cons a σ) ∙ ap (sb (close v f)) (fun_ext λ i. ap (cons a σ) (one_on i))
+
+  past_tail : (v : ℕ → ℕ) (f : Term) (σ : Sub) → tm v (shift 0 1 f) σ ≡ tm v f (tail σ)
+  past_tail v f σ = close_shift v f 0 1 σ ∙ ap (sb (close v f)) (fun_ext λ i. ap σ (one_on i))
+
+  opened : (v : ℕ → ℕ) (A t : Term) (ls : List Level) (σ ς : Sub)
+      → V (has [] t A)
+      → Is lem
+          (tm v (inst ls A) σ)
+          (tm v (inst ls A) ς)
+          (close (given_by ls v) t)
+          (tm v (inst ls t) ς)
+        × H lem v (inst ls t) σ ς
+        × H lem v (inst ls A) σ ς
+  opened v A t ls σ ς h =
+      let w : ℕ → ℕ = given_by ls v in
+      let x : _ = h.1 w σ ς tt in
+      (re lem (sym (inst_tm v ls A σ)) (sym (inst_tm v ls A ς)) (sb_var (close w t))
+          (sym (inst_tm v ls t ς))
+          (is_like lem (is_turn lem ((h.1 w σ tvar tt).0)) ((h.1 w tvar ς tt).0)),
+        H_inst lem v t ls σ ς x.1, H_inst lem v A ls σ ς x.2)
+
+  -- A sealed term is one of its type, as what it is sealed under is true.
+  unsealed :
+      (A φ t : Term) → is_symbols φ ≡ true → V (has [] (sub A φ t) (leaf sort)) → V (has [] t A)
+  unsealed A φ t s h = (tt,
+      λ v σ ς g.
+        let x : _ = h.1 v σ ς tt in
+        let e : Yes lem (tm v φ σ) =
+          deep_yes lem v φ σ (deep_of lem v φ σ ς s ((x.1).1) ((x.1).2)) in
+        ((sub_parts lem (sort_out lem x.0)).1 e, (x.1).3 e, (x.1).0))
+
+  deep_cond : (b : Bool) (σ : Sub) → Yes lem (sb (cond b (ttruth true) tbad) σ) → b ≡ true
+  deep_cond true σ h = refl
+  deep_cond false σ h = says_true lem (Cof tbad true) false h no_cof
+    where
+      no_cof : {X : Type 0} → Cof tbad true → X
+      no_cof (is_later p c) = no_step refl p
+
+  ends_differ : {X : Type 0} → Yes lem (ttwo equal (tend false) (tend true)) → X
+  ends_differ h = apart (
+      says_true lem (EndAt lem (tend false) (tend true)) false (equal_out lem h)
+        λ c. end_same stop c.1 ∙ end_same c.2 stop)
+
+  pub sound : {J : Judgment} → Holds J → V J
+  sound empty = tt
+  sound (extend {Γ} {A} {S} s o h) =
+      (sound o, λ v σ ς g. let k : _ = (sound h).1 v σ ς g in (of_sort v S σ ς s k.0, k.1))
+  sound (assume o h) = (sound o, λ v σ ς g. let k : _ = (sound h).1 v σ ς g in (k.0, k.1))
+  sound (variable {Γ} {A} i o e p) = (sound o,
+      λ v σ ς g.
+        let k : _ = look v Γ σ ς i A (sound o) g e in
+        (re lem (sym (close_shift v A 0 (i + 1) σ)) (sym (close_shift v A 0 (i + 1) ς)) refl refl
+            k.0,
+          tt, H_shift lem v A 0 (i + 1) σ ς k.1))
+  sound (universe l o) = (sound o,
+      λ v σ ς g.
+        (over (λ n. Is lem (tuniv n) (tuniv n) (tuniv (l v)) (tuniv (l v))) (sym (one_on (l v)))
+            (univ_in lem (univ_small lem (l v))),
+          tt, tt))
+  sound (widen {Γ} {A} {l} h) = ((sound h).0,
+      λ v σ ς g.
+        let k : _ = (sound h).1 v σ ς g in (sort_in lem (of_sort v (type l) σ ς refl k.0), k.1, tt))
+  sound (widen_same {Γ} {A} {B} {l} h) = ((sound h).0,
+      λ v σ ς g.
+        let k : _ = (sound h).1 v σ ς g in
+        (sort_in lem (of_sort v (type l) σ ς refl k.0), k.1, k.2, tt))
+  sound (alone {Γ} {A} l o e) =
+      (sound o, λ v σ ς g. let k : _ = leaf_ok l A v σ ς e in (k.0, tt, k.1))
+  sound (joined {Γ} {a} {b} o h k) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let y : _ = (sound k).1 v σ ς g in
+        let z : _ = join_ok v o a b σ ς x.0 y.0 x.1 y.1 in (z.0, z.1, tt))
+  sound (proofs {Γ} {φ} h) = ((sound h).0,
+      λ v σ ς g.
+        let k : _ = (sound h).1 v σ ς g in
+        (sort_in lem (proof_one lem (cof_out lem k.0)), (k.1, cof_out lem k.0), tt))
+  sound (product {Γ} {A} {B} {l} {m} h k) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let y : _ = under_max (l v) (m v) in
+        (univ_in lem (
+            pi_small lem (l v) (m v) (max (l v) (m v)) y.0 y.1 (univ_out lem x.0) λ a a' r.
+              univ_out lem (
+                re lem refl refl (filled v B a σ) (filled v B a' ς)
+                  (((sound k).1 v (cons a σ) (cons a' ς) (g, r)).0))),
+          λ a a' r. ((sound k).1 v (cons a σ) (cons a' ς) (g, r)).1, tt))
+  sound (form_product {Γ} {A} {B} {S} {T} s t f h k) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        (sort_in lem (
+            pi_one lem (of_sort v S σ ς s x.0) λ a a' r. one_re (filled v B a σ) (filled v B a' ς) (
+              of_sort v T (cons a σ) (cons a' ς) t
+                (((sound k).1 v (cons a σ) (cons a' ς) (g, r)).0))),
+          λ a a' r. ((sound k).1 v (cons a σ) (cons a' ς) (g, r)).1, tt))
+  sound (lambda {Γ} {A} {B} {b} f h) = (((sound h).0).0,
+      λ v σ ς g.
+        (re lem refl refl (sym (abstract_is v A b σ)) (sym (abstract_is v A b ς)) (
+            lambda_ok v A B b b σ ς ((((sound h).0).1 v σ ς g).0)
+              λ x x' r. ((sound h).1 v (cons x σ) (cons x' ς) (g, r)).0),
+          abstract_H v A b σ ς, λ x x' r. ((sound h).1 v (cons x σ) (cons x' ς) (g, r)).2))
+  sound (apply {Γ} {A} {B} {f} {a} h k) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let y : _ = (sound k).1 v σ ς g in
+        (re lem (sym (put_tm v B a σ)) (sym (put_tm v B a ς)) refl refl (at_arg v A B σ ς x.0 y.0),
+          tt, put_H v B a σ ς y.1 (x.2 (tm v a σ) (tm v a ς) y.0)))
+  sound (beta {Γ} {A} {B} {b} {a} f h k) = ((sound k).0,
+      λ v σ ς g.
+        let y : _ = (sound k).1 v σ ς g in
+        let x : _ = (sound h).1 v (cons (tm v a σ) σ) (cons (tm v a ς) ς) (g, y.0) in
+        (re lem (sym (put_tm v B a σ)) (sym (put_tm v B a ς))
+            (ap (λ t. tapp t (tm v a σ)) (sym (abstract_is v A b σ))) (sym (put_tm v b a ς))
+            (is_back lem (applied v b (tm v a σ) σ) x.0),
+          tt, put_H v b a σ ς y.1 x.1, put_H v B a σ ς y.1 x.2))
+  sound (eta {Γ} {A} {B} {f} h) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let body : Term = app (shift 0 1 f) (newest A) in
+        (pi_swap lem x.0 λ a a' r.
+            let e : _ = pi_use lem x.0 (newest_is v A σ ς a a' r) in
+            re lem refl refl refl (ap (λ t. tapp t a') (sym (abstract_is v A body ς))) (
+              is_back2 lem (applied v body a' ς) (
+                re lem refl refl refl
+                  (ap (λ t. tapp t (sb (close v (newest A)) (cons a' ς))) (sym (past_new v f a' ς)))
+                  (is_like2 lem (is_then lem (is_turn lem e) (pi_use lem x.0 r)) e))),
+          x.1, abstract_H v A body σ ς, x.2))
+  sound (hypothesis {Γ} {φ} o) =
+      holds_in {Γ = given φ ∷ Γ} {φ = φ} (sound o) λ v σ ς g. (g.1, g.2, ((sound o).1 v σ ς g.0).1)
+  sound (bound_proof {Γ} {φ} o) =
+      holds_in {Γ = bind (proof φ) ∷ Γ} {φ = shift 0 1 φ} (sound o) λ v σ ς g.
+        let y : _ = proof_out lem {x = σ 0} {y = ς 0} g.1 in
+        (yes_re lem (sym (past_tail v φ σ)) y.0, yes_re lem (sym (past_tail v φ ς)) y.1,
+          H_shift lem v φ 0 1 σ ς (
+            H_at lem v φ (λ i. ap σ (sym (one_on i))) (λ i. ap ς (sym (one_on i)))
+              ((((sound o).1 v (tail σ) (tail ς) g.0).1).0)))
+  sound (top_holds {Γ} o) =
+      holds_in {Γ = Γ} {φ = leaf top} (sound o) λ v σ ς g. (yes_top lem, yes_top lem, tt)
+  sound (reflect {Γ} {r} {s} h) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = ((sound h).1 v σ ς g).2 in
+        let y : _ = holds_out v Γ (two equal r s) σ ς (sound h) g in
+        (is_on lem (dim_in lem (equal_out lem y.0)) ((x.0).3), (x.0).0, (x.0).1, tt))
+  sound (equation {Γ} {r} {s} h) = holds_in {Γ = Γ} {φ = two equal r s} ((sound h).0) λ v σ ς g.
+      let x : _ = (sound h).1 v σ ς g in
+      (equal_in lem (dim_out lem (((sound h).1 v σ σ (gl v Γ g)).0)),
+        equal_in lem (dim_out lem (((sound h).1 v ς ς (gr v Γ g)).0)), (x.1, x.2,
+        ((lhs Γ r s (leaf dims) (sound h)).1 v σ ς g).0,
+        ((rhs Γ r s (leaf dims) (sound h)).1 v σ ς g).0))
+  sound (pair {Γ} {φ} {ψ} h k) = holds_in {Γ = Γ} {φ = two both φ ψ} ((sound h).0) λ v σ ς g.
+      let x : _ = ((sound h).1 v σ ς g).2 in
+      let y : _ = ((sound k).1 v σ ς g).2 in
+      let p : _ = holds_out v Γ φ σ ς (sound h) g in
+      let q : _ = holds_out v Γ ψ σ ς (sound k) g in
+      (both_in lem p.0 q.0, both_in lem p.1 q.1, (x.0, y.0, cof_in lem x.1, cof_in lem y.1))
+  sound (first {Γ} {φ} {ψ} h) = holds_in {Γ = Γ} {φ = φ} ((sound h).0) λ v σ ς g.
+      let x : _ = ((sound h).1 v σ ς g).2 in
+      let p : _ = holds_out v Γ (two both φ ψ) σ ς (sound h) g in
+      ((both_out lem p.0).0, (both_out lem p.1).0, (x.0).0)
+  sound (second {Γ} {φ} {ψ} h) = holds_in {Γ = Γ} {φ = ψ} ((sound h).0) λ v σ ς g.
+      let x : _ = ((sound h).1 v σ ς g).2 in
+      let p : _ = holds_out v Γ (two both φ ψ) σ ς (sound h) g in
+      ((both_out lem p.0).1, (both_out lem p.1).1, (x.0).1)
+  sound (left {Γ} {φ} {ψ} h k) = holds_in {Γ = Γ} {φ = two either φ ψ} ((sound h).0) λ v σ ς g.
+      let x : _ = ((sound h).1 v σ ς g).2 in
+      let p : _ = holds_out v Γ φ σ ς (sound h) g in
+      let y : _ = (sound k).1 v σ ς g in
+      (either_left lem p.0 (cof_out lem (((sound k).1 v σ σ (gl v Γ g)).0)),
+        either_left lem p.1 (cof_out lem (((sound k).1 v ς ς (gr v Γ g)).0)), (x.0, y.1,
+        cof_in lem x.1, y.0))
+  sound (right {Γ} {φ} {ψ} h k) = holds_in {Γ = Γ} {φ = two either φ ψ} ((sound h).0) λ v σ ς g.
+      let y : _ = ((sound k).1 v σ ς g).2 in
+      let p : _ = holds_out v Γ ψ σ ς (sound k) g in
+      let x : _ = (sound h).1 v σ ς g in
+      (either_right lem (cof_out lem (((sound h).1 v σ σ (gl v Γ g)).0)) p.0,
+        either_right lem (cof_out lem (((sound h).1 v ς ς (gr v Γ g)).0)) p.1, (x.1, y.0, x.0,
+        cof_in lem y.1))
+  sound (cases {Γ} {φ} {ψ} h k l) = ((sound h).0,
+      λ v σ ς g. elim (by_cases v Γ φ ψ σ ς (sound h) g) [
+        | inl e ↦ (sound k).1 v σ ς e
+        | inr e ↦ (sound l).1 v σ ς e
+      ])
+  sound (cases_same {Γ} {φ} {ψ} h k l) = ((sound h).0,
+      λ v σ ς g. elim (by_cases v Γ φ ψ σ ς (sound h) g) [
+        | inl e ↦ (sound k).1 v σ ς e
+        | inr e ↦ (sound l).1 v σ ς e
+      ])
+  sound (absurd {Γ} h s f k t) = ((sound h).0, λ v σ ς g. no_case v Γ (sound h) g)
+  sound (absurd_form {Γ} h t) = ((sound h).0, λ v σ ς g. no_case v Γ (sound h) g)
+  sound (absurd_holds {Γ} h k) = ((sound h).0, λ v σ ς g. no_case v Γ (sound h) g)
+  sound (absurd_same {Γ} h f k l) = ((sound h).0, λ v σ ς g. no_case v Γ (sound h) g)
+  sound (absurd_forms {Γ} h s t j k a b) = ((sound h).0, λ v σ ς g. no_case v Γ (sound h) g)
+  sound (bottom_is {Γ} h) = ((sound h).0,
+      λ v σ ς g.
+        ends_differ ((holds_out v Γ (two equal (leaf zero_end) (leaf one_end)) σ ς (sound h) g).0))
+  sound (entail {Γ} {φ} {ψ} h k p q) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let y : _ = (sound k).1 v σ ς g in
+        let gg : good v Γ σ σ = gl v Γ g in
+        (is_on lem
+            (cof_in lem (
+              cof_when lem (cof_out lem (((sound h).1 v σ σ gg).0))
+                (cof_out lem (((sound k).1 v σ σ gg).0))
+                (λ e. (holds_out v (given φ ∷ Γ) ψ σ σ (sound p) (gg, e, e)).0)
+                λ e. (holds_out v (given ψ ∷ Γ) φ σ σ (sound q) (gg, e, e)).0))
+            y.0,
+          x.1, y.1, tt))
+  sound (same_proofs {Γ} {φ} {ψ} h) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        (sort_in lem (proof_one lem (cof_out lem x.0)),
+          (x.1, cof_out lem (((lhs Γ φ ψ (leaf cofs) (sound h)).1 v σ ς g).0)),
+          (x.2, cof_out lem (((rhs Γ φ ψ (leaf cofs) (sound h)).1 v σ ς g).0)), tt))
+  sound (extent {Γ} {A} {φ} {u} {S} s f h k l) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let y : _ = (sound k).1 v σ ς g in
+        let z : (e : Yes lem (tm v φ σ)) → _ =
+          λ e. (sound l).1 v σ ς (g, e, yes_both lem (cof_out lem y.0) e) in
+        (sort_in lem (sub_one lem (of_sort v S σ ς s x.0) (cof_out lem y.0) λ e. (z e).0),
+          (x.1, y.1, cof_out lem y.0, λ e. (z e).1), tt))
+  sound (inside {Γ} {A} {φ} {u} {t} h k l) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let y : _ = (sound k).1 v σ ς g in
+        let c : _ = sort_out lem x.0 in
+        (sub_in lem c (is_back lem (one refl) (is_back2 lem (one refl) y.0)) λ e.
+            is_back lem (one refl)
+              (is_conv2 lem ((sub_parts lem c).0) (((sound l).1 v σ σ (gl v Γ g, e, e)).0)),
+          tt, x.1))
+  sound (outside h) = ((sound h).0,
+      λ v σ ς g. let x : _ = (sound h).1 v σ ς g in ((sub_use lem x.0).0, tt, (x.2).0))
+  sound (outs_ins h k) = ((sound h).0,
+      λ v σ ς g. let y : _ = (sound k).1 v σ ς g in (is_back lem (one refl) y.0, tt, y.1, y.2))
+  sound (ins_outs h) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        (is_turn lem (
+            sub_swap lem (is_turn lem x.0)
+              (is_turn lem (is_back lem (one refl) ((sub_use lem x.0).0)))),
+          tt, x.1, x.2))
+  sound (face {Γ} {A} {φ} {u} {t} h k) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let e : _ = (holds_out v Γ φ σ ς (sound k) g).0 in
+        let m : _ = (sub_use lem x.0).1 e in (is_on lem m.0 m.1, tt, (x.2).3 e, (x.2).0))
+  sound (same_extent {Γ} {A} {B} {φ} {ψ} {u} {v = w} {S} s h k l m) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let y : _ = (sound k).1 v σ ς g in
+        let z : _ = (sound l).1 v σ ς g in
+        let n : (e : Yes lem (tm v φ σ)) → _ = λ e.
+          (sound m).1 v σ ς (g, e,
+            yes_both lem (cof_out lem (((lhs Γ φ ψ (leaf cofs) (sound l)).1 v σ ς g).0)) e) in
+        (sort_in lem (
+            sub_one lem (of_sort v S σ ς s y.0) (cof_out lem z.0)
+              λ e. is_conv2 lem (of_sort v S ς ς s (((sound k).1 v ς ς (gr v Γ g)).0)) ((n e).0)),
+          x.1, (y.2, z.2, cof_out lem (((rhs Γ φ ψ (leaf cofs) (sound l)).1 v σ ς g).0),
+            λ e.
+              (n
+                (yes_both lem (cof_out lem (is_turn lem (((sound l).1 v σ σ (gl v Γ g)).0))) e)).2),
+          tt))
+  sound (same_inside h k) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let y : _ = (sound k).1 v σ ς g in
+        (sub_swap lem x.0 (is_back lem (one refl) (is_back2 lem (one refl) y.0)), tt, tt, x.2))
+  sound (same_outside h) = ((sound h).0,
+      λ v σ ς g. let x : _ = (sound h).1 v σ ς g in ((sub_use lem x.0).0, tt, tt, (x.3).0))
+  sound (convert {Γ} {A} {B} {t} {S} s h k) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        (is_conv lem (of_sort v S σ σ s (((sound k).1 v σ σ (gl v Γ g)).0))
+            (is_conv2 lem (of_sort v S ς ς s (((sound k).1 v ς ς (gr v Γ g)).0)) x.0),
+          x.1, ((sound k).1 v σ ς g).2))
+  sound (convert_same {Γ} {A} {B} {t} {u} {S} s h k) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        (is_conv lem (of_sort v S σ σ s (((sound k).1 v σ σ (gl v Γ g)).0))
+            (is_conv2 lem (of_sort v S ς ς s (((sound k).1 v ς ς (gr v Γ g)).0)) x.0),
+          x.1, x.2, ((sound k).1 v σ ς g).2))
+  sound (reflexive h) =
+      ((sound h).0, λ v σ ς g. let x : _ = (sound h).1 v σ ς g in (x.0, x.1, x.1, x.2))
+  sound (symmetric {Γ} h) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        (is_turn lem (((sound h).1 v ς σ (turn v Γ g)).0), x.2, x.1, x.3))
+  sound (transitive {Γ} h k) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let y : _ = (sound k).1 v σ ς g in
+        (is_then lem x.0 (((sound k).1 v ς ς (gr v Γ g)).0), x.1, y.2, x.3))
+  sound (same_product {Γ} {A} {B} {C} {D = E} {l} {m} h k) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let y : _ = under_max (l v) (m v) in
+        let c : _ = one_turn lem (of_sort v (type l) ς ς refl (((sound h).1 v ς ς (gr v Γ g)).0)) in
+        let c' : _ =
+          one_turn lem (of_sort v (type l) σ σ refl (((sound h).1 v σ σ (gl v Γ g)).0)) in
+        (univ_in lem (
+            pi_small lem (l v) (m v) (max (l v) (m v)) y.0 y.1 (univ_out lem x.0) λ a a' r.
+              univ_out lem (
+                re lem refl refl (filled v B a σ) (filled v E a' ς)
+                  (((sound k).1 v (cons a σ) (cons a' ς) (g, is_conv2 lem c r)).0))),
+          λ a a' r. ((sound k).1 v (cons a σ) (cons a' ς) (g, r)).1,
+          λ a a' r. ((sound k).1 v (cons a σ) (cons a' ς) (g, is_conv lem c' (is_conv2 lem c r))).2,
+          tt))
+  sound (same_form_product {Γ} {A} {B} {C} {D = E} {S} {T} s t p q h k) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let c : _ = one_turn lem (of_sort v S ς ς s (((sound h).1 v ς ς (gr v Γ g)).0)) in
+        let c' : _ = one_turn lem (of_sort v S σ σ s (((sound h).1 v σ σ (gl v Γ g)).0)) in
+        (sort_in lem (
+            pi_one lem (of_sort v S σ ς s x.0) λ a a' r. one_re (filled v B a σ) (filled v E a' ς) (
+              of_sort v T (cons a σ) (cons a' ς) t
+                (((sound k).1 v (cons a σ) (cons a' ς) (g, is_conv2 lem c r)).0))),
+          λ a a' r. ((sound k).1 v (cons a σ) (cons a' ς) (g, r)).1,
+          λ a a' r. ((sound k).1 v (cons a σ) (cons a' ς) (g, is_conv lem c' (is_conv2 lem c r))).2,
+          tt))
+  sound (same_lambda {Γ} {A} {B} {b} {c} f h) = (((sound h).0).0,
+      λ v σ ς g.
+        (re lem refl refl (sym (abstract_is v A b σ)) (sym (abstract_is v A c ς)) (
+            lambda_ok v A B b c σ ς ((((sound h).0).1 v σ ς g).0)
+              λ x x' r. ((sound h).1 v (cons x σ) (cons x' ς) (g, r)).0),
+          abstract_H v A b σ ς, abstract_H v A c σ ς,
+          λ x x' r. ((sound h).1 v (cons x σ) (cons x' ς) (g, r)).3))
+  sound (same_apply {Γ} {A} {B} {f} {g = f'} {a} {b} h k) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let y : _ = (sound k).1 v σ ς g in
+        let d : _ = ((lhs Γ a b A (sound k)).1 v σ ς g).0 in
+        let p : _ = at_arg v A B σ ς x.0 y.0 in
+        let q : _ = at_arg v A B σ ς (((lhs Γ f f' (pi A B) (sound h)).1 v σ ς g).0) d in
+        (re lem (sym (put_tm v B a σ)) (sym (put_tm v B a ς)) refl refl
+            (is_like2 lem (is_then lem (is_turn lem p) q) p),
+          tt, tt, put_H v B a σ ς y.1 (x.3 (tm v a σ) (tm v a ς) d)))
+  sound (stay {Γ} o) = (sound o, λ v σ ς g. (good_at v Γ (nought σ) (nought ς) g, tt))
+  sound (rest o) = (sound o, λ v σ ς g. (g, tt))
+  sound (weaken {Γ} {Δ} {A} {n} h o) = (sound o,
+      λ v σ ς g.
+        (good_at v Γ (λ i. ap σ (more i n)) (λ i. ap ς (more i n))
+            (((sound h).1 v (tail σ) (tail ς) g.0).0),
+          tt))
+    where
+      more : (i n : ℕ) → suc (i + n) ≡ i + (n + 1)
+      more i n = omega
+  sound (pass h o) = (sound o, λ v σ ς g. (sound h).1 v σ ς g.0)
+  sound (put h) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in ((g, x.0), H_at lem v _ (nought σ) (nought ς) x.1))
+  sound (meet {Γ} {Δ} {φ} {k} {m} h j) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let y : _ = holds_out v Δ (moved k m φ) σ ς (sound j) g in
+        ((x.0, yes_re lem (close_moved v φ k m σ) y.0, yes_re lem (close_moved v φ k m ς) y.1),
+          x.1))
+  sound (outer o) = (sound o, λ v σ ς g. (tt, tt))
+  sound (under {Γ} {Δ} {A} {S} {k} {m} s h j) = (((sound h).0,
+        λ v σ ς g.
+          let x : _ = (sound h).1 v σ ς g in
+          let y : _ = (sound j).1 v (mapped v m k σ) (mapped v m k ς) x.0 in
+          (one_re (sym (close_moved v A k m σ)) (sym (close_moved v A k m ς))
+              (of_sort v S (mapped v m k σ) (mapped v m k ς) s y.0),
+            H_moved lem v A k m σ ς x.1 y.1)),
+      λ v σ ς g.
+        let x : _ = (sound h).1 v (tail σ) (tail ς) g.0 in
+        (split v m k Γ A σ ς x.0
+            (re lem (close_moved v A k m (tail σ)) (close_moved v A k m (tail ς)) refl refl g.1),
+          under_HM v m k σ ς x.1))
+  sound (move {Γ} {Δ} {A} {t} {k} {m} h j) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let y : _ = (sound j).1 v (mapped v m k σ) (mapped v m k ς) x.0 in
+        (re lem (sym (close_moved v A k m σ)) (sym (close_moved v A k m ς))
+            (sym (close_moved v t k m σ)) (sym (close_moved v t k m ς)) y.0,
+          H_moved lem v t k m σ ς x.1 y.1, H_moved lem v A k m σ ς x.1 y.2))
+  sound (move_same {Γ} {Δ} {A} {t} {u} {k} {m} h j) = ((sound h).0,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v σ ς g in
+        let y : _ = (sound j).1 v (mapped v m k σ) (mapped v m k ς) x.0 in
+        (re lem (sym (close_moved v A k m σ)) (sym (close_moved v A k m ς))
+            (sym (close_moved v t k m σ)) (sym (close_moved v u k m ς)) y.0,
+          H_moved lem v t k m σ ς x.1 y.1, H_moved lem v u k m σ ς x.1 y.2,
+          H_moved lem v A k m σ ς x.1 y.3))
+  sound (instance {Γ} {A} {t} ls h) = (fine_inst ls Γ ((sound h).0),
+      λ v σ ς g.
+        let x : _ = (sound h).1 (given_by ls v) σ ς (good_inst v ls Γ σ ς g) in
+        (re lem (sym (inst_tm v ls A σ)) (sym (inst_tm v ls A ς)) (sym (inst_tm v ls t σ))
+            (sym (inst_tm v ls t ς)) x.0,
+          H_inst lem v t ls σ ς x.1, H_inst lem v A ls σ ς x.2))
+  sound (constant {Γ} {A} {t} ls f o h) = (sound o,
+      λ v σ ς g.
+        let x : _ = shut v A t ls σ ς (sound h) in
+        (is_back lem (one refl) (is_back2 lem (one refl) x.0), tt, x.1))
+  sound (delta {Γ} {A} {t} ls f o h) = (sound o,
+      λ v σ ς g.
+        let x : _ = opened v A t ls σ ς (sound h) in (is_back lem (one refl) x.0, tt, x.1, x.2))
+  sound (symbols {Γ} {φ} n s o h) = (sound o,
+      λ v σ ς g.
+        let x : _ = (sound h).1 v tvar tvar tt in
+        (over
+            (λ b.
+              Is lem tcofs tcofs (sb (cond b (ttruth true) tbad) σ)
+                (sb (cond b (ttruth true) tbad) ς))
+            (sym (deep_of lem v φ tvar tvar s x.1 (cof_out lem x.0)))
+            (cof_in lem (truth_cof lem true)),
+          tt, tt))
+  sound (bounded {Γ} {φ} {n} h) = holds_in {Γ = Γ} {φ = φ} ((sound h).0) λ v σ ς g.
+      let d : _ = deep_cond (deep φ) σ ((holds_out v Γ (symbol n φ) σ ς (sound h) g).0) in
+      (deep_yes lem v φ σ d, deep_yes lem v φ ς d, deep_H lem v φ σ ς d)
+  sound (seal {Γ} {A} {φ} {t} n ls s o h) = (sound o,
+      λ v σ ς g.
+        let x : _ = shut v A t ls σ ς (unsealed A φ t s (sound h)) in
+        (is_back lem (one refl) (is_back2 lem (one refl) x.0), tt, x.1))
+  sound (unseal {Γ} {A} {φ} {t} n ls s h k) = ((sound k).0,
+      λ v σ ς g.
+        let x : _ = opened v A t ls σ ς (unsealed A φ t s (sound h)) in
+        (is_back lem (one refl) x.0, tt, x.1, x.2))
+
+  -- No closed term gives an element of every type of a universe. The model has an empty type.
+  pub nothing_false : {t : Term} {l : Level} → Holds (has [] t (pi (type l) (var 0))) → ⊥
+  nothing_false {t} {l} h = no_element lem (
+      at_arg (λ _. 0) (type l) (var 0) tvar tvar (((sound h).1 (λ _. 0) tvar tvar tt).0)
+        (univ_in lem (univ_up lem 0 (l λ _. 0) tempty tempty least (empty_small lem))))
+    where
+      least : 0 < suc (l λ _. 0)
+      least = omega
+
+  -- No universe is its own element.
+  pub no_type_in_type : {l : Level} → Holds (has [] (type l) (type l)) → ⊥
+  no_type_in_type {l} h =
+      no_self lem (l λ _. 0) (tuniv (l λ _. 0))
+        (univ_out lem (((sound h).1 (λ _. 0) tvar tvar tt).0))
+
+  -- `⊥` has no proof.
+  pub no_bottom_holds : Holds (holds [] (leaf bottom)) → ⊥
+  no_bottom_holds h = no_case (λ _. 0) [] {σ = tvar} {ς = tvar} (sound h) tt

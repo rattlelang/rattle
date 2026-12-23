@@ -1,0 +1,17 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.small_core.crate.given use claim-is_new-given
+from Rattle.small_core.specs use Constant, constant_at, name_of
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- None of the items that were looked at has this name.
+abbrev pub claim-is_new {𝓁} : claim-is_new-given {𝓁, _}
+claim-is_new = record {
+  loop-i = λ at. (j : ℕ) (d : Constant) → j < at.i → constant_at at.args.constants.now j ≡ some d → name_of d ≡ at.args.name.now → ⊥;
+}

@@ -1,0 +1,235 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Bytes spell one tree only. So what `accept` takes is the item that its bytes spell, and not one of several.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Once ⦃this_target : ThisTarget⦄ where
+
+from Prim use ⊥, absurd
+from std.Logic use inl, inr, ◌⊎◌
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌
+from Rattle.small_core.specs use Bytes, Constant, Leaf, Op, Reads, Term, constant_at, name_of, Item, Log
+from Rattle.small_core.specs use is_definition, is_seal, is_symbol, nothing, one_more, definition, a_seal, a_symbol
+from Rattle.small_core.specs use var, type, pi, lam, lam_at, app, defined, leaf, two, proof, sub, ins, outs, sealed, symbol, dims, cofs, op_code, leaf_code
+from Rattle.small_core.specs use read_back, read_var, read_type, read_defined, read_sealed, read_symbol, read_pi, read_lam, read_app, read_leaf, read_two, read_proof
+from Rattle.small_core.specs use read_lam_dims, read_lam_cofs, read_lam_proof, read_sub, read_ins, read_outs
+from native.List use get_elem?, length
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc
+from std.Option use Option, some, none
+from std.Path use ◌≡◌, refl, sym, subst as over
+
+-- How many forms a term is made of. A constant counts as one, since a tree names it and doesn't spell it.
+abbrev size : Term → ℕ
+size (pi a b) = 1 + (size a + size b)
+size (lam b) = 1 + size b
+size (lam_at a b) = 1 + (size a + size b)
+size (app f a) = 1 + (size f + size a)
+size (two _ a b) = 1 + (size a + size b)
+size (proof a) = 1 + size a
+size (sub a b c) = 1 + (size a + (size b + size c))
+size (ins a) = 1 + size a
+size (outs a) = 1 + size a
+size _ = 1
+
+-- What two readings have met. They agree on each tree that has ended. One that hasn't is larger than what is read next,
+-- on both sides, so a back reference can't mean it.
+data Alike (z z' : ℕ) : List Term → List Term → Type 0 where
+  no_more : Alike z z' [] []
+  ended : {t : Term} {m m' : List Term} → Alike z z' m m' → Alike z z' (t ∷ m) (t ∷ m')
+  open_yet : {t t' : Term} {m m' : List Term} → z < size t → z' < size t' → Alike z z' m m' → Alike z z' (t ∷ m) (t' ∷ m')
+
+within : {z z' y y' : ℕ} {m m' : List Term} → Alike z z' m m' → y < suc z → y' < suc z' → Alike y y' m m'
+within no_more _ _ = no_more
+within (ended all) a b = ended (within all a b)
+within (open_yet c d all) a b = open_yet grind grind (within all a b)
+
+one_open : {z z' : ℕ} {m m' : List Term} (t t' : Term) → Alike z z' m m' → z < size t → z' < size t' → Alike z z' (m ++ [ t ]) (m' ++ [ t' ])
+one_open t t' no_more a b = open_yet a b no_more
+one_open t t' (ended all) a b = ended (one_open t t' all a b)
+one_open t t' (open_yet c d all) a b = open_yet c d (one_open t t' all a b)
+
+then_ended : {z z' : ℕ} {m m' : List Term} (more : List Term) → Alike z z' m m' → Alike z z' (m ++ more) (m' ++ more)
+then_ended [] no_more = no_more
+then_ended (t ∷ more) no_more = ended (then_ended more no_more)
+then_ended more (ended all) = ended (then_ended more all)
+then_ended more (open_yet c d all) = open_yet c d (then_ended more all)
+
+-- A back reference means one tree.
+same_back : {t t' : Term} {m m' : List Term} (i : ℕ) → Alike (size t) (size t') m m' → get_elem? m i ≡ some t → get_elem? m' i ≡ some t' → t ≡ t'
+same_back i no_more a b = absurd (grind (a, b))
+same_back zero (ended all) a b = grind (a, b)
+same_back (suc i) (ended all) a b = same_back i all grind grind
+same_back zero (open_yet c d all) a b = absurd (grind (a, b, c, d))
+same_back (suc i) (open_yet c d all) a b = same_back i all grind grind
+
+-- No two constants have one name.
+abbrev Named : List Constant → Type 0
+Named known = (i j : ℕ) (c d : Constant) → constant_at known i ≡ some c → constant_at known j ≡ some d → name_of c ≡ name_of d → i ≡ j
+
+-- The two readings read one tree, end at one place and met the same trees on the way.
+data One (met met' : List Term) (P : Type 0) (m m' : List Term) (s s' : Bytes) : Type 0 where
+  one : (more : List Term) → P → s ≡ s' → m ≡ met ++ more → m' ≡ met' ++ more → One met met' P m m' s s'
+
+and_then : {met met' m m' n n' : List Term} {P Q : Type 0} {r r' e e' : Bytes} {z z' : ℕ} → Alike z z' met met' → One met met' P m m' r r'
+    → (Alike z z' m m' → r ≡ r' → One m m' Q n n' e e') → One met met' (P × Q) n n' e e'
+and_then {met} {met'} {z = z} {z' = z'} alike (one more p at a b) next = elim (next (over (λ x. Alike z z' x _) (sym a) (over (λ x. Alike z z' _ x) (sym b) (then_ended more alike))) at) [
+  | one others q at' c d ↦ one (more ++ others) (p , q) at' (grind (a, c, append_assoc met more others)) (grind (b, d, append_assoc met' more others))
+]
+
+finish : {met met' m m' : List Term} {P : Type 0} {e e' : Bytes} (w w' : Term) → One (met ++ [ w ]) (met' ++ [ w' ]) P m m' e e' → (P → w ≡ w')
+    → One met met' (w ≡ w') m m' e e'
+finish {met} {met'} w w' (one more p at a b) same = one (w ∷ more) (same p) at (grind (a, append_assoc met [ w ] more)) (grind (b, same p, append_assoc met' [ w' ] more))
+
+leaf_byte : {l : Leaf} {g : ℕ} → leaf_code l ≡ some g → (19 < g) × (g < 31) × (g ≡ 24 → ⊥) × (g ≡ 25 → ⊥) × (g ≡ 26 → ⊥) × (g ≡ 29 → ⊥)
+leaf_byte {l} is = grind (l, is)
+
+leaf_is : {l l' : Leaf} {g g' : ℕ} → leaf_code l ≡ some g → leaf_code l' ≡ some g' → g ≡ g' → l ≡ l'
+leaf_is {l} {l'} is so e = grind (l, l', is, so, e)
+
+op_byte : (o : Op) → (23 < op_code o) × (op_code o < 27)
+op_byte o = grind (o)
+
+op_is : (o o' : Op) → op_code o ≡ op_code o' → o ≡ o'
+op_is o o' is = grind (o, o', is)
+
+once : {known : List Constant} {arity : ℕ} {met met' m m' : List Term} {t t' : Term} {s s' e e' : Bytes} → Named known
+    → Alike (size t) (size t') met met' → Reads known arity met s t m e → Reads known arity met' s' t' m' e' → s ≡ s' → One met met' (t ≡ t') m m' e e'
+once {met = met} {met' = met'} names alike (read_back {i = i} at it) (read_back at' it') is = one [] (same_back i alike it grind) grind (grind (append-nil met)) (grind (append-nil met'))
+once names alike (read_var {i = i} at) (read_var at') is = one [ var i ] grind grind grind grind
+once names alike (read_type {l = l} at) (read_type at') is = one [ type l ] grind grind grind grind
+once names alike (read_leaf {l = l} code at) (read_leaf {l = l'} code' at') is = one [ leaf l ] (grind (leaf_is code code' grind)) grind grind (grind (leaf_is code code' grind))
+once names alike (read_defined {i = i} {A = A} {t = t} {ls = ls} at it n l) (read_defined {i = j} at' it' n' l') is = one [ defined A t ls ] (grind (names i j _ _ it it' grind)) grind grind (grind (names i j _ _ it it' grind))
+once names alike (read_sealed {i = i} {A = A} {φ = φ} {t = t} {ls = ls} at it n l) (read_sealed {i = j} at' it' n' l') is = one [ sealed i A φ t ls ] (grind (names i j _ _ it it' grind)) grind grind (grind (names i j _ _ it it' grind))
+once names alike (read_defined {i = i} at it n l) (read_sealed {i = j} at' it' n' l') is = absurd (grind (names i j _ _ it it' grind))
+once names alike (read_sealed {i = i} at it n l) (read_defined {i = j} at' it' n' l') is = absurd (grind (names i j _ _ it it' grind))
+once names alike (read_symbol {i = i} {φ = φ} at it) (read_symbol {i = j} at' it') is = one [ symbol i φ ] (grind (names i j _ _ it it' grind)) grind grind (grind (names i j _ _ it it' grind))
+once names alike (read_lam {b = b} r0) (read_lam {b = b'} r0') is =
+  finish (lam b) (lam b')
+    (once names (one_open (lam b) (lam b') (within alike grind grind) grind grind) r0 r0' grind)
+    (λ p. grind (p))
+once names alike (read_proof {a = a} at r0) (read_proof {a = a'} at' r0') is =
+  finish (proof a) (proof a')
+    (once names (one_open (proof a) (proof a') (within alike grind grind) grind grind) r0 r0' grind)
+    (λ p. grind (p))
+once names alike (read_lam_dims {b = b} at r0) (read_lam_dims {b = b'} at' r0') is =
+  finish (lam_at (leaf dims) b) (lam_at (leaf dims) b')
+    (once names (one_open (lam_at (leaf dims) b) (lam_at (leaf dims) b') (within alike grind grind) grind grind) r0 r0' grind)
+    (λ p. grind (p))
+once names alike (read_lam_cofs {b = b} at r0) (read_lam_cofs {b = b'} at' r0') is =
+  finish (lam_at (leaf cofs) b) (lam_at (leaf cofs) b')
+    (once names (one_open (lam_at (leaf cofs) b) (lam_at (leaf cofs) b') (within alike grind grind) grind grind) r0 r0' grind)
+    (λ p. grind (p))
+once names alike (read_ins {a = a} at r0) (read_ins {a = a'} at' r0') is =
+  finish (ins a) (ins a')
+    (once names (one_open (ins a) (ins a') (within alike grind grind) grind grind) r0 r0' grind)
+    (λ p. grind (p))
+once names alike (read_outs {a = a} at r0) (read_outs {a = a'} at' r0') is =
+  finish (outs a) (outs a')
+    (once names (one_open (outs a) (outs a') (within alike grind grind) grind grind) r0 r0' grind)
+    (λ p. grind (p))
+once names alike (read_pi {a = a} {b = b} r0 r1) (read_pi {a = a'} {b = b'} r0' r1') is =
+  finish (pi a b) (pi a' b')
+    (and_then (one_open (pi a b) (pi a' b') (within alike grind grind) grind grind) (once names (one_open (pi a b) (pi a' b') (within alike grind grind) grind grind) r0 r0' grind) (λ al e. once names al r1 r1' e))
+    (λ p. grind (p.0, p.1))
+once names alike (read_app {f = a} {a = b} r0 r1) (read_app {f = a'} {a = b'} r0' r1') is =
+  finish (app a b) (app a' b')
+    (and_then (one_open (app a b) (app a' b') (within alike grind grind) grind grind) (once names (one_open (app a b) (app a' b') (within alike grind grind) grind grind) r0 r0' grind) (λ al e. once names al r1 r1' e))
+    (λ p. grind (p.0, p.1))
+once names alike (read_two {o = o} {a = a} {b = b} at r0 r1) (read_two {o = o'} {a = a'} {b = b'} at' r0' r1') is =
+  finish (two o a b) (two o' a' b')
+    (and_then (one_open (two o a b) (two o' a' b') (within alike grind grind) grind grind) (once names (one_open (two o a b) (two o' a' b') (within alike grind grind) grind grind) r0 r0' grind) (λ al e. once names al r1 r1' e))
+    (λ p. grind (p.0, p.1, op_is o o' grind))
+once names alike (read_lam_proof {a = a} {b = b} at r0 r1) (read_lam_proof {a = a'} {b = b'} at' r0' r1') is =
+  finish (lam_at (proof a) b) (lam_at (proof a') b')
+    (and_then (one_open (lam_at (proof a) b) (lam_at (proof a') b') (within alike grind grind) grind grind) (once names (one_open (lam_at (proof a) b) (lam_at (proof a') b') (within alike grind grind) grind grind) r0 r0' grind) (λ al e. once names al r1 r1' e))
+    (λ p. grind (p.0, p.1))
+once names alike (read_sub {a = a} {b = b} {c = c} at r0 r1 r2) (read_sub {a = a'} {b = b'} {c = c'} at' r0' r1' r2') is =
+  finish (sub a b c) (sub a' b' c')
+    (and_then (one_open (sub a b c) (sub a' b' c') (within alike grind grind) grind grind) (and_then (one_open (sub a b c) (sub a' b' c') (within alike grind grind) grind grind) (once names (one_open (sub a b c) (sub a' b' c') (within alike grind grind) grind grind) r0 r0' grind) (λ al e. once names al r1 r1' e)) (λ al e. once names al r2 r2' e))
+    (λ p. grind (p.0, p.1))
+once names alike (read_leaf code at) q is = absurd (grind (leaf_byte code))
+once names alike r (read_leaf code at) is = absurd (grind (leaf_byte code))
+once names alike (read_two {o = o} at r q) x is = absurd (grind (op_byte o))
+once names alike x (read_two {o = o} at r q) is = absurd (grind (op_byte o))
+once names alike r q is = absurd grind
+
+both_end : {A : Type 0} {xs ys : List A} {x y : A} → xs ++ [ x ] ≡ ys ++ [ y ] → (xs ≡ ys) × (x ≡ y)
+both_end {xs = []} {ys = []} is = (grind (is) , grind (is))
+both_end {xs = []} {ys = b ∷ []} is = absurd (grind (is))
+both_end {xs = []} {ys = b ∷ c ∷ ys} is = absurd (grind (is))
+both_end {xs = a ∷ []} {ys = []} is = absurd (grind (is))
+both_end {xs = a ∷ c ∷ xs} {ys = []} is = absurd (grind (is))
+both_end {xs = a ∷ xs} {ys = b ∷ ys} is = let tails : (xs ≡ ys) × (_ ≡ _) = both_end {xs = xs} {ys = ys} (grind (is)) in (grind (is, tails.0) , tails.1)
+
+-- What stands in a list with one more at its end.
+at_end : {known : List Constant} {e : Constant} (i : ℕ) {c : Constant} → constant_at (known ++ [ e ]) i ≡ some c → (constant_at known i ≡ some c) ⊎ ((i ≡ length known) × (c ≡ e))
+at_end {known = []} zero is = inr (grind (is) , grind (is))
+at_end {known = []} (suc i) is = absurd (grind (is))
+at_end {known = k ∷ known} zero is = inl (grind (is))
+at_end {known = k ∷ known} (suc i) is = elim (at_end {known = known} i (grind (is))) [ inl at ↦ inl (grind (at)) | inr (at , same) ↦ inr (grind (at) , same) ]
+
+no_end : {A : Type 0} (xs : List A) {x : A} → [] ≡ xs ++ [ x ] → ⊥
+no_end [] is = grind (is)
+no_end (y ∷ xs) is = grind (is)
+
+item_name : {known : List Constant} {name first second : Bytes} {c : Constant} → Item known name first second c → name_of c ≡ name
+item_name (is_definition _ _ _ _ _ _ _) = refl
+item_name (is_seal _ _ _ _ _ _) = refl
+item_name (is_symbol _ _ _ _ _ _ _) = refl
+
+names : {files : List (Bytes × Bytes × Bytes)} {known : List Constant} → Log files known → Named known
+names nothing i j c d at at' same = absurd (grind (at))
+names (one_more log new item) i j c d at at' same = elim (at_end i at) [
+  | inl a ↦ elim (at_end j at') [ inl b ↦ names log i j c d a b same | inr (b , is) ↦ absurd (new i c a (grind (same, is, item_name item))) ]
+  | inr (a , is) ↦ elim (at_end j at') [ inl b ↦ absurd (new j d b (grind (same, is, item_name item))) | inr (b , is') ↦ grind (a, b) ]
+]
+
+of_one : {met met' m m' : List Term} {P : Type 0} {e e' : Bytes} → One met met' P m m' e e' → P
+of_one (one _ p _ _ _) = p
+
+abbrev files_of : Bytes → Bytes → Bytes → Bytes × Bytes × Bytes
+files_of name first second = (name , first , second)
+
+rest_of : {met met' m m' : List Term} {P : Type 0} {e e' : Bytes} → One met met' P m m' e e' → e ≡ e'
+rest_of (one _ _ is _ _) = is
+
+alike_item : {known : List Constant} {name first second name' first' second' : Bytes} {c : Constant} → files_of name first second ≡ files_of name' first' second'
+    → Item known name first second c → Item known name' first' second' c
+alike_item {known} {c = c} is it = over (λ (x : Bytes × Bytes × Bytes). Item known x.0 x.1 x.2 c) is it
+
+-- One item: what is read, and the same reading at another number of levels.
+at_arity : {known : List Constant} {n n' : ℕ} {s e : Bytes} {t : Term} {m : List Term} → n ≡ n' → Reads known n [] s t m e → Reads known n' [] s t m e
+at_arity {known} {s = s} {e} {t} {m} is it = over (λ n. Reads known n [] s t m e) is it
+
+pub item_once : {known : List Constant} {name first second : Bytes} {c d : Constant} → Named known → Item known name first second c → Item known name first second d → c ≡ d
+item_once named (is_definition {arity = n} {A = A} {t = t} k w b r q _ _) (is_definition {arity = n'} {A = A'} {t = t'} k' w' b' r' q' _ _) =
+  let same : n ≡ n' = grind (k, k', w, w') in
+  let ty : A ≡ A' = of_one (once named no_more (at_arity same r) r' (grind (k, k', w, w'))) in
+  let body : t ≡ t' = of_one (once named no_more (at_arity same q) q' (grind (b, b'))) in
+  grind (same, ty, body)
+item_once named (is_seal {arity = n} {A = A} {φ = φ} {t = t} k w b r _ _) (is_seal {arity = n'} {A = A'} {φ = φ'} {t = t'} k' w' b' r' _ _) =
+  let same : n ≡ n' = grind (k, k', w, w') in
+  let whole : sub A φ t ≡ sub A' φ' t' = of_one (once named no_more (at_arity same r) r' (grind (k, k', w, w'))) in
+  grind (same, whole)
+item_once named (is_symbol {φ = φ} k w b r q _ _) (is_symbol {φ = φ'} k' w' b' r' q' _ _) =
+  let ends : 255 ∷ _ ≡ 255 ∷ _ = rest_of (once named no_more r r' (grind (k, k', w, w'))) in
+  let bound : φ ≡ φ' = of_one (once named no_more q q' (grind (ends))) in
+  grind (bound)
+item_once named (is_definition k _ _ _ _ _ _) (is_seal k' _ _ _ _ _) = absurd (grind (k, k'))
+item_once named (is_definition k _ _ _ _ _ _) (is_symbol k' _ _ _ _ _ _) = absurd (grind (k, k'))
+item_once named (is_seal k _ _ _ _ _) (is_definition k' _ _ _ _ _ _) = absurd (grind (k, k'))
+item_once named (is_seal k _ _ _ _ _) (is_symbol k' _ _ _ _ _ _) = absurd (grind (k, k'))
+item_once named (is_symbol k _ _ _ _ _ _) (is_definition k' _ _ _ _ _ _) = absurd (grind (k, k'))
+item_once named (is_symbol k _ _ _ _ _ _) (is_seal k' _ _ _ _ _) = absurd (grind (k, k'))
+
+-- Two logs of the same names and messages say that the names stand for the same terms.
+pub log_once : {files files' : List (Bytes × Bytes × Bytes)} {known known' : List Constant} → Log files known → Log files' known' → files ≡ files' → known ≡ known'
+log_once nothing nothing is = refl
+log_once nothing (one_more {files = f} l n i) is = absurd (no_end f is)
+log_once (one_more {files = f} l n i) nothing is = absurd (no_end f (sym is))
+log_once (one_more {files = f} {known = k} {c = c} l _ i) (one_more {files = f'} {known = k'} {c = c'} l' _ i') is =
+  let parts : (f ≡ f') × (_ ≡ _) = both_end is in
+  let before : k ≡ k' = log_once l l' parts.0 in
+  let now : c ≡ c' = item_once (names l) i (over (λ x. Item x _ _ _ c') (sym before) (alike_item (sym parts.1) i')) in
+  grind (before, now)

@@ -1,0 +1,147 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Whether a term is one of the class that its place asks for. It's all that is asked where the hypotheses can't hold.
+
+use crate::levels::Level;
+use crate::parts::{List, type_at};
+use crate::terms::{Leaf, Op, Term, view};
+use std::marker::Model;
+use std::rc::Rc;
+
+#[derive(Drop, Clone, Copy)]
+pub enum Place {
+    Term,
+    Form,
+    Domain,
+    Dim,
+    Cof,
+    Argument,
+}
+
+impl Model for Place {
+    ghost Value = { specs.Place };
+    ghost Term = { specs.at_term };
+    ghost Form = { specs.at_form };
+    ghost Domain = { specs.at_domain };
+    ghost Dim = { specs.at_dim };
+    ghost Cof = { specs.at_cof };
+    ghost Argument = { specs.at_argument };
+}
+
+#[derive(Drop, Clone, Copy)]
+enum Class {
+    Term,
+    Dim,
+    Cof,
+    Proof,
+}
+
+impl Model for Class {
+    ghost Value = { specs.Class };
+    ghost Term = { specs.a_term };
+    ghost Dim = { specs.a_dim };
+    ghost Cof = { specs.a_cof };
+    ghost Proof = { specs.a_proof };
+}
+
+fn takes(p: Place, class: Class) -> bool
+    ensures { result ≡ specs.takes p class }
+{
+    match (p, class) {
+        (Place::Dim, Class::Dim) | (Place::Cof, Class::Cof) => true,
+        (Place::Dim, _) | (Place::Cof, _) | (Place::Argument, Class::Proof) => false,
+        (Place::Argument, _) => true,
+        (_, Class::Term) => true,
+        _ => false,
+    }
+}
+
+fn is_wide(p: Place) -> bool
+    ensures { result ≡ specs.is_wide p }
+{
+    match p {
+        Place::Form | Place::Domain => true,
+        _ => false,
+    }
+}
+
+fn leaf_stands(p: Place, l: Leaf) -> bool
+    ensures { result ≡ specs.leaf_stands p l }
+{
+    match l {
+        Leaf::Dims | Leaf::Cofs => match p {
+            Place::Domain => true,
+            _ => false,
+        },
+        Leaf::Zero | Leaf::One => takes(p, Class::Dim),
+        Leaf::Top | Leaf::Bottom => takes(p, Class::Cof),
+        Leaf::Star => match p {
+            Place::Argument => true,
+            _ => false,
+        },
+        Leaf::Sort => false,
+    }
+}
+
+fn class_of(ty: &Rc<Term>) -> Option<Class>
+    ensures { elim result [ Some it ↦ specs.class_of ty.now ≡ it | None ↦ ⊤ ] }
+{
+    match &*view(ty)? {
+        Term::Leaf(Leaf::Dims) => Some(Class::Dim),
+        Term::Leaf(Leaf::Cofs) => Some(Class::Cof),
+        Term::Proof(_) => Some(Class::Proof),
+        Term::Moved(..) | Term::Inst(..) => None,
+        _ => Some(Class::Term),
+    }
+}
+
+fn part_place(op: Op) -> Place
+    ensures { result ≡ specs.part_place op }
+{
+    match op {
+        Op::Equal => Place::Dim,
+        Op::Both | Op::Either => Place::Cof,
+    }
+}
+
+fn bind(ty: &Rc<Term>, list: &Rc<List>) -> Rc<List>
+    ensures { result ≡ specs.bind ty.now ∷ list.now }
+{
+    Rc::new(List::Bind(ty.clone(), list.clone()))
+}
+
+pub fn stands(list: &Rc<List>, p: Place, t: &Rc<Term>) -> Option<bool>
+    ensures { elim result [ Some it ↦ specs.stands list.now p t.now ≡ it | None ↦ ⊤ ] }
+{
+    match &*view(t)? {
+        Term::Var(i) => match type_at(list, *i) {
+            Some(ty) => Some(takes(p, class_of(&ty)?)),
+            None => None,
+        },
+        Term::Type(_) | Term::Defined(..) | Term::Sealed(..) => Some(takes(p, Class::Term)),
+        Term::Pi(a, b) => if is_wide(p) {
+            Some(stands(list, Place::Domain, a)? && stands(&bind(a, list), Place::Form, b)?)
+        } else {
+            Some(takes(p, Class::Term) && stands(list, Place::Term, a)? && stands(&bind(a, list), Place::Term, b)?)
+        },
+        Term::Lam(b) => {
+            let plain = Rc::new(Term::Type(Rc::new(Level::Number(0))));
+            Some(takes(p, Class::Term) && stands(&bind(&plain, list), Place::Term, b)?)
+        }
+        Term::LamAt(a, b) => Some(takes(p, Class::Term) && stands(list, Place::Domain, a)? && stands(&bind(a, list), Place::Term, b)?),
+        Term::App(f, a) => Some(takes(p, Class::Term) && stands(list, Place::Term, f)? && stands(list, Place::Argument, a)?),
+        Term::Leaf(l) => Some(leaf_stands(p, *l)),
+        Term::Two(op, a, b) => Some(takes(p, Class::Cof) && stands(list, part_place(*op), a)? && stands(list, part_place(*op), b)?),
+        Term::Proof(a) => match p {
+            Place::Domain => stands(list, Place::Cof, a),
+            _ => Some(false),
+        },
+        Term::Sub(a, b, c) => {
+            Some(is_wide(p) && stands(list, Place::Form, a)? && stands(list, Place::Cof, b)? && stands(list, Place::Term, c)?)
+        }
+        Term::Ins(a) | Term::Outs(a) => Some(takes(p, Class::Term) && stands(list, Place::Term, a)?),
+        Term::Symbol(..) => Some(takes(p, Class::Cof)),
+        Term::Moved(..) | Term::Inst(..) => None,
+    }
+}

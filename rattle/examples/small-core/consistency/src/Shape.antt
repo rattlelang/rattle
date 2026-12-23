@@ -1,0 +1,252 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What is kept of a term's shape. That `φ ∨ ψ` is true under two related substitutions doesn't say
+-- that they agree on which of the two is. So this keeps that each part of a cofibration has one
+-- value, in a type too.
+
+from Prim.Axiom use Lem
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
+from Rattle.small_core.specs use
+    Level, Map, Op, Term, app, both, by, defined, equal, ins, inst, is_symbols, keep, lam, lam_at,
+    leaf, moved, outs, pi, proof, sealed, shift, sub, subst, symbol, top, two, type, up, var
+from SmallCoreConsistency.Meaning use Is, Yes, both_in, cof_in, cof_out, cof_yes, re, yes_top
+from SmallCoreConsistency.Terms use
+    Sub, Tm, bys, close, close_inst, close_shift, close_subst, cons, deep, given_by, mapped, one_on,
+    pick, sb, tbad, tcofs, tdims, ttruth, ttwo, ups
+from SmallCoreConsistency.Types use Cof, CofAt, apart, cofR, is_later, no_step, says_true
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List
+from std.Path use ap, fun_ext, refl, subst as over, sym, ◌≡◌
+
+abbrev pub partT : Op → Tm
+partT equal = tdims
+partT _ = tcofs
+
+abbrev pub tm : (ℕ → ℕ) → Term → Sub → Tm
+tm v t σ = sb (close v t) σ
+
+mod _ (lem : Lem {0}) where
+  abbrev pub H : (ℕ → ℕ) → Term → Sub → Sub → Type 0
+  H v (two o a b) σ σ' =
+      H v a σ σ'
+      × H v b σ σ'
+      × Is lem (partT o) (partT o) (tm v a σ) (tm v a σ')
+      × Is lem (partT o) (partT o) (tm v b σ) (tm v b σ')
+  H v (proof φ) σ σ' = H v φ σ σ' × (cofR lem (tm v φ σ) (tm v φ σ') ≡ true)
+  H v (pi A B) σ σ' =
+      (x x' : Tm) → Is lem (tm v A σ) (tm v A σ') x x' → H v B (cons x σ) (cons x' σ')
+  H v (sub A φ u) σ σ' =
+      H v A σ σ'
+      × H v φ σ σ'
+      × (cofR lem (tm v φ σ) (tm v φ σ') ≡ true)
+      × (Yes lem (tm v φ σ) → H v u σ σ')
+  H v _ σ σ' = Unit {0}
+
+  cof_re : {φ φ' ψ ψ' : Tm} → φ ≡ φ' → ψ ≡ ψ' → cofR lem φ ψ ≡ true → cofR lem φ' ψ' ≡ true
+  cof_re p q h = over (λ (T : Bool). T ≡ true) (λ i. cofR lem (p i) (q i)) h
+
+  pub yes_re : {φ φ' : Tm} → φ ≡ φ' → Yes lem φ → Yes lem φ'
+  yes_re p h = over (λ (t : Tm). Yes lem t) p h
+
+  pub H_at : (v : ℕ → ℕ) (t : Term) {σ σ' τ τ' : Sub}
+      → ((i : ℕ) → σ i ≡ τ i)
+      → ((i : ℕ) → σ' i ≡ τ' i)
+      → H v t σ σ'
+      → H v t τ τ'
+  H_at v t p q h = over (λ (σ : Sub × Sub). H v t σ.0 σ.1) (λ i. (fun_ext p i, fun_ext q i)) h
+
+  at_one : (k n : ℕ) (x : Tm) (σ : Sub) (i : ℕ) → cons x (ups n k σ) i ≡ ups n (k + 1) (cons x σ) i
+  at_one k n x σ i = ap (λ m. ups n m (cons x σ) i) (sym (one_on k))
+
+  shift_var_H : (v : ℕ → ℕ) (k n i : ℕ) (σ ς : Sub) → H v (shift k n (var i)) σ ς
+  shift_var_H v k n i σ ς = go (suc i - k)
+    where
+      go : (d : ℕ) → H v (elim d [ zero ↦ var i | suc _ ↦ var (i + n) ]) σ ς
+      go zero = tt
+      go (suc d) = tt
+
+  pub H_shift : (v : ℕ → ℕ) (t : Term) (k n : ℕ) (σ ς : Sub)
+      → H v t (ups n k σ) (ups n k ς)
+      → H v (shift k n t) σ ς
+  H_shift v (var i) k n σ ς h = shift_var_H v k n i σ ς
+  H_shift v (two o a b) k n σ ς h = (H_shift v a k n σ ς h.0, H_shift v b k n σ ς h.1,
+      re lem refl refl (sym (close_shift v a k n σ)) (sym (close_shift v a k n ς)) h.2,
+      re lem refl refl (sym (close_shift v b k n σ)) (sym (close_shift v b k n ς)) h.3)
+  H_shift v (proof a) k n σ ς h = (H_shift v a k n σ ς h.0,
+      cof_re (sym (close_shift v a k n σ)) (sym (close_shift v a k n ς)) h.1)
+  H_shift v (pi a b) k n σ ς h = λ x x' r. H_shift v b (k + 1) n (cons x σ) (cons x' ς) (
+      H_at v b (at_one k n x σ) (at_one k n x' ς) (
+        h x x' (
+          re lem (sym (sym (close_shift v a k n σ))) (sym (sym (close_shift v a k n ς))) refl refl
+            r)))
+  H_shift v (sub a b c) k n σ ς h = (H_shift v a k n σ ς h.0, H_shift v b k n σ ς h.1,
+      cof_re (sym (close_shift v b k n σ)) (sym (close_shift v b k n ς)) h.2,
+      λ y. H_shift v c k n σ ς (h.3 (yes_re (sym (sym (close_shift v b k n σ))) y)))
+  H_shift v (type l) k n σ ς h = tt
+  H_shift v (lam b) k n σ ς h = tt
+  H_shift v (lam_at a b) k n σ ς h = tt
+  H_shift v (app f a) k n σ ς h = tt
+  H_shift v (defined a b ls) k n σ ς h = tt
+  H_shift v (leaf l) k n σ ς h = tt
+  H_shift v (ins a) k n σ ς h = tt
+  H_shift v (outs a) k n σ ς h = tt
+  H_shift v (sealed m a b c ls) k n σ ς h = tt
+  H_shift v (symbol m a) k n σ ς h = tt
+
+  by_one : (u : Tm) (k : ℕ) (x : Tm) (σ : Sub) (i : ℕ)
+      → cons x (bys u k σ) i ≡ bys u (k + 1) (cons x σ) i
+  by_one u k x σ i = ap (λ m. bys u m (cons x σ) i) (sym (one_on k))
+
+  pub past : (k : ℕ) (x : Tm) (σ : Sub) (i : ℕ) → σ (i + k) ≡ cons x σ (i + (k + 1))
+  past k x σ i = ap (cons x σ) (more i k)
+    where
+      more : (i k : ℕ) → suc (i + k) ≡ i + (k + 1)
+      more i k = omega
+
+  subst_var_H : (v : ℕ → ℕ) (k : ℕ) (u : Term) (i : ℕ) (σ ς : Sub) (d : ℕ)
+      → H v u (ups k 0 σ) (ups k 0 ς)
+      → H v (pick d k i u) σ ς
+  subst_var_H v k u i σ ς zero g = tt
+  subst_var_H v k u i σ ς (suc zero) g = H_shift v u 0 k σ ς g
+  subst_var_H v k u i σ ς (suc (suc d)) g = tt
+
+  pub H_subst : (v : ℕ → ℕ) (t : Term) (k : ℕ) (u : Term) (σ ς : Sub)
+      → H v u (ups k 0 σ) (ups k 0 ς)
+      → H v t (bys (close v u) k σ) (bys (close v u) k ς)
+      → H v (subst k u t) σ ς
+  H_subst v (var i) k u σ ς g h = subst_var_H v k u i σ ς (suc i - k) g
+  H_subst v (two o a b) k u σ ς g h = (H_subst v a k u σ ς g h.0, H_subst v b k u σ ς g h.1,
+      re lem refl refl (sym (close_subst v a k u σ)) (sym (close_subst v a k u ς)) h.2,
+      re lem refl refl (sym (close_subst v b k u σ)) (sym (close_subst v b k u ς)) h.3)
+  H_subst v (proof a) k u σ ς g h = (H_subst v a k u σ ς g h.0,
+      cof_re (sym (close_subst v a k u σ)) (sym (close_subst v a k u ς)) h.1)
+  H_subst v (pi a b) k u σ ς g h = λ x x' r.
+      H_subst v b (k + 1) u (cons x σ) (cons x' ς) (H_at v u (past k x σ) (past k x' ς) g) (
+        H_at v b (by_one (close v u) k x σ) (by_one (close v u) k x' ς) (
+          h x x' (
+            re lem (sym (sym (close_subst v a k u σ))) (sym (sym (close_subst v a k u ς))) refl refl
+              r)))
+  H_subst v (sub a b c) k u σ ς g h = (H_subst v a k u σ ς g h.0, H_subst v b k u σ ς g h.1,
+      cof_re (sym (close_subst v b k u σ)) (sym (close_subst v b k u ς)) h.2,
+      λ y. H_subst v c k u σ ς g (h.3 (yes_re (sym (sym (close_subst v b k u σ))) y)))
+  H_subst v (type l) k u σ ς g h = tt
+  H_subst v (lam b) k u σ ς g h = tt
+  H_subst v (lam_at a b) k u σ ς g h = tt
+  H_subst v (app f a) k u σ ς g h = tt
+  H_subst v (defined a b ls) k u σ ς g h = tt
+  H_subst v (leaf l) k u σ ς g h = tt
+  H_subst v (ins a) k u σ ς g h = tt
+  H_subst v (outs a) k u σ ς g h = tt
+  H_subst v (sealed m a b c ls) k u σ ς g h = tt
+  H_subst v (symbol m a) k u σ ς g h = tt
+
+  pub H_inst : (v : ℕ → ℕ) (t : Term) (ls : List Level) (σ ς : Sub)
+      → H (given_by ls v) t σ ς
+      → H v (inst ls t) σ ς
+  H_inst v (var i) ls σ ς h = tt
+  H_inst v (two o a b) ls σ ς h = (H_inst v a ls σ ς h.0, H_inst v b ls σ ς h.1,
+      re lem refl refl (sym (ap (λ w. sb w σ) (close_inst v ls a)))
+        (sym (ap (λ w. sb w ς) (close_inst v ls a))) h.2,
+      re lem refl refl (sym (ap (λ w. sb w σ) (close_inst v ls b)))
+        (sym (ap (λ w. sb w ς) (close_inst v ls b))) h.3)
+  H_inst v (proof a) ls σ ς h = (H_inst v a ls σ ς h.0,
+      cof_re (sym (ap (λ w. sb w σ) (close_inst v ls a)))
+        (sym (ap (λ w. sb w ς) (close_inst v ls a))) h.1)
+  H_inst v (pi a b) ls σ ς h = λ x x' r. H_inst v b ls (cons x σ) (cons x' ς) (
+      h x x' (
+        re lem (sym (sym (ap (λ w. sb w σ) (close_inst v ls a))))
+          (sym (sym (ap (λ w. sb w ς) (close_inst v ls a)))) refl refl r))
+  H_inst v (sub a b c) ls σ ς h = (H_inst v a ls σ ς h.0, H_inst v b ls σ ς h.1,
+      cof_re (sym (ap (λ w. sb w σ) (close_inst v ls b)))
+        (sym (ap (λ w. sb w ς) (close_inst v ls b))) h.2,
+      λ y. H_inst v c ls σ ς (h.3 (yes_re (sym (sym (ap (λ w. sb w σ) (close_inst v ls b)))) y)))
+  H_inst v (type l) ls σ ς h = tt
+  H_inst v (lam b) ls σ ς h = tt
+  H_inst v (lam_at a b) ls σ ς h = tt
+  H_inst v (app f a) ls σ ς h = tt
+  H_inst v (defined a b ms) ls σ ς h = tt
+  H_inst v (leaf l) ls σ ς h = tt
+  H_inst v (ins a) ls σ ς h = tt
+  H_inst v (outs a) ls σ ς h = tt
+  H_inst v (sealed m a b c ms) ls σ ς h = tt
+  H_inst v (symbol m a) ls σ ς h = tt
+
+  -- What takes `H` through a move.
+  abbrev pub HM : (ℕ → ℕ) → Map → ℕ → Sub → Sub → Type 0
+  HM v (by u) k σ σ' = H v u (ups k 0 σ) (ups k 0 σ')
+  HM v _ k σ σ' = Unit {0}
+
+  pub H_moved : (v : ℕ → ℕ) (t : Term) (k : ℕ) (m : Map) (σ ς : Sub)
+      → HM v m k σ ς
+      → H v t (mapped v m k σ) (mapped v m k ς)
+      → H v (moved k m t) σ ς
+  H_moved v t k (up n) σ ς g h = H_shift v t k n σ ς h
+  H_moved v t k (by u) σ ς g h = H_subst v t k u σ ς g h
+  H_moved v t k keep σ ς g h = h
+
+  -- The terms that a symbol may stand for are true, at any levels.
+  pub deep_yes : (v : ℕ → ℕ) (φ : Term) (σ : Sub) → deep φ ≡ true → Yes lem (tm v φ σ)
+  deep_yes v (symbol n a) σ p =
+      over (λ b. Yes lem (sb (cond b (ttruth true) tbad) σ)) (sym p) (yes_top lem)
+  deep_yes v (leaf top) σ p = yes_top lem
+  deep_yes v (two both a b) σ p = go (deep a) (deep b) p (deep_yes v a σ) (deep_yes v b σ)
+    where
+      go : (x y : Bool)
+          → (x && y) ≡ true
+          → (x ≡ true → Yes lem (tm v a σ))
+          → (y ≡ true → Yes lem (tm v b σ))
+          → Yes lem (ttwo both (tm v a σ) (tm v b σ))
+      go true y p f g = both_in lem (f refl) (g p)
+      go false y p f g = apart p
+  deep_yes v t σ p = apart p
+
+  pub deep_H : (v : ℕ → ℕ) (φ : Term) (σ ς : Sub) → deep φ ≡ true → H v φ σ ς
+  deep_H v (symbol n a) σ ς p = tt
+  deep_H v (leaf top) σ ς p = tt
+  deep_H v (two both a b) σ ς p =
+      go (deep a) (deep b) p (deep_H v a σ ς) (deep_H v b σ ς) (deep_cof a) (deep_cof b)
+    where
+      deep_cof : (a : Term) → deep a ≡ true → Is lem tcofs tcofs (tm v a σ) (tm v a ς)
+      deep_cof a p = cof_in lem (cof_yes lem (deep_yes v a σ p) (deep_yes v a ς p))
+
+      go : (x y : Bool)
+          → (x && y) ≡ true
+          → (x ≡ true → H v a σ ς)
+          → (y ≡ true → H v b σ ς)
+          → (x ≡ true → Is lem tcofs tcofs (tm v a σ) (tm v a ς))
+          → (y ≡ true → Is lem tcofs tcofs (tm v b σ) (tm v b ς))
+          → H v (two both a b) σ ς
+      go true y p f g j k = (f refl, g p, j refl, k p)
+      go false y p f g j k = apart p
+  deep_H v t σ ς p = apart p
+
+  pub deep_of : (v : ℕ → ℕ) (φ : Term) (σ ς : Sub)
+      → is_symbols φ ≡ true
+      → H v φ σ ς
+      → cofR lem (tm v φ σ) (tm v φ ς) ≡ true
+      → deep φ ≡ true
+  deep_of v (symbol n a) σ ς p h q = go (deep a) q
+    where
+      go : (b : Bool)
+          → cofR lem (sb (cond b (ttruth true) tbad) σ) (sb (cond b (ttruth true) tbad) ς) ≡ true
+          → b ≡ true
+      go true q = refl
+      go false q = says_true lem (CofAt lem tbad tbad) false q λ c. no_cof c.1
+        where
+          no_cof : {b : Bool} {X : Type 0} → Cof tbad b → X
+          no_cof (is_later p c) = no_step refl p
+  deep_of v (leaf top) σ ς p h q = refl
+  deep_of v (two both a b) σ ς p h q =
+      go (is_symbols a) p refl (λ e. deep_of v a σ ς e h.0 (cof_out lem h.2))
+        λ e. deep_of v b σ ς e h.1 (cof_out lem h.3)
+    where
+      go : (x : Bool)
+          → elim x [ true ↦ is_symbols b | false ↦ false ] ≡ true
+          → is_symbols a ≡ x
+          → (is_symbols a ≡ true → deep a ≡ true)
+          → (is_symbols b ≡ true → deep b ≡ true)
+          → (deep a && deep b) ≡ true
+      go true p e f g = λ i. f e i && g p i
+      go false p e f g = apart p
+  deep_of v t σ ς p h q = apart p

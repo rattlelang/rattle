@@ -1,0 +1,334 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the hypotheses of a context make true. A context with a disjunction that it doesn't decide is taken apart
+//! first (`split`), so what is left is one conjunction, and that decides each cofibration by its parts.
+
+use crate::nodes::{How, Kind, Last, Node, Scope, Search};
+use small_core::rules::{Has, Same, Truth};
+use small_core::terms::{Leaf, Op, Term, is_same, view};
+use small_core::parts::joined_parts;
+use std::rc::Rc;
+
+/// An end, or a variable by how many come before it, which a longer context doesn't change.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Point {
+    Zero,
+    One,
+    Var(u32),
+}
+
+#[derive(Drop)]
+pub enum Fact {
+    Equal(Point, Point, Rc<Same>),
+    Symbol(u32, Rc<Truth>),
+    Var(u32, Rc<Truth>),
+    Either(Rc<Truth>),
+    Never(Rc<Truth>),
+}
+
+/// The facts of a context: those of a shorter one, and what the last hypothesis adds.
+#[derive(Drop)]
+pub struct World {
+    pub scope: Rc<Scope>,
+    pub facts: Vec<Fact>,
+    pub below: Option<Rc<World>>,
+}
+
+/// What stands in the way of one conjunction.
+#[derive(Drop)]
+pub enum Split {
+    Settled,
+    Either(Rc<Truth>, Rc<Scope>, Rc<Scope>),
+    Never(Rc<Truth>),
+}
+
+#[derive(Clone, Copy)]
+enum Wanted {
+    Symbol(u32),
+    Var(u32),
+    Never,
+}
+
+impl Wanted {
+    fn found(&self, fact: &Fact) -> Option<Rc<Truth>> {
+        match (self, fact) {
+            (Wanted::Symbol(n), Fact::Symbol(m, truth)) | (Wanted::Var(n), Fact::Var(m, truth)) if *n == *m => Some(truth.clone()),
+            (Wanted::Never, Fact::Never(truth)) => Some(truth.clone()),
+            _ => None,
+        }
+    }
+}
+
+impl Search {
+    pub fn world(&mut self, scope: &Rc<Scope>) -> Option<Option<Rc<World>>> {
+        let mut at = scope.clone();
+        let mut above = Vec::new();
+        let mut found = loop {
+            let kept = at.world.borrow().clone();
+            if let Some(it) = kept {
+                break it;
+            }
+            let next = match &at.last {
+                Last::None => break None,
+                Last::Given(_, below) => {
+                    above.push(at.clone());
+                    below.clone()
+                }
+                Last::Bind(a, below) => {
+                    let a = self.open(a)?;
+                    if let How::Proof(_) = &a.how {
+                        above.push(at.clone());
+                    }
+                    below.clone()
+                }
+            };
+            at = next;
+        };
+        while let Some(at) = above.pop() {
+            let truth = match &at.last {
+                Last::Given(..) => Truth::known(&at.context)?,
+                _ => Truth::bound(&at.context)?,
+            };
+            let mut facts = Vec::new();
+            self.absorb(&at, truth, &mut facts)?;
+            let world = Rc::new(World { scope: at.clone(), facts, below: found });
+            found = Some(world);
+            at.world.replace(Some(found.clone()));
+            self.asked.push(at);
+        }
+        scope.world.replace(Some(found.clone()));
+        self.asked.push(scope.clone());
+        Some(found)
+    }
+
+    fn absorb(&mut self, scope: &Rc<Scope>, truth: Truth, facts: &mut Vec<Fact>) -> Option<()> {
+        self.step()?;
+        let a = view(truth.a())?;
+        match &*a {
+            Term::Leaf(Leaf::Bottom) => facts.push(Fact::Never(Rc::new(truth))),
+            Term::Two(Op::Both, _, _) => {
+                self.absorb(scope, truth.first()?, facts)?;
+                self.absorb(scope, truth.second()?, facts)?;
+            }
+            Term::Two(Op::Either, _, _) => facts.push(Fact::Either(Rc::new(truth))),
+            Term::Two(Op::Equal, r, s) => {
+                let (r, s) = (self.point(scope, r)?, self.point(scope, s)?);
+                facts.push(Fact::Equal(r, s, Rc::new(Same::reflect(&truth)?)));
+            }
+            Term::Symbol(n, _) => {
+                let bound = truth.bounded()?;
+                facts.push(Fact::Symbol(*n, Rc::new(truth)));
+                self.absorb(scope, bound, facts)?;
+            }
+            Term::Var(i) => facts.push(Fact::Var(scope.vars.checked_sub(i.checked_add(1)?)?, Rc::new(truth))),
+            _ => {}
+        }
+        Some(())
+    }
+
+    pub fn point(&mut self, scope: &Rc<Scope>, r: &Rc<Term>) -> Option<Point> {
+        match &*view(r)? {
+            Term::Leaf(Leaf::Zero) => Some(Point::Zero),
+            Term::Leaf(Leaf::One) => Some(Point::One),
+            Term::Var(i) => Some(Point::Var(scope.vars.checked_sub(i.checked_add(1)?)?)),
+            _ => None,
+        }
+    }
+
+    fn truth_there(&mut self, truth: &Truth, from: &Rc<Scope>, to: &Rc<Scope>) -> Option<Truth> {
+        let has = truth.star();
+        if Rc::ptr_eq(from, to) {
+            return Truth::of(&has);
+        }
+        let step = self.climb(from, to)?;
+        Truth::of(&has.moved(&step.moves)?)
+    }
+
+    /// The equation of two dimensions, by a path through the hypotheses.
+    pub fn same_points(&mut self, one: &Rc<Node>, other: &Rc<Node>) -> Option<Same> {
+        if is_same(one.has.term(), other.has.term()) {
+            return Same::reflexive(&one.has).respelled(one.has.term(), other.has.term(), one.has.ty());
+        }
+        let scope = one.scope.clone();
+        let world = self.world(&scope)??;
+        let start = self.point(&scope, one.has.term())?;
+        let end = self.point(&scope, other.has.term())?;
+        // Each point that was reached, from which, and by which fact.
+        let mut met: Vec<(Point, usize, Option<(Rc<World>, usize, bool)>)> = Vec::new();
+        met.push((start, 0, None));
+        let mut now = 0;
+        while now < met.len() && met.get(now)?.0 != end {
+            let here = met.get(now)?.0;
+            let mut at = Some(world.clone());
+            while let Some(w) = at {
+                self.step()?;
+                for (n, fact) in w.facts.iter().enumerate() {
+                    if let Fact::Equal(r, s, _) = fact {
+                        let next = if *r == here { Some((*s, true)) } else if *s == here { Some((*r, false)) } else { None };
+                        if let Some((p, ahead)) = next {
+                            if met.iter().all(|m| m.0 != p) {
+                                met.push((p, now, Some((w.clone(), n, ahead))));
+                            }
+                        }
+                    }
+                }
+                at = w.below.clone();
+            }
+            now += 1;
+        }
+        let mut path: Option<Same> = None;
+        while let Some((w, n, ahead)) = &met.get(now)?.2 {
+            let Fact::Equal(_, _, equal) = w.facts.get(*n)? else {
+                return None;
+            };
+            let step = self.climb(&w.scope, &scope)?;
+            let equal = equal.moved(&step.moves)?;
+            let equal = if *ahead { equal } else { equal.symmetric() };
+            path = Some(match path {
+                Some(rest) => equal.transitive(&rest)?,
+                None => equal,
+            });
+            now = met.get(now)?.1;
+        }
+        path?.respelled(one.has.term(), other.has.term(), one.has.ty())
+    }
+
+    /// A proof of `a`, if its context decides it. The context has one conjunction.
+    pub fn truth(&mut self, a: &Rc<Node>) -> Option<Truth> {
+        self.step()?;
+        let it = self.open(a)?;
+        let found = match &it.how {
+            How::Leaf(Leaf::Top) => Truth::top(&it.scope.context),
+            How::Two(Op::Equal, r, s) => {
+                let equal = self.same_points(r, s)?;
+                Truth::equation(&equal)?
+            }
+            How::Two(Op::Both, a, b) => {
+                let a = self.truth(a)?;
+                Truth::pair(&a, &self.truth(b)?)?
+            }
+            How::Two(Op::Either, a, b) => match self.truth(a) {
+                Some(it) => it.left(&b.has)?,
+                None => self.truth(b)?.right(&a.has)?,
+            },
+            How::Constant(global, _) => self.held(&it.scope, Wanted::Symbol(global.number))?,
+            How::Var(i) => {
+                let place = it.scope.vars.checked_sub(i.checked_add(1)?)?;
+                self.held(&it.scope, Wanted::Var(place))?
+            }
+            _ => return None,
+        };
+        found.respelled(a.has.term())
+    }
+
+    fn held(&mut self, scope: &Rc<Scope>, wanted: Wanted) -> Option<Truth> {
+        let mut at = self.world(scope)?;
+        while let Some(w) = at {
+            for fact in w.facts.iter() {
+                if let Some(truth) = wanted.found(fact) {
+                    return self.truth_there(&truth, &w.scope, scope);
+                }
+            }
+            at = w.below.clone();
+        }
+        None
+    }
+
+    /// A proof of `⊥`, if the hypotheses can't hold together.
+    fn never(&mut self, scope: &Rc<Scope>) -> Option<Truth> {
+        if let Some(it) = self.held(scope, Wanted::Never) {
+            return Some(it);
+        }
+        let (zero, one) = (self.leaf(scope, Leaf::Zero)?, self.leaf(scope, Leaf::One)?);
+        let equal = self.same_points(&zero, &one)?;
+        Truth::equation(&equal)?.bottom()
+    }
+
+    /// How to take the context apart.
+    pub fn split(&mut self, scope: &Rc<Scope>) -> Option<Split> {
+        if scope.settled.get() {
+            return Some(Split::Settled);
+        }
+        let Some(world) = self.world(scope)? else {
+            scope.settled.set(true);
+            return Some(Split::Settled);
+        };
+        if let Some(no) = self.never(scope) {
+            return Some(Split::Never(Rc::new(no)));
+        }
+        let mut at = Some(world);
+        while let Some(w) = at {
+            for fact in w.facts.iter() {
+                if let Fact::Either(truth) = fact {
+                    let there = Rc::new(self.truth_there(truth, &w.scope, scope)?);
+                    let (a, b) = joined_parts(there.a(), Op::Either)?;
+                    let (a, b) = (self.cofibration(scope, &a)?, self.cofibration(scope, &b)?);
+                    if self.truth(&a).is_some() || self.truth(&b).is_some() {
+                        continue;
+                    }
+                    let (one, other) = (self.assume(scope, &a)?, self.assume(scope, &b)?);
+                    return Some(Split::Either(there, one, other));
+                }
+            }
+            at = w.below.clone();
+        }
+        scope.settled.set(true);
+        Some(Split::Settled)
+    }
+
+    /// A cofibration's node, from its term.
+    pub fn cofibration(&mut self, scope: &Rc<Scope>, a: &Rc<Term>) -> Option<Rc<Node>> {
+        match &*view(a)? {
+            Term::Leaf(l) => self.leaf(scope, *l),
+            Term::Var(i) => self.variable(scope, *i),
+            Term::Two(op, a, b) => {
+                let (a, b) = (self.cofibration(scope, a)?, self.cofibration(scope, b)?);
+                self.joined(*op, &a, &b)
+            }
+            Term::Symbol(n, _) => {
+                let mut found = None;
+                for (_, global) in self.globals.iter() {
+                    if let (Kind::Symbol, true) = (global.kind, global.number == *n) {
+                        found = Some(global.clone());
+                    }
+                }
+                self.constant(scope, &found?, &Rc::new(small_core::levels::Levels::Empty))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn joined(&mut self, op: Op, a: &Rc<Node>, b: &Rc<Node>) -> Option<Rc<Node>> {
+        Some(crate::nodes::node(&a.scope, Has::joined(op, &a.has, &b.has)?, How::Two(op, a.clone(), b.clone())))
+    }
+
+    /// A proof of `a`, whose context may have to be taken apart.
+    pub fn shown(&mut self, a: &Rc<Node>) -> Option<Truth> {
+        match self.split(&a.scope)? {
+            Split::Settled => self.truth(a),
+            Split::Never(no) => no.absurd(&a.has),
+            Split::Either(either, one, other) => {
+                let there = self.there(a, &one)?;
+                let one = self.shown(&there)?;
+                let there = self.there(a, &other)?;
+                let other = self.shown(&there)?;
+                Truth::of(&Has::cases(&either, &one.star(), &other.star())?)
+            }
+        }
+    }
+
+    /// The equation of two cofibrations: each is true under the other.
+    pub fn same_cofibrations(&mut self, one: &Rc<Node>, other: &Rc<Node>) -> Option<Same> {
+        if is_same(one.has.term(), other.has.term()) {
+            return Same::reflexive(&one.has).respelled(one.has.term(), other.has.term(), one.has.ty());
+        }
+        let under = self.assume(&one.scope, one)?;
+        let there = self.there(other, &under)?;
+        let ahead = self.shown(&there)?;
+        let under = self.assume(&one.scope, other)?;
+        let there = self.there(one, &under)?;
+        let back = self.shown(&there)?;
+        Same::entail(&one.has, &other.has, &ahead, &back)
+    }
+}

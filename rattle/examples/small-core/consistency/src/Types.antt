@@ -1,0 +1,279 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a type is in the model: a symmetric and transitive relation on terms.
+--
+-- `lem` is excluded middle, a hypothesis. With it a relation is a function to `Bool`, which is small,
+-- so "for some relation" is still in `Type 0`. Without it, each universe of the rules would take one
+-- of AnTT's, and there would be no proof for all of them at once.
+
+from Prim.Axiom use Lem
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.small_core.specs use both, either, equal
+from SmallCoreConsistency.Terms use
+    Tm, fill, tapp, tcofs, tcon, tdims, tempty, tend, tins, tlam, touts, tpi, tproof, tsort, tsub,
+    ttruth, ttwo, tuniv
+from std.Bool use Bool, Bool-set, beq, cond, false, true, ◌&&◌, ◌||◌
+from std.HLevel use Π_set
+from std.Logic use ∥∥₁_elim, ∥∥₁_prop
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst as over, sym, ◌∙◌, ◌≡◌
+
+pub apart : {A : Type 0} → false ≡ true → A
+apart p = absurd (over (λ b. cond b ⊥ Bool) p true)
+
+-- Head reduction.
+abbrev pub app_step : Tm → Tm → Option Tm → Option Tm
+app_step (tlam b) a _ = some (fill b a)
+app_step f a none = none
+app_step f a (some g) = some (tapp g a)
+
+abbrev pub outs_step : Tm → Option Tm → Option Tm
+outs_step (tins t) _ = some t
+outs_step t none = none
+outs_step t (some u) = some (touts u)
+
+abbrev pub step : Tm → Option Tm
+step (tapp f a) = app_step f a (step f)
+step (touts t) = outs_step t (step t)
+step (tcon t) = some t
+step _ = none
+
+pub data Red : Tm → Tm → Type 0 where
+  stop : {t : Tm} → Red t t
+  go : {t u v : Tm} → step t ≡ some u → Red u v → Red t v
+
+pub one : {t u : Tm} → step t ≡ some u → Red t u
+one p = go p stop
+
+pub join_red : {t u v : Tm} → Red t u → Red u v → Red t v
+join_red stop q = q
+join_red (go p r) q = go p (join_red r q)
+
+some_same : {A : Type 0} {a b : A} → some a ≡ some b → a ≡ b
+some_same {a} p = ap (elim [ none ↦ a | some x ↦ x ]) p
+
+pub no_step : {A X : Type 0} {a : A} {o : Option A} → o ≡ none → o ≡ some a → X
+no_step p q = apart (ap (elim [ none ↦ false | some _ ↦ true ]) (sym p ∙ q))
+
+-- What reduces to a term at rest goes on to it from wherever it has come.
+pub meet : {t u v : Tm} → step v ≡ none → Red t v → Red t u → Red u v
+meet h r stop = r
+meet h stop (go p q) = no_step h p
+meet h (go p r) (go p' q) = meet h (over (λ x. Red x _) (some_same (sym p ∙ p')) r) q
+
+pub same_end : {t u v : Tm} → step u ≡ none → step v ≡ none → Red t u → Red t v → u ≡ v
+same_end h k r s = rests (meet k s r) h
+  where
+    rests : {u v : Tm} → Red u v → step u ≡ none → u ≡ v
+    rests stop h = refl
+    rests (go p q) h = no_step h p
+
+app_one : (f a g : Tm) → step f ≡ some g → step (tapp f a) ≡ some (tapp g a)
+app_one f a g p = at_head f p (ap (app_step f a) p)
+  where
+    at_head : (f : Tm)
+        → step f ≡ some g
+        → app_step f a (step f) ≡ app_step f a (some g)
+        → app_step f a (step f) ≡ some (tapp g a)
+    at_head (tlam b) p q = no_step refl p
+    at_head f p q = q
+
+pub app_red : {f g : Tm} (a : Tm) → Red f g → Red (tapp f a) (tapp g a)
+app_red a stop = stop
+app_red {f} a (go {u} p r) = go (app_one f a u p) (app_red a r)
+
+outs_one : (f g : Tm) → step f ≡ some g → step (touts f) ≡ some (touts g)
+outs_one f g p = at_head f p (ap (outs_step f) p)
+  where
+    at_head : (f : Tm)
+        → step f ≡ some g
+        → outs_step f (step f) ≡ outs_step f (some g)
+        → outs_step f (step f) ≡ some (touts g)
+    at_head (tins b) p q = no_step refl p
+    at_head f p q = q
+
+pub outs_red : {f g : Tm} → Red f g → Red (touts f) (touts g)
+outs_red stop = stop
+outs_red {f} (go {u} p r) = go (outs_one f u p) (outs_red r)
+
+-- The truth of a cofibration.
+pub data Cof : Tm → Bool → Type 0 where
+  is_truth : {b c : Bool} → b ≡ c → Cof (ttruth b) c
+  is_equal : {r s : Tm} {d e c : Bool}
+      → Red r (tend d)
+      → Red s (tend e)
+      → beq d e ≡ c
+      → Cof (ttwo equal r s) c
+  is_both : {φ ψ : Tm} {d e c : Bool} → Cof φ d → Cof ψ e → (d && e) ≡ c → Cof (ttwo both φ ψ) c
+  is_either : {φ ψ : Tm} {d e c : Bool} → Cof φ d → Cof ψ e → (d || e) ≡ c → Cof (ttwo either φ ψ) c
+  is_later : {φ ψ : Tm} {c : Bool} → step φ ≡ some ψ → Cof ψ c → Cof φ c
+
+pub end_same : {t : Tm} {d e : Bool} → Red t (tend d) → Red t (tend e) → d ≡ e
+end_same r s = ap (elim [ tend b ↦ b | _ ↦ false ]) (same_end refl refl r s)
+
+pub cof_same : {φ : Tm} {b c : Bool} → Cof φ b → Cof φ c → b ≡ c
+cof_same (is_truth p) (is_truth q) = sym p ∙ q
+cof_same (is_truth p) (is_later q _) = no_step refl q
+cof_same (is_equal r s p) (is_equal r' s' q) =
+    sym p ∙ (λ i. beq (end_same r r' i) (end_same s s' i)) ∙ q
+cof_same (is_equal r s p) (is_later q _) = no_step refl q
+cof_same (is_both r s p) (is_both r' s' q) = sym p ∙ (λ i. cof_same r r' i && cof_same s s' i) ∙ q
+cof_same (is_both r s p) (is_later q _) = no_step refl q
+cof_same (is_either r s p) (is_either r' s' q) =
+    sym p ∙ (λ i. cof_same r r' i || cof_same s s' i) ∙ q
+cof_same (is_either r s p) (is_later q _) = no_step refl q
+cof_same (is_later p r) (is_truth _) = no_step refl p
+cof_same (is_later p r) (is_equal _ _ _) = no_step refl p
+cof_same (is_later p r) (is_both _ _ _) = no_step refl p
+cof_same (is_later p r) (is_either _ _ _) = no_step refl p
+cof_same (is_later p r) (is_later q s) = cof_same r (over (λ x. Cof x _) (some_same (sym q ∙ p)) s)
+
+pub cof_back : {φ ψ : Tm} {b : Bool} → Red φ ψ → Cof ψ b → Cof φ b
+cof_back stop c = c
+cof_back (go p r) c = is_later p (cof_back r c)
+
+pub cof_on : {φ ψ : Tm} {b : Bool} → Red φ ψ → Cof φ b → Cof ψ b
+cof_on stop c = c
+cof_on (go p r) (is_truth _) = no_step refl p
+cof_on (go p r) (is_equal _ _ _) = no_step refl p
+cof_on (go p r) (is_both _ _ _) = no_step refl p
+cof_on (go p r) (is_either _ _ _) = no_step refl p
+cof_on (go p r) (is_later q c) = cof_on r (over (λ x. Cof x _) (some_same (sym q ∙ p)) c)
+
+abbrev pub Rel : Type 0
+Rel = Tm → Tm → Bool
+
+pub bool_ext : (a b : Bool) → (a ≡ true → b ≡ true) → (b ≡ true → a ≡ true) → a ≡ b
+bool_ext true b f g = sym (f refl)
+bool_ext false true f g = g refl
+bool_ext false false f g = refl
+
+-- What holds of a relation that stands for a type.
+pub record Nice (R : Rel) : Type 0 where
+  pub turn : (x y : Tm) → R x y ≡ true → R y x ≡ true
+  pub then : (x y z : Tm) → R x y ≡ true → R y z ≡ true → R x z ≡ true
+  pub back : (x x' y : Tm) → Red x x' → R x' y ≡ true → R x y ≡ true
+  pub on : (x x' y : Tm) → Red x x' → R x y ≡ true → R x' y ≡ true
+
+pub data Stage : Type 0 where
+  kan : ℕ → Stage
+  free over_all : Stage
+
+abbrev pub allows : Stage → ℕ → Type 0
+allows (kan n) m = m < n
+allows free m = Unit {0}
+allows over_all m = Unit {0}
+
+abbrev pub forms : Stage → Type 0
+forms (kan n) = ⊥
+forms free = Unit {0}
+forms over_all = Unit {0}
+
+abbrev pub sorts : Stage → Type 0
+sorts (kan n) = ⊥
+sorts free = ⊥
+sorts over_all = Unit {0}
+
+pub nice_prop : {R : Rel} → IsProp (Nice R)
+nice_prop n k = λ i. record {
+  turn = λ x y p. Bool-set _ _ (n.turn x y p) (k.turn x y p) i;
+  then = λ x y z p q. Bool-set _ _ (n.then x y z p q) (k.then x y z p q) i;
+  back = λ x x' y r p. Bool-set _ _ (n.back x x' y r p) (k.back x x' y r p) i;
+  on = λ x x' y r p. Bool-set _ _ (n.on x x' y r p) (k.on x x' y r p) i;
+}
+
+pub Rel_set : IsSet Rel
+Rel_set = Π_set λ _. Π_set λ _. Bool-set
+
+mod _ (lem : Lem {0}) where
+  -- Whether something holds, as a truth value.
+  abbrev decided : {P : Type 0} → Dec P → Bool
+  decided (yes _) = true
+  decided (no _) = false
+
+  pub says : Type 0 → Bool
+  says P = decided (lem ∥ P ∥₁ ∥∥₁_prop)
+
+  pub says_in : (P : Type 0) → P → says P ≡ true
+  unfolding says
+  says_in P p = at (lem ∥ P ∥₁ ∥∥₁_prop)
+    where
+      at : (d : Dec ∥ P ∥₁) → decided d ≡ true
+      at (yes _) = refl
+      at (no n) = absurd (n ∣ p ∣₁)
+
+  pub says_out : (P Q : Type 0) → IsProp Q → says P ≡ true → (P → Q) → Q
+  unfolding says
+  says_out P Q h e f = at (lem ∥ P ∥₁ ∥∥₁_prop) e
+    where
+      at : (d : Dec ∥ P ∥₁) → decided d ≡ true → Q
+      at (yes p) e = ∥∥₁_elim p h f
+      at (no n) e = apart e
+
+  pub says_true : (P : Type 0) (b : Bool) → says P ≡ true → (P → b ≡ true) → b ≡ true
+  says_true P b e f = says_out P (b ≡ true) (Bool-set b true) e f
+
+  pub says_map : (P Q : Type 0) → (P → Q) → says P ≡ true → says Q ≡ true
+  says_map P Q f e = says_true P (says Q) e λ p. says_in Q (f p)
+
+  -- The relation of each form.
+  abbrev pub PiAt : Rel → (Tm → Tm → Rel) → Tm → Tm → Type 0
+  PiAt R S f g = (a a' : Tm) → R a a' ≡ true → S a a' (tapp f a) (tapp g a') ≡ true
+
+  abbrev pub piR : Rel → (Tm → Tm → Rel) → Rel
+  piR R S f g = says (PiAt R S f g)
+
+  abbrev pub EndAt : Tm → Tm → Type 0
+  EndAt x y = (e : Bool) × Red x (tend e) × Red y (tend e)
+
+  abbrev pub dimR : Rel
+  dimR x y = says (EndAt x y)
+
+  abbrev pub CofAt : Tm → Tm → Type 0
+  CofAt x y = (b : Bool) × Cof x b × Cof y b
+
+  abbrev pub cofR : Rel
+  cofR x y = says (CofAt x y)
+
+  abbrev pub SubAt : Rel → Bool → Tm → Tm → Tm → Type 0
+  SubAt R b u x y = (R (touts x) (touts y) ≡ true) × (b ≡ true → R (touts x) u ≡ true)
+
+  abbrev pub subR : Rel → Bool → Tm → Rel
+  subR R b u x y = says (SubAt R b u x y)
+
+  abbrev pub noR : Rel
+  noR x y = false
+
+  -- `A` and `B` are one type, with this relation. `τ n` is that of `Type n`, and `F` that of all forms.
+  pub data IsTy (τ : ℕ → Rel) (F : Rel) (s : Stage) : Tm → Tm → Rel → Type 0 where
+    is_univ :
+        {A B : Tm} (m : ℕ) → allows s m → Red A (tuniv m) → Red B (tuniv m) → IsTy τ F s A B (τ m)
+    is_empty : {A B : Tm} → Red A tempty → Red B tempty → IsTy τ F s A B noR
+    is_pi : {A B A1 A2 B1 B2 : Tm} {R : Rel} {S : Tm → Tm → Rel}
+        → Red A (tpi A1 B1)
+        → Red B (tpi A2 B2)
+        → IsTy τ F s A1 A2 R
+        → ((a a' : Tm) → R a a' ≡ true → IsTy τ F s (fill B1 a) (fill B2 a') (S a a'))
+        → IsTy τ F s A B (piR R S)
+    is_dims : {A B : Tm} → forms s → Red A tdims → Red B tdims → IsTy τ F s A B dimR
+    is_cofs : {A B : Tm} → forms s → Red A tcofs → Red B tcofs → IsTy τ F s A B cofR
+    is_proof : {A B φ ψ : Tm} (b : Bool)
+        → forms s
+        → Red A (tproof φ)
+        → Red B (tproof ψ)
+        → Cof φ b
+        → Cof ψ b
+        → IsTy τ F s A B λ _ _. b
+    is_sub : {A B A1 A2 φ ψ u v : Tm} {R : Rel} (b : Bool)
+        → forms s
+        → Red A (tsub A1 φ u)
+        → Red B (tsub A2 ψ v)
+        → IsTy τ F s A1 A2 R
+        → Cof φ b
+        → Cof ψ b
+        → (b ≡ true → R u v ≡ true)
+        → IsTy τ F s A B (subR R b u)
+    is_sort : {A B : Tm} → sorts s → Red A tsort → Red B tsort → IsTy τ F s A B F
+    -- Any two ways to find that are the same.
+    squash : {A B : Tm} {R : Rel} (d e : IsTy τ F s A B R) → Path (IsTy τ F s A B R) d e

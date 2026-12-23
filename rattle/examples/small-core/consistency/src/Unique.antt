@@ -1,0 +1,425 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A type has one relation, however it was found, and that relation is symmetric and transitive.
+
+from Prim.Axiom use Lem
+from Prim.Native.Nat use ℕ
+from SmallCoreConsistency.Terms use
+    Tm, fill, tapp, tcofs, tdims, tempty, tend, touts, tpi, tproof, tsort, tsub, tuniv
+from SmallCoreConsistency.Types use
+    Cof, CofAt, EndAt, IsTy, Nice, PiAt, Red, Rel, Rel_set, Stage, SubAt, allows, app_red, bool_ext,
+    cofR, cof_back, cof_on, cof_same, dimR, end_same, forms, is_cofs, is_dims, is_empty, is_pi,
+    is_proof, is_sort, is_sub, is_univ, join_red, meet, nice_prop, noR, outs_red, piR, same_end,
+    says_in, says_map, says_true, sorts, squash, step, subR
+from std.Bool use Bool, true
+from std.Logic use ∥∥₁_elim
+from std.Option use none
+from std.Path use ap, fun_ext, refl, subst as over, sym, ◌∙◌, ◌≡◌
+
+mod _ (lem : Lem {0}) where
+  -- What is known of a derivation once the first type has been reduced.
+  abbrev pub Left : (τ : ℕ → Rel) (F : Rel) (s : Stage) → Tm → Tm → Rel → Type 0
+  Left τ F s (tuniv m) C R = allows s m × Red C (tuniv m) × (R ≡ τ m)
+  Left τ F s tempty C R = Red C tempty × (R ≡ noR lem)
+  Left τ F s (tpi A B) C R =
+      (A' B' : Tm) × (R' : Rel) × (S : Tm → Tm → Rel) × Red C (tpi A' B')
+      × IsTy lem τ F s A A' R'
+      × ((a a' : Tm) → R' a a' ≡ true → IsTy lem τ F s (fill B a) (fill B' a') (S a a'))
+      × (R ≡ piR lem R' S)
+  Left τ F s tdims C R = forms s × Red C tdims × (R ≡ dimR lem)
+  Left τ F s tcofs C R = forms s × Red C tcofs × (R ≡ cofR lem)
+  Left τ F s (tproof φ) C R =
+      (ψ : Tm) × (b : Bool) × forms s × Red C (tproof ψ) × Cof φ b × Cof ψ b × (R ≡ λ _ _. b)
+  Left τ F s (tsub A φ u) C R =
+      (A' ψ v : Tm) × (R' : Rel) × (b : Bool) × forms s
+      × Red C (tsub A' ψ v)
+      × IsTy lem τ F s A A' R'
+      × Cof φ b
+      × Cof ψ b
+      × (b ≡ true → R' u v ≡ true)
+      × (R ≡ subR lem R' b u)
+  Left τ F s tsort C R = sorts s × Red C tsort × (R ≡ F)
+  Left τ F s _ C R = ⊥
+
+  pub at_left : {τ : ℕ → Rel} {F : Rel} {s : Stage} {A C v : Tm} {R : Rel}
+      → IsTy lem τ F s A C R
+      → Red A v
+      → step v ≡ none
+      → ∥ Left τ F s v C R ∥₁
+  at_left {τ} {F} {s} {C} (is_univ m a r q) e h =
+      ∣ over (λ x. Left τ F s x C _) (same_end refl h r e) (a, q, refl) ∣₁
+  at_left {τ} {F} {s} {C} (is_empty r q) e h =
+      ∣ over (λ x. Left τ F s x C _) (same_end refl h r e) (q, refl) ∣₁
+  at_left {τ} {F} {s} {C} (is_pi r q d f) e h =
+      ∣ over (λ x. Left τ F s x C _) (same_end refl h r e) (_, _, _, _, q, d, f, refl) ∣₁
+  at_left {τ} {F} {s} {C} (is_dims a r q) e h =
+      ∣ over (λ x. Left τ F s x C _) (same_end refl h r e) (a, q, refl) ∣₁
+  at_left {τ} {F} {s} {C} (is_cofs a r q) e h =
+      ∣ over (λ x. Left τ F s x C _) (same_end refl h r e) (a, q, refl) ∣₁
+  at_left {τ} {F} {s} {C} (is_proof b a r q c d) e h =
+      ∣ over (λ x. Left τ F s x C _) (same_end refl h r e) (_, b, a, q, c, d, refl) ∣₁
+  at_left {τ} {F} {s} {C} (is_sub b a r q d c k w) e h =
+      ∣ over (λ x. Left τ F s x C _) (same_end refl h r e)
+        (_, _, _, _, b, a, q, d, c, k, w, refl) ∣₁
+  at_left {τ} {F} {s} {C} (is_sort a r q) e h =
+      ∣ over (λ x. Left τ F s x C _) (same_end refl h r e) (a, q, refl) ∣₁
+  at_left (squash d d' i) e h = squash₁ (at_left d e h) (at_left d' e h) i
+
+  -- What is known of a derivation once the second type has been reduced.
+  abbrev pub Right : (τ : ℕ → Rel) (F : Rel) (s : Stage) → Tm → Tm → Rel → Type 0
+  Right τ F s (tuniv m) C R = allows s m × Red C (tuniv m) × (R ≡ τ m)
+  Right τ F s tempty C R = Red C tempty × (R ≡ noR lem)
+  Right τ F s (tpi A B) C R =
+      (A' B' : Tm) × (R' : Rel) × (S : Tm → Tm → Rel) × Red C (tpi A' B')
+      × IsTy lem τ F s A' A R'
+      × ((a a' : Tm) → R' a a' ≡ true → IsTy lem τ F s (fill B' a) (fill B a') (S a a'))
+      × (R ≡ piR lem R' S)
+  Right τ F s tdims C R = forms s × Red C tdims × (R ≡ dimR lem)
+  Right τ F s tcofs C R = forms s × Red C tcofs × (R ≡ cofR lem)
+  Right τ F s (tproof φ) C R =
+      (ψ : Tm) × (b : Bool) × forms s × Red C (tproof ψ) × Cof φ b × Cof ψ b × (R ≡ λ _ _. b)
+  Right τ F s (tsub A φ u) C R =
+      (A' ψ v : Tm) × (R' : Rel) × (b : Bool) × forms s
+      × Red C (tsub A' ψ v)
+      × IsTy lem τ F s A' A R'
+      × Cof φ b
+      × Cof ψ b
+      × (b ≡ true → R' v u ≡ true)
+      × (R ≡ subR lem R' b v)
+  Right τ F s tsort C R = sorts s × Red C tsort × (R ≡ F)
+  Right τ F s _ C R = ⊥
+
+  pub at_right : {τ : ℕ → Rel} {F : Rel} {s : Stage} {A C v : Tm} {R : Rel}
+      → IsTy lem τ F s C A R
+      → Red A v
+      → step v ≡ none
+      → ∥ Right τ F s v C R ∥₁
+  at_right {τ} {F} {s} {C} (is_univ m a q r) e h =
+      ∣ over (λ x. Right τ F s x C _) (same_end refl h r e) (a, q, refl) ∣₁
+  at_right {τ} {F} {s} {C} (is_empty q r) e h =
+      ∣ over (λ x. Right τ F s x C _) (same_end refl h r e) (q, refl) ∣₁
+  at_right {τ} {F} {s} {C} (is_pi q r d f) e h =
+      ∣ over (λ x. Right τ F s x C _) (same_end refl h r e) (_, _, _, _, q, d, f, refl) ∣₁
+  at_right {τ} {F} {s} {C} (is_dims a q r) e h =
+      ∣ over (λ x. Right τ F s x C _) (same_end refl h r e) (a, q, refl) ∣₁
+  at_right {τ} {F} {s} {C} (is_cofs a q r) e h =
+      ∣ over (λ x. Right τ F s x C _) (same_end refl h r e) (a, q, refl) ∣₁
+  at_right {τ} {F} {s} {C} (is_proof b a q r d c) e h =
+      ∣ over (λ x. Right τ F s x C _) (same_end refl h r e) (_, b, a, q, c, d, refl) ∣₁
+  at_right {τ} {F} {s} {C} (is_sub b a q r d k c w) e h =
+      ∣ over (λ x. Right τ F s x C _) (same_end refl h r e)
+        (_, _, _, _, b, a, q, d, c, k, w, refl) ∣₁
+  at_right {τ} {F} {s} {C} (is_sort a q r) e h =
+      ∣ over (λ x. Right τ F s x C _) (same_end refl h r e) (a, q, refl) ∣₁
+  at_right (squash d d' i) e h = squash₁ (at_right d e h) (at_right d' e h) i
+
+  pub pi_out : (R : Rel) (S : Tm → Tm → Rel) (f g : Tm) → piR lem R S f g ≡ true → PiAt lem R S f g
+  pi_out R S f g e a a' r =
+      says_true lem (PiAt lem R S f g) (S a a' (tapp f a) (tapp g a')) e λ h. h a a' r
+
+  pub sub_out : (R : Rel) (b : Bool) (u x y : Tm) → subR lem R b u x y ≡ true → SubAt lem R b u x y
+  sub_out R b u x y e = (says_true lem (SubAt lem R b u x y) (R (touts x) (touts y)) e λ h. h.0,
+      λ p. says_true lem (SubAt lem R b u x y) (R (touts x) u) e λ h. h.1 p)
+
+  no_nice : Nice (noR lem)
+  no_nice = record {
+    turn = λ x y p. p;
+    then = λ x y z p q. p;
+    back = λ x x' y r p. p;
+    on = λ x x' y r p. p;
+  }
+
+  flat_nice : (b : Bool) → Nice λ _ _. b
+  flat_nice b = record {
+    turn = λ x y p. p;
+    then = λ x y z p q. p;
+    back = λ x x' y r p. p;
+    on = λ x x' y r p. p;
+  }
+
+  dim_nice : Nice (dimR lem)
+  dim_nice = record {
+    turn = λ x y. says_map lem (EndAt lem x y) (EndAt lem y x) λ h. (h.0, h.2, h.1);
+    then = λ x y z p q. says_true lem (EndAt lem x y) (dimR lem x z) p λ h.
+        says_true lem (EndAt lem y z) (dimR lem x z) q λ k.
+          says_in lem (EndAt lem x z) (h.0, h.1, over (λ e. Red z (tend e)) (end_same k.1 h.2) k.2);
+    back =
+        λ x x' y r. says_map lem (EndAt lem x' y) (EndAt lem x y) λ h. (h.0, join_red r h.1, h.2);
+    on = λ x x' y r. says_map lem (EndAt lem x y) (EndAt lem x' y) λ h. (h.0, meet refl h.1 r, h.2);
+  }
+
+  cof_nice : Nice (cofR lem)
+  cof_nice = record {
+    turn = λ x y. says_map lem (CofAt lem x y) (CofAt lem y x) λ h. (h.0, h.2, h.1);
+    then = λ x y z p q. says_true lem (CofAt lem x y) (cofR lem x z) p λ h.
+        says_true lem (CofAt lem y z) (cofR lem x z) q
+          λ k. says_in lem (CofAt lem x z) (h.0, h.1, over (Cof z) (cof_same k.1 h.2) k.2);
+    back =
+        λ x x' y r. says_map lem (CofAt lem x' y) (CofAt lem x y) λ h. (h.0, cof_back r h.1, h.2);
+    on = λ x x' y r. says_map lem (CofAt lem x y) (CofAt lem x' y) λ h. (h.0, cof_on r h.1, h.2);
+  }
+
+  sub_nice : (R : Rel) (b : Bool) (u : Tm) → Nice R → Nice (subR lem R b u)
+  sub_nice R b u n = record {
+    turn = λ x y e.
+        let h : SubAt lem R b u x y = sub_out R b u x y e in
+        says_in lem (SubAt lem R b u y x)
+          (n.turn _ _ h.0, λ p. n.then _ _ _ (n.turn _ _ h.0) (h.1 p));
+    then = λ x y z e e'.
+        let h : SubAt lem R b u x y = sub_out R b u x y e in
+        let k : SubAt lem R b u y z = sub_out R b u y z e' in
+        says_in lem (SubAt lem R b u x z) (n.then _ _ _ h.0 k.0, h.1);
+    back = λ x x' y r e.
+        let h : SubAt lem R b u x' y = sub_out R b u x' y e in
+        says_in lem (SubAt lem R b u x y)
+          (n.back _ _ _ (outs_red r) h.0, λ p. n.back _ _ _ (outs_red r) (h.1 p));
+    on = λ x x' y r e.
+        let h : SubAt lem R b u x y = sub_out R b u x y e in
+        says_in lem (SubAt lem R b u x' y)
+          (n.on _ _ _ (outs_red r) h.0, λ p. n.on _ _ _ (outs_red r) (h.1 p));
+  }
+
+  pub left_same : {R : Rel} → Nice R → {x y : Tm} → R x y ≡ true → R x x ≡ true
+  left_same n {x} {y} p = n.then x y x p (n.turn x y p)
+
+  pub right_same : {R : Rel} → Nice R → {x y : Tm} → R x y ≡ true → R y y ≡ true
+  right_same n {x} {y} p = n.then y x y (n.turn x y p) p
+
+  -- A family over a type: each pair of equal arguments has a relation, which either one of them fixes.
+  pi_nice : (R : Rel) (S : Tm → Tm → Rel)
+      → Nice R
+      → ((a a' : Tm) → R a a' ≡ true → Nice (S a a'))
+      → ((a a' b : Tm) → R a a' ≡ true → R a b ≡ true → S a a' ≡ S a b)
+      → ((a a' b : Tm) → R a a' ≡ true → R b a' ≡ true → S a a' ≡ S b a')
+      → Nice (piR lem R S)
+  pi_nice R S n k l r = record {
+    turn = λ f g e. says_in lem (PiAt lem R S g f) λ a a' p. (k a a' p).turn _ _ (
+        over (λ T. T (tapp f a') (tapp g a) ≡ true)
+          (r a' a a (n.turn _ _ p) (left_same n p) ∙ l a a a' (left_same n p) p)
+          (pi_out R S f g e a' a (n.turn _ _ p)));
+    then = λ f g h e e'. says_in lem (PiAt lem R S f h) λ a a' p.
+        (k a a' p).then _ _ _ (pi_out R S f g e a a' p) (
+          over (λ T. T (tapp g a') (tapp h a') ≡ true) (r a' a' a (right_same n p) p)
+            (pi_out R S g h e' a' a' (right_same n p)));
+    back = λ f f' g q e.
+        says_in lem (PiAt lem R S f g)
+          λ a a' p. (k a a' p).back _ _ _ (app_red a q) (pi_out R S f' g e a a' p);
+    on = λ f f' g q e.
+        says_in lem (PiAt lem R S f' g)
+          λ a a' p. (k a a' p).on _ _ _ (app_red a q) (pi_out R S f g e a a' p);
+  }
+
+  pub pi_ext : {R R' : Rel} {S S' : Tm → Tm → Rel}
+      → R ≡ R'
+      → ((a a' : Tm) → R a a' ≡ true → S a a' ≡ S' a a')
+      → piR lem R S ≡ piR lem R' S'
+  pi_ext {R} {R'} {S} {S'} p q = fun_ext λ f. fun_ext λ g.
+      bool_ext _ _
+        (says_map lem (PiAt lem R S f g) (PiAt lem R' S' f g) λ h a a' r.
+          let r' : R a a' ≡ true = over (λ T. T a a' ≡ true) (sym p) r in
+          over (λ T. T (tapp f a) (tapp g a') ≡ true) (q a a' r') (h a a' r'))
+        (says_map lem (PiAt lem R' S' f g) (PiAt lem R S f g) λ h a a' r.
+          over (λ T. T (tapp f a) (tapp g a') ≡ true) (sym (q a a' r))
+            (h a a' (over (λ T. T a a' ≡ true) p r)))
+
+  pub sub_ext : {R : Rel} {b : Bool} {u v : Tm}
+      → Nice R
+      → (b ≡ true → R u v ≡ true)
+      → subR lem R b u ≡ subR lem R b v
+  sub_ext {R} {b} {u} {v} n q = fun_ext λ x. fun_ext λ y.
+      bool_ext _ _
+        (says_map lem (SubAt lem R b u x y) (SubAt lem R b v x y)
+          λ h. (h.0, λ p. n.then _ _ _ (h.1 p) (q p)))
+        (says_map lem (SubAt lem R b v x y) (SubAt lem R b u x y)
+          λ h. (h.0, λ p. n.then _ _ _ (h.1 p) (n.turn _ _ (q p))))
+
+  -- What is proved of each type at once.
+  abbrev pub Known : (τ : ℕ → Rel) (F : Rel) → Tm → Tm → Rel → Type 0
+  Known τ F A B R =
+      Nice R
+      × ((s : Stage) (C : Tm) (R' : Rel) → IsTy lem τ F s A C R' → R ≡ R')
+      × ((s : Stage) (C : Tm) (R' : Rel) → IsTy lem τ F s C B R' → R ≡ R')
+
+  known_prop : {τ : ℕ → Rel} {F : Rel} {A B : Tm} {R : Rel} → IsProp (Known τ F A B R)
+  known_prop {R} u v = λ i. (nice_prop u.0 v.0 i,
+      λ s C R' d. Rel_set R R' (u.1 s C R' d) (v.1 s C R' d) i,
+      λ s C R' d. Rel_set R R' (u.2 s C R' d) (v.2 s C R' d) i)
+
+  known_pi :
+      {τ : ℕ → Rel} {F : Rel} {s : Stage} {A B A1 A2 B1 B2 : Tm} {R : Rel} {S : Tm → Tm → Rel}
+      → Red A (tpi A1 B1)
+      → Red B (tpi A2 B2)
+      → ((a a' : Tm) → R a a' ≡ true → IsTy lem τ F s (fill B1 a) (fill B2 a') (S a a'))
+      → Known τ F A1 A2 R
+      → ((a a' : Tm) → R a a' ≡ true → Known τ F (fill B1 a) (fill B2 a') (S a a'))
+      → Known τ F A B (piR lem R S)
+  known_pi {R} {S} r q g i j =
+      (pi_nice R S i.0 (λ a a' p. (j a a' p).0) (λ a a' b p p'. (j a a' p).1 _ _ _ (g a b p'))
+          λ a a' b p p'. (j a a' p).2 _ _ _ (g b a' p'),
+        λ _ _ _ e. ∥∥₁_elim (at_left e r refl) (Rel_set _ _) λ h.
+          pi_ext (i.1 _ _ _ h.5)
+            (λ a a' p. (j a a' p).1 _ _ _ (h.6 a a' (over (λ T. T a a' ≡ true) (i.1 _ _ _ h.5) p)))
+          ∙ sym h.7,
+        λ _ _ _ e. ∥∥₁_elim (at_right e q refl) (Rel_set _ _) λ h.
+          pi_ext (i.2 _ _ _ h.5)
+            (λ a a' p. (j a a' p).2 _ _ _ (h.6 a a' (over (λ T. T a a' ≡ true) (i.2 _ _ _ h.5) p)))
+          ∙ sym h.7)
+
+  known_sub : {τ : ℕ → Rel} {F : Rel} {A B A1 A2 φ ψ u v : Tm} {R : Rel} (b : Bool)
+      → Red A (tsub A1 φ u)
+      → Red B (tsub A2 ψ v)
+      → Cof φ b
+      → Cof ψ b
+      → (b ≡ true → R u v ≡ true)
+      → Known τ F A1 A2 R
+      → Known τ F A B (subR lem R b u)
+  known_sub {u} {v} {R} b r q c d w i = (sub_nice R b _ i.0,
+      λ _ _ _ e.
+        ∥∥₁_elim (at_left e r refl) (Rel_set _ _)
+          λ h. (λ k. subR lem (i.1 _ _ _ h.7 k) (cof_same c h.8 k) u) ∙ sym h.11,
+      λ _ _ _ e. ∥∥₁_elim (at_right e q refl) (Rel_set _ _) λ h.
+        sub_ext i.0 (λ p. (i.0).then _ _ _ (w p) (
+          (i.0).turn _ _
+            (over (λ T. T h.2 v ≡ true) (sym (i.2 _ _ _ h.7)) (h.10 (sym (cof_same d h.8) ∙ p)))))
+        ∙ (λ k. subR lem (i.2 _ _ _ h.7 k) (cof_same d h.8 k) h.2)
+        ∙ sym h.11)
+
+  pub known : {τ : ℕ → Rel} {F : Rel}
+      → ((m : ℕ) → Nice (τ m))
+      → Nice F
+      → {s : Stage} {A B : Tm} {R : Rel} → IsTy lem τ F s A B R
+      → Known τ F A B R
+  known t f (is_univ m a r q) = (t m,
+      λ _ _ _ d. ∥∥₁_elim (at_left d r refl) (Rel_set _ _) λ h. sym h.2,
+      λ _ _ _ d. ∥∥₁_elim (at_right d q refl) (Rel_set _ _) λ h. sym h.2)
+  known t f (is_empty r q) = (no_nice,
+      λ _ _ _ d. ∥∥₁_elim (at_left d r refl) (Rel_set _ _) λ h. sym h.1,
+      λ _ _ _ d. ∥∥₁_elim (at_right d q refl) (Rel_set _ _) λ h. sym h.1)
+  known t f (is_dims a r q) = (dim_nice,
+      λ _ _ _ d. ∥∥₁_elim (at_left d r refl) (Rel_set _ _) λ h. sym h.2,
+      λ _ _ _ d. ∥∥₁_elim (at_right d q refl) (Rel_set _ _) λ h. sym h.2)
+  known t f (is_cofs a r q) = (cof_nice,
+      λ _ _ _ d. ∥∥₁_elim (at_left d r refl) (Rel_set _ _) λ h. sym h.2,
+      λ _ _ _ d. ∥∥₁_elim (at_right d q refl) (Rel_set _ _) λ h. sym h.2)
+  known t f (is_sort a r q) = (f, λ _ _ _ d. ∥∥₁_elim (at_left d r refl) (Rel_set _ _) λ h. sym h.2,
+      λ _ _ _ d. ∥∥₁_elim (at_right d q refl) (Rel_set _ _) λ h. sym h.2)
+  known t f (is_proof b a r q c d) = (flat_nice b,
+      λ _ _ _ e.
+        ∥∥₁_elim (at_left e r refl) (Rel_set _ _) λ h. ap (λ x _ _. x) (cof_same c h.4) ∙ sym h.6,
+      λ _ _ _ e.
+        ∥∥₁_elim (at_right e q refl) (Rel_set _ _) λ h. ap (λ x _ _. x) (cof_same d h.4) ∙ sym h.6)
+  known t f (is_pi r q d g) = known_pi r q g (known t f d) λ a a' p. known t f (g a a' p)
+  known t f (is_sub b a r q d c k w) = known_sub b r q c k w (known t f d)
+  known t f (squash d e i) = known_prop (known t f d) (known t f e) i
+
+  pub with_rel : {τ : ℕ → Rel} {F : Rel} {s : Stage} {A B : Tm} {R R' : Rel}
+      → R ≡ R'
+      → IsTy lem τ F s A B R
+      → IsTy lem τ F s A B R'
+  with_rel {τ} {F} {s} {A} {B} p = over (λ T. IsTy lem τ F s A B T) p
+
+  -- Equality of types goes both ways, and on.
+  pub turn_ty : {τ : ℕ → Rel} {F : Rel}
+      → ((m : ℕ) → Nice (τ m))
+      → Nice F
+      → {s : Stage} {A B : Tm} {R : Rel} → IsTy lem τ F s A B R
+      → IsTy lem τ F s B A R
+  turn_ty t f (is_univ m a r q) = is_univ m a q r
+  turn_ty t f (is_empty r q) = is_empty q r
+  turn_ty t f (is_dims a r q) = is_dims a q r
+  turn_ty t f (is_cofs a r q) = is_cofs a q r
+  turn_ty t f (is_sort a r q) = is_sort a q r
+  turn_ty t f (is_proof b a r q c d) = is_proof b a q r d c
+  turn_ty {τ} {F} t f (is_pi {R} {S} r q d g) = is_pi q r (turn_ty t f d) λ a a' p.
+      let n : Nice R = (known t f d).0 in
+      let p' : R a' a ≡ true = n.turn _ _ p in
+      with_rel
+        ((known t f (g a' a p')).1 _ _ _ (g a' a' (left_same n p'))
+          ∙ (known t f (g a' a' (left_same n p'))).2 _ _ _ (g a a' p))
+        (turn_ty t f (g a' a p'))
+  turn_ty {τ} {F} t f {s} {A} {B} (is_sub {u} {v} {R} b a r q d c k w) =
+      let n : Nice R = (known t f d).0 in
+      over (λ T. IsTy lem τ F s B A T) (sub_ext n λ p. n.turn _ _ (w p))
+        (is_sub b a q r (turn_ty t f d) k c λ p. n.turn _ _ (w p))
+  turn_ty t f (squash d e i) = squash (turn_ty t f d) (turn_ty t f e) i
+
+  pub known_across : {τ : ℕ → Rel} {F : Rel}
+      → ((m : ℕ) → Nice (τ m))
+      → Nice F
+      → {s : Stage} {A B C : Tm} {R R' : Rel} → IsTy lem τ F s A B R
+      → IsTy lem τ F s B C R'
+      → R ≡ R'
+  known_across t f d e = (known t f d).2 _ _ _ (turn_ty t f e)
+
+  pub glue : {τ : ℕ → Rel} {F : Rel}
+      → ((m : ℕ) → Nice (τ m))
+      → Nice F
+      → {s : Stage} {A B C : Tm} {R R' : Rel} → IsTy lem τ F s A B R
+      → IsTy lem τ F s B C R'
+      → IsTy lem τ F s A C R
+  glue t f (is_univ m a r q) e = ∥∥₁_elim (at_left e q refl) squash λ h. is_univ m a r h.1
+  glue t f (is_empty r q) e = ∥∥₁_elim (at_left e q refl) squash λ h. is_empty r h.0
+  glue t f (is_dims a r q) e = ∥∥₁_elim (at_left e q refl) squash λ h. is_dims a r h.1
+  glue t f (is_cofs a r q) e = ∥∥₁_elim (at_left e q refl) squash λ h. is_cofs a r h.1
+  glue t f (is_sort a r q) e = ∥∥₁_elim (at_left e q refl) squash λ h. is_sort a r h.1
+  glue t f (is_proof b a r q c d) e =
+      ∥∥₁_elim (at_left e q refl) squash
+        λ h. is_proof b a r h.3 c (over (Cof h.0) (cof_same h.4 d) h.5)
+  glue t f (is_pi {R} {S} r q d g) e = ∥∥₁_elim (at_left e q refl) squash λ h.
+      is_pi r h.4 (glue t f d h.5) λ a a' p. glue t f (g a a' p) (
+        h.6 a' a'
+          (over (λ T. T a' a' ≡ true) (known_across t f d h.5) (right_same ((known t f d).0) p)))
+  glue t f (is_sub {u} {v} {R} b a r q d c k w) e = ∥∥₁_elim (at_left e q refl) squash λ h.
+      is_sub b a r h.6 (glue t f d h.7) c (over (Cof h.1) (cof_same h.8 k) h.9) λ p.
+        ((known t f d).0).then _ _ _ (w p)
+          (over (λ T. T v h.2 ≡ true) (sym (known_across t f d h.7)) (h.10 (cof_same h.8 k ∙ p)))
+  glue t f (squash d d' i) e = squash (glue t f d e) (glue t f d' e) i
+
+  -- From one family of universes to another that agrees with it where it is used.
+  pub widen : {τ τ' : ℕ → Rel} {F F' : Rel} {s s' : Stage}
+      → ((m : ℕ) → allows s m → allows s' m × (τ m ≡ τ' m))
+      → (forms s → forms s')
+      → (sorts s → sorts s' × (F ≡ F'))
+      → {A B : Tm} {R : Rel} → IsTy lem τ F s A B R
+      → IsTy lem τ' F' s' A B R
+  widen {τ'} {F'} {s'} x y z {A} {B} (is_univ m a r q) =
+      over (λ T. IsTy lem τ' F' s' A B T) (sym ((x m a).1)) (is_univ m ((x m a).0) r q)
+  widen x y z (is_empty r q) = is_empty r q
+  widen x y z (is_dims a r q) = is_dims (y a) r q
+  widen x y z (is_cofs a r q) = is_cofs (y a) r q
+  widen {τ'} {F'} {s'} x y z {A} {B} (is_sort a r q) =
+      over (λ T. IsTy lem τ' F' s' A B T) (sym ((z a).1)) (is_sort ((z a).0) r q)
+  widen x y z (is_proof b a r q c d) = is_proof b (y a) r q c d
+  widen x y z (is_pi r q d g) = is_pi r q (widen x y z d) λ a a' p. widen x y z (g a a' p)
+  widen x y z (is_sub b a r q d c k w) = is_sub b (y a) r q (widen x y z d) c k w
+  widen x y z (squash d e i) = squash (widen x y z d) (widen x y z e) i
+
+  -- A type may be reduced, or be what reduces to one.
+  pub ty_back : {τ : ℕ → Rel} {F : Rel} {s : Stage} {A A' B : Tm} {R : Rel}
+      → Red A A'
+      → IsTy lem τ F s A' B R
+      → IsTy lem τ F s A B R
+  ty_back p (is_univ m a r q) = is_univ m a (join_red p r) q
+  ty_back p (is_empty r q) = is_empty (join_red p r) q
+  ty_back p (is_dims a r q) = is_dims a (join_red p r) q
+  ty_back p (is_cofs a r q) = is_cofs a (join_red p r) q
+  ty_back p (is_sort a r q) = is_sort a (join_red p r) q
+  ty_back p (is_proof b a r q c d) = is_proof b a (join_red p r) q c d
+  ty_back p (is_pi r q d g) = is_pi (join_red p r) q d g
+  ty_back p (is_sub b a r q d c k w) = is_sub b a (join_red p r) q d c k w
+  ty_back p (squash d e i) = squash (ty_back p d) (ty_back p e) i
+
+  pub ty_on : {τ : ℕ → Rel} {F : Rel} {s : Stage} {A A' B : Tm} {R : Rel}
+      → Red A A'
+      → IsTy lem τ F s A B R
+      → IsTy lem τ F s A' B R
+  ty_on p (is_univ m a r q) = is_univ m a (meet refl r p) q
+  ty_on p (is_empty r q) = is_empty (meet refl r p) q
+  ty_on p (is_dims a r q) = is_dims a (meet refl r p) q
+  ty_on p (is_cofs a r q) = is_cofs a (meet refl r p) q
+  ty_on p (is_sort a r q) = is_sort a (meet refl r p) q
+  ty_on p (is_proof b a r q c d) = is_proof b a (meet refl r p) q c d
+  ty_on p (is_pi r q d g) = is_pi (meet refl r p) q d g
+  ty_on p (is_sub b a r q d c k w) = is_sub b a (meet refl r p) q d c k w
+  ty_on p (squash d e i) = squash (ty_on p d) (ty_on p e) i

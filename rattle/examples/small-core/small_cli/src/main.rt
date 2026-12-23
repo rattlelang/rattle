@@ -1,0 +1,49 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! `small FILE [all]`: how many of an export's definitions the small core accepts. `small FILE as OTHER` offers the
+//! proofs of the first file's items as proofs of the second's, which has to fail wherever they differ.
+
+use small_search::{check_as, offer_open};
+use std::{env, fs};
+
+#[unconfined]
+fn main() -> u8 {
+    let Some(path) = env::args().nth(1) else {
+        eprintln!("usage: small FILE [all]");
+        return 2;
+    };
+    if path == "open" {
+        println!("{}", match offer_open() {
+            Some(true) => "accepted",
+            Some(false) => "refused",
+            None => "no offer",
+        });
+        return 0;
+    }
+    let Ok(bytes) = fs::read(&path) else {
+        eprintln!("can't read {}", path);
+        return 2;
+    };
+    let said = match env::args().nth(3) {
+        Some(other) => fs::read(&other).ok(),
+        None => fs::read(&path).ok(),
+    };
+    let Some(said) = said else {
+        eprintln!("can't read the other file");
+        return 2;
+    };
+    let Some(answer) = check_as(bytes.as_slice(), said.as_slice(), 2000000) else {
+        println!("the file is malformed");
+        return 1;
+    };
+    if env::args().nth(2).is_some() {
+        let mut i = 0;
+        for it in answer.accepted.iter() {
+            println!("{} {} {}", i, if *it { "accepted" } else { "no" }, answer.steps[i]);
+            i += 1;
+        }
+    }
+    println!("accepted {} of {}", answer.count, answer.accepted.len());
+    0
+}

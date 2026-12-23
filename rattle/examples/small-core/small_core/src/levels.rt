@@ -1,0 +1,166 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A clause sees a level as its value at each choice of the parameters.
+
+use std::marker::Model;
+use std::rc::Rc;
+
+#[derive(Drop)]
+pub enum Level {
+    Number(u32),
+    Parameter(u32),
+    Next(Rc<Level>),
+    Join(Rc<Level>, Rc<Level>),
+    Inst(Rc<Level>, Rc<Levels>),
+}
+
+impl Model for Level {
+    ghost Value = { specs.Level };
+    ghost Number = { specs.number };
+    ghost Parameter = { specs.parameter };
+    ghost Next = { specs.next };
+    ghost Join = { specs.join };
+    ghost Inst = { λ l ls. specs.level_inst ls l };
+}
+
+#[derive(Drop)]
+pub enum Levels {
+    Empty,
+    More(Rc<Level>, Rc<Levels>),
+}
+
+impl Model for Levels {
+    ghost Value = { List specs.Level };
+    ghost Empty = { [] };
+    ghost More = { λ l rest. l ∷ rest };
+}
+
+/// The maximum of a number and of parameters with what is added to each, in the parameters' order.
+#[derive(Drop)]
+enum Sum {
+    Number(u32),
+    Plus(u32, u32, Rc<Sum>),
+}
+
+impl Model for Sum {
+    ghost Value = { specs.Level };
+    ghost Number = { specs.number };
+    ghost Plus = { specs.plus };
+}
+
+fn level_at(ls: &Levels, n: u32) -> Rc<Level>
+    ensures { result ≡ specs.level_at ls.now n }
+{
+    match ls {
+        Levels::Empty => Rc::new(Level::Number(0)),
+        Levels::More(l, rest) => if n == 0 { l.clone() } else { level_at(rest, n - 1) },
+    }
+}
+
+fn raised(sum: &Sum, n: u32) -> Option<Rc<Sum>>
+    ensures { elim result [ Some it ↦ it ≡ specs.raised n sum.now | None ↦ ⊤ ] }
+{
+    Some(Rc::new(match sum {
+        Sum::Number(m) => Sum::Number(m.checked_add(n)?),
+        Sum::Plus(p, offset, rest) => Sum::Plus(*p, offset.checked_add(n)?, raised(rest, n)?),
+    }))
+}
+
+fn joined(left: &Rc<Sum>, right: &Rc<Sum>) -> Rc<Sum>
+    ensures { result ≡ specs.join left.now right.now }
+{
+    match (&**left, &**right) {
+        (Sum::Number(m), Sum::Number(n)) => if *m < *n { right.clone() } else { left.clone() },
+        (Sum::Number(_), Sum::Plus(p, offset, rest)) => Rc::new(Sum::Plus(*p, *offset, joined(left, rest))),
+        (Sum::Plus(p, offset, rest), Sum::Number(_)) => Rc::new(Sum::Plus(*p, *offset, joined(rest, right))),
+        (Sum::Plus(p, m, one), Sum::Plus(q, n, other)) => {
+            if *p < *q {
+                Rc::new(Sum::Plus(*p, *m, joined(one, right)))
+            } else if *q < *p {
+                Rc::new(Sum::Plus(*q, *n, joined(left, other)))
+            } else {
+                let more = if *m < *n { *n } else { *m };
+                Rc::new(Sum::Plus(*p, more, joined(one, other)))
+            }
+        }
+    }
+}
+
+/// Puts a level for each parameter.
+fn placed(sum: &Sum, ls: &Levels) -> Option<Rc<Sum>>
+    ensures { elim result [ Some it ↦ it ≡ specs.level_inst ls.now sum.now | None ↦ ⊤ ] }
+{
+    match sum {
+        Sum::Number(n) => Some(Rc::new(Sum::Number(*n))),
+        Sum::Plus(p, offset, rest) => {
+            let first = raised(&*sum_of(&*level_at(ls, *p))?, *offset)?;
+            Some(joined(&first, &placed(rest, ls)?))
+        }
+    }
+}
+
+fn sum_of(l: &Level) -> Option<Rc<Sum>>
+    ensures { elim result [ Some it ↦ it ≡ l.now | None ↦ ⊤ ] }
+{
+    match l {
+        Level::Number(n) => Some(Rc::new(Sum::Number(*n))),
+        Level::Parameter(p) => Some(Rc::new(Sum::Plus(*p, 0, Rc::new(Sum::Number(0))))),
+        Level::Next(l) => raised(&*sum_of(l)?, 1),
+        Level::Join(l, m) => Some(joined(&sum_of(l)?, &sum_of(m)?)),
+        Level::Inst(l, ls) => placed(&*sum_of(l)?, ls),
+    }
+}
+
+/// Raises the number to all that is added to a parameter, since that changes no value.
+fn filled(sum: &Sum, least: u32) -> Rc<Sum>
+    ensures { result ≡ specs.join sum.now (specs.number least) }
+{
+    Rc::new(match sum {
+        Sum::Number(n) => Sum::Number(if *n < least { least } else { *n }),
+        Sum::Plus(p, offset, rest) => {
+            Sum::Plus(*p, *offset, filled(rest, if *offset < least { least } else { *offset }))
+        }
+    })
+}
+
+fn is_same_sum(left: &Sum, right: &Sum) -> bool
+    ensures { result ≡ true → left.now ≡ right.now }
+{
+    match (left, right) {
+        (Sum::Number(m), Sum::Number(n)) => *m == *n,
+        (Sum::Plus(p, m, one), Sum::Plus(q, n, other)) => *p == *q && *m == *n && is_same_sum(one, other),
+        _ => false,
+    }
+}
+
+pub fn is_same_level(left: &Rc<Level>, right: &Rc<Level>) -> bool
+    ensures { result ≡ true → left.now ≡ right.now }
+{
+    if Rc::ptr_eq(left, right) {
+        return true;
+    }
+    match (sum_of(left), sum_of(right)) {
+        (Some(one), Some(other)) => is_same_sum(&*filled(&*one, 0), &*filled(&*other, 0)),
+        _ => false,
+    }
+}
+
+pub fn are_same_levels(left: &Rc<Levels>, right: &Rc<Levels>) -> bool
+    ensures { result ≡ true → left.now ≡ right.now }
+{
+    Rc::ptr_eq(left, right) || match (&**left, &**right) {
+        (Levels::Empty, Levels::Empty) => true,
+        (Levels::More(l, one), Levels::More(m, other)) => is_same_level(l, m) && are_same_levels(one, other),
+        _ => false,
+    }
+}
+
+pub fn levels_inst(ls: &Rc<Levels>, all: &Levels) -> Rc<Levels>
+    ensures { result ≡ specs.levels_inst ls.now all.now }
+{
+    Rc::new(match all {
+        Levels::Empty => Levels::Empty,
+        Levels::More(l, rest) => Levels::More(Rc::new(Level::Inst(l.clone(), ls.clone())), levels_inst(ls, rest)),
+    })
+}
