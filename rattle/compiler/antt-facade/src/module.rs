@@ -251,7 +251,7 @@ impl Module {
     ///
     /// So in a pattern, an item without its `c.` is a variable and matches anything. That is usually
     /// refused for a constructor or a `pattern abbrev`. A renamed constructor or a plain definition is
-    /// refused only if its name is in capitals.
+    /// refused only if its name looks like a constant, such as `MAX_LEN`, or a sum, such as `n+1`.
     pub fn use_module(&mut self, module: Path) {
         self.imports.entry(module.clone()).or_default();
         self.used.push(module);
