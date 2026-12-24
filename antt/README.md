@@ -97,7 +97,7 @@ The [automatic checks](../docs/ci.md) run the same tests on Linux, and on a Mac 
 - Two tests exercise imports on case-insensitive filesystems and invalid filenames. A third checks that a session doesn't open where the parts of an earlier run can't be moved away. To shorten compilation, the script builds `antt-elab` without optimization only for these three tests.
 - Regression tests for rows of the [soundness record](docs/soundness-record.md): one command-line test of unreadable module texts, and five whole test files of `antt-elab` on operator fixities and unreadable module paths.
 
-Three other stream tests need cache files that the current macOS build does not produce. This selection leaves cache reuse and invalidation open. It does not build the Rattle compiler or establish native macOS support.
+Three other tests of streams that cannot be written are left out. Two of them open `/dev/full`, which macOS lacks. This selection leaves cache reuse and invalidation open; the next section checks those. It does not build the Rattle compiler or establish native macOS support.
 
 ### Check what a second build reuses
 
@@ -150,6 +150,7 @@ antt-core --show NAME $ANTT_CACHE_DIR
 
 Here `NAME` is the fully qualified name of a definition, such as `std.Nat.add_comm`. `antt-core` rechecks the core terms that `antt check` wrote, using the slow kernel by default, and prints the elaborated form of the transitive closure of `NAME`'s type, so that you can check it against the intended statement. Note that:
 - `antt-core` does not read the project file, so any native extensions and axioms that the project uses must be passed to it via `--allow-native-ext` and `--allow-axioms`. See [the reference](docs/core-checker.md).
+- The slow kernel runs on Linux alone. On a Mac, `antt-core` stops and asks for `--kernel new`. That runs the fast kernel again, so it is not the slow-kernel check.
 - We intentionally do not pass `--interfaces` or `--recheck-links` to `antt` above, since doing so pulls in so-called interface files (as used by Rattle's Bazel integration) that act as another sort of cache.
 
 See [the overview](docs/overview.md) for a more detailed description of the trusted base and a comparison with other proof assistants.

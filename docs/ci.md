@@ -53,7 +53,7 @@ Run its tests with `python3 .github/ci/test_weakened.py`, and the report itself 
 ## If a check is red
 
 - **`mac` was cancelled.** GitHub had no Mac within 15 minutes. Choose **Re-run failed jobs**.
-- **Anything else.** The job's summary names each target without a good result. A flaky test counts as a failure.
+- **Anything else.** Open the red job and read the log of the failed step. The summary of `required` names the jobs that did not pass. A flaky test counts as a failure.
 
 Run the tests of these checks with `python3 .github/ci/test_ci.py`. It takes seconds and needs no compiler.
 

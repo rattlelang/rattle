@@ -65,7 +65,7 @@ def plan(changed, model=None):
     if any(path.startswith('rattle/tests/outside/') for path in changed or []):
         notes.append('No job builds rattle/tests/outside.')
     if any(STAGE_1.match(path) for path in changed or []):
-        notes.append('Only the weekly build from nothing uses the reference compiler that this changes. Start `bootstrap` by hand on this branch.')
+        notes.append('No job builds with the reference compiler that this changes. To try the change, build from source on x86-64 Linux.')
     if any(OWN.match(path) for path in changed or []):
         notes.append('This changes the checks themselves, and a pull request runs its own copy of them. Read those files with care.')
     return {'needs': sorted(found), 'jobs': jobs, 'notes': notes}
