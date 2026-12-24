@@ -9,6 +9,7 @@ These run on GitHub's free machines, in public. `main` accepts a change only whe
 | [Checks](../.github/workflows/checks.yml) | Every pull request, forks included | Builds AnTT and runs its quick tests, checks the [broken programs](../rattle/tests/repairs/README.md) and the bootstrap script with simulated builds, and tests these checks | About 13 minutes |
 | | If AnTT or the course changes | The AnTT checks again on a Mac | 16 to 21 minutes, once GitHub has a Mac free |
 | [Roadmap](../.github/workflows/roadmap.yml) | Every pull request | `scope`: the description names one goal and says how to check the change | Seconds |
+| [Weakened contracts](../.github/workflows/weakened.yml) | Every pull request | Lists changes that can make a proof or a test say less, [below](#weakened-contracts) | Under a minute expected |
 
 A first pull request from a new contributor waits until a maintainer lets it run.
 
@@ -23,6 +24,32 @@ A first pull request from a new contributor waits until a maintainer lets it run
 - **Anything about the processor model's own Lean proofs, `x86-model/x86-run`, `rattle/tests/outside` or a Mac compiler.** No job builds these.
 - **That the checks weren't weakened.** A pull request runs its own copy of the workflow. If it changes `.github/`, the summary says so, and a reviewer has to read those files.
 
+## Weakened contracts
+
+A proof can pass because the claim got smaller. This report lists, in the run's summary, what a reviewer should look at. A green run means that each changed file of the kinds it reads was read, **not** that nothing was weakened. It isn't a required check.
+
+It lists, for `.rt`, `.antt`, `.rs`, Bazel files and a few others:
+
+- contract clauses and ghost code that were added, removed or changed, among them type invariants
+- marks such as `#![total]`, `#[partial]`, `#[unconfined]`, `#[cfg]` and `#[ignore]`, and removed `#[test]` marks
+- new `axiom` statements, and more of words such as `trust_me` or `unsafe`, even in comments
+- build settings such as `proved = False`, `unproved`, `axioms` and `manual` tags
+- removed test rules and test files, added or removed `BUILD` files, changed `specs/` and `.bzl` files, symbolic links and `.github/`
+
+It turns red if it can't read a file, for example one with an unclosed comment. A few test files are broken on purpose, so a change to one of them turns it red.
+
+It misses:
+
+- **Meaning.** It compares text. It can't tell a weaker clause from a stronger one, and it doesn't follow a name to its definition. A definition that a clause uses can change in another file, and only one under `specs/` is listed.
+- **Code that a change stops building or testing** by other means: a removed `mod` line, other `srcs` or `deps`, a shorter list of tests.
+- **Weaker tests**: a removed assertion, or a new expected output.
+- **Settings and code that are computed**: Starlark that builds a name from pieces or takes a value from elsewhere, macros that write clauses, and generators of source files. Other kinds of file aren't read.
+- **A clause that moves** between two places that it names alike.
+- **Changes to itself.** The script comes from the base, but the workflow comes from the pull request, which can edit or remove it. A reviewer has to read any change to `.github/`.
+- **A pull request with merge conflicts**, for which GitHub doesn't run it.
+
+Run its tests with `python3 .github/ci/test_weakened.py`, and the report itself with `python3 .github/ci/weakened.py origin/main HEAD`.
+
 ## If a check is red
 
 - **`mac` was cancelled.** GitHub had no Mac within 15 minutes. Choose **Re-run failed jobs**.
@@ -32,4 +59,4 @@ Run the tests of these checks with `python3 .github/ci/test_ci.py`. It takes sec
 
 ## Where the ideas come from
 
-We read how others do this, and wrote our own. Choosing jobs by what changed, and one job that checks the plan, are from [rattle-foundation/rattle](https://github.com/rattle-foundation/rattle).
+We read how others do this, and wrote our own. Choosing jobs by what changed, and one job that checks the plan, are from [rattle-foundation/rattle](https://github.com/rattle-foundation/rattle). The idea of reporting weakened contracts on a pull request is theirs too.
