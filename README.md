@@ -47,7 +47,7 @@ Updated 23 December 2026. Each finished item links to the change or the result, 
 
 - [ ] Enforce memory limits on a Mac ([#24](https://github.com/rattlelang/rattle/pull/24), draft)
 - [ ] Fix the known faults in the proof checker that other Rattle projects have already fixed, with credit
-- [ ] Encode ARM64 instructions in Rattle, as the first piece of a Mac compiler ([#63](https://github.com/rattlelang/rattle/pull/63), draft)
+- [ ] Encode ARM64 instructions in Rattle, as the first piece of a Mac compiler ([#63](https://github.com/rattlelang/rattle/pull/63), in review)
 
 **Main goals ahead**
 
@@ -69,6 +69,8 @@ The [roadmap](ROADMAP.md) lists the steps to each goal and how we'll know it's m
 ```
 
 To write a proof yourself, go on to [the short course](docs/learn/README.md).
+
+**The ready-made copy is out of date.** It was built before the fixes of 23 December ([#79](https://github.com/rattlelang/rattle/pull/79)), so it can accept some false statements that the current source refuses. Use it to learn. For a result that matters, build the current source, which has [known faults](antt/docs/soundness-record.md) too.
 
 **To build it yourself**, you need an Apple Silicon Mac or x86-64 Linux, [rustup](https://rustup.rs) and a C compiler. The build takes about 15 minutes and 9 GiB of memory.
 

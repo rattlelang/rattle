@@ -37,6 +37,8 @@ export PATH="$HOME/.rattleup/bin:$PATH"
 
 This lasts until you close the terminal. To keep it, add the line to `~/.zshrc`.
 
+**The ready-made copy is out of date.** It was built before the fixes of 23 December ([#79](https://github.com/rattlelang/rattle/pull/79)), so it can accept some false statements that the current source refuses. It's fine for these lessons. For a result that matters, build the current source as below. It has [known faults](../../antt/docs/soundness-record.md) too.
+
 **On Linux, or a Mac with an Intel processor**, there's no ready-made copy yet, so you build it. You need [rustup](https://rustup.rs), a C compiler and about 9 GiB of memory, and it takes about 15 minutes. We've tried x86-64 Linux and Apple Silicon, but no Intel Mac.
 
 <!-- not run: it builds AnTT, which takes about 15 minutes -->
