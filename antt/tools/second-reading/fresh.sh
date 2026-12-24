@@ -13,7 +13,10 @@ A=$(realpath "$1"); mkdir -p "$2"; W=$(realpath "$2"); shift 2; bad=0
 for d in "$@"; do
   rm -rf "$W/kept" "$W/fresh"
   for how in kept fresh; do
-    (cd "$d" && ANTT_FLIP=${how#kept} ANTT_CACHE_DIR="$W/$how" "$A" check -j "${J:-8}" --allow-holes ${FLAGS:-} . > "$W/$how.log" 2>&1)
+    status=0
+    (cd "$d" && ANTT_FLIP=${how#kept} ANTT_CACHE_DIR="$W/$how" "$A" check -j "${J:-8}" --allow-holes ${FLAGS:-} . > "$W/$how.log" 2>&1) || status=$?
+    # (a check that fails leaves files as well, and two that fail alike leave the same ones)
+    [[ "$status" == 0 ]] || { echo "$d: the check \`$how\` ended with status $status:"; tail -n 5 "$W/$how.log"; bad=1; }
   done
   files=$(find "$W/kept" -name '*.oantt' | wc -l)
   apart=$(diff -rq -x 'judged*' "$W/kept" "$W/fresh" | awk '{print $2 ($1 == "Only" ? " " $3 $4 : "")}')
