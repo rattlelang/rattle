@@ -41,13 +41,13 @@ Updated 23 December 2026. Each finished item links to the change or the result, 
 - [x] Pass all 4,093 of the compiler's tests and all 307 of its proof checks on Linux ([record](rattle/bootstrap/records/2026-12-23-x86-64-linux.md))
 - [x] Install a ready-made proof checker on a Mac, with a way to go back to an earlier version ([rattleup](https://github.com/rattlelang/rattleup), preview)
 - [x] Collect 35 broken programs, and run a first trial of agents repairing them ([results](rattle/tests/repairs/README.md#results-so-far))
+- [x] Publish [the first lessons](docs/learn) of a course for people new to proofs
 
 **Next**
 
 - [ ] Enforce memory limits on a Mac ([#24](https://github.com/rattlelang/rattle/pull/24), draft)
 - [ ] Fix the known faults in the proof checker that other Rattle projects have already fixed, with credit
 - [ ] Encode ARM64 instructions in Rattle, as the first piece of a Mac compiler ([#63](https://github.com/rattlelang/rattle/pull/63), draft)
-- [x] Publish [the first lessons](docs/learn) of a course for people new to proofs
 
 **Main goals ahead**
 
@@ -62,7 +62,13 @@ The [roadmap](ROADMAP.md) lists the steps to each goal and how we'll know it's m
 
 ## Check your first proof
 
-**On an Apple Silicon Mac**, you can skip the build. [rattleup](https://github.com/rattlelang/rattleup#start-here) downloads a ready-made proof checker, checks the file and tests that it works. It's an early preview, it isn't signed by Apple, and it doesn't include the Rattle compiler.
+**On an Apple Silicon Mac**, you can skip the build. [rattleup](https://github.com/rattlelang/rattleup#start-here) downloads a ready-made proof checker, checks the file and tests that it works. It's an early preview, it isn't signed by Apple, and it doesn't include the Rattle compiler. The download comes with a small proof you can check straight away:
+
+```sh
+"$HOME/.rattleup/bin/antt" check "$HOME/.rattleup/current/share/primer/src/Toy.antt"   # 28 declarations admitted
+```
+
+To write a proof yourself, go on to [the short course](docs/learn/README.md).
 
 **To build it yourself**, you need an Apple Silicon Mac or x86-64 Linux, [rustup](https://rustup.rs) and a C compiler. The build takes about 15 minutes and 9 GiB of memory.
 
