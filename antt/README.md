@@ -89,12 +89,13 @@ From the repository root on Apple Silicon or x86-64 Linux, use the Rust and C to
 bash antt/tools/check-portability.sh
 ```
 
-The [automatic checks](../docs/ci.md) run the same eight tests on Linux, and on a Mac when AnTT changes. The command fails if Cargo fails or any named test fails to report a pass, including a renamed or ignored test.
+The [automatic checks](../docs/ci.md) run the same tests on Linux, and on a Mac when AnTT changes. The command fails if Cargo fails or any named test fails to report a pass, including a renamed or ignored test.
 
 - The primer checks the four verdicts above.
 - Both platforms compare normalized JSON reports against the same [checked-in fixtures](fixtures/surface) and check the exit code for each verdict. Of the 62 current cases, 57 expect a user error and exit 1. The other five exit 0. Three are accepted outright, one relies on an axiom and one admits holes under `--allow-holes`. [Normalization](crates/antt/tests/report.rs) leaves out build IDs, timings, step counts and other variable details. The script unsets `ANTT_BLESS_REPORT_GOLDENS` to avoid updating the expected reports during a check.
 - Four tests cover paths containing colons, a missing records directory, failing values in a proof report and a language server that cannot write its log.
-- Two tests exercise imports on case-insensitive filesystems and invalid filenames. To shorten compilation, the script builds `antt-elab` without optimization only for these two tests.
+- Two tests exercise imports on case-insensitive filesystems and invalid filenames. A third checks that a session doesn't open where the parts of an earlier run can't be moved away. To shorten compilation, the script builds `antt-elab` without optimization only for these three tests.
+- Regression tests for rows of the [soundness record](docs/soundness-record.md): one command-line test of unreadable module texts, and five whole test files of `antt-elab` on operator fixities and unreadable module paths.
 
 Three other stream tests need cache files that the current macOS build does not produce. This selection leaves cache reuse and invalidation open. It does not build the Rattle compiler or establish native macOS support.
 

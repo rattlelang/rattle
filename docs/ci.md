@@ -19,7 +19,7 @@ A first pull request from a new contributor waits until a maintainer lets it run
 ## What it doesn't mean
 
 - **Anything about the compiler.** No pull request builds it yet or runs its tests and proofs.
-- **That all of AnTT's tests pass.** The Checks workflow runs eight of them and the cache tests. `antt/devloop.sh` has the rest.
+- **That all of AnTT's tests pass.** The Checks workflow runs a selection of them, some soundness regression tests among these, and the cache tests. `antt/devloop.sh` has the rest.
 - **Anything about the processor model's own Lean proofs, `x86-model/x86-run`, `rattle/tests/outside` or a Mac compiler.** No job builds these.
 - **That the checks weren't weakened.** A pull request runs its own copy of the workflow. If it changes `.github/`, the summary says so, and a reviewer has to read those files.
 
