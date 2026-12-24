@@ -1,0 +1,35 @@
+# Copyright 2026 Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Lists what a pull request does that can make a proof or a test say less: docs/ci.md. A green result
+# means that every changed file of the kinds it reads was read, not that nothing was weakened.
+name: Weakened contracts
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    if: github.repository == 'rattlelang/rattle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # The checkout is the change merged into its base, so HEAD^1 is the base. The script comes from
+      # there, so that a change to it doesn't judge itself.
+      - name: Compare the change with its base
+        shell: bash
+        run: |
+          if ! git cat-file -e HEAD^1:.github/ci/weakened.py; then
+            git rev-parse --verify -q HEAD^1
+            echo "::warning title=Weakened contracts::Nothing was checked: the base has no script yet"
+            exit 0
+          fi
+          git show HEAD^1:.github/ci/weakened.py > "$RUNNER_TEMP/weakened.py"
+          python3 -I "$RUNNER_TEMP/weakened.py" HEAD^1 HEAD

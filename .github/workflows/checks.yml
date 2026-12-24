@@ -54,6 +54,8 @@ jobs:
           persist-credentials: false
       - name: Test the scripts of these checks
         run: python3 .github/ci/test_ci.py
+      - name: Test the report of weakened contracts
+        run: python3 .github/ci/test_weakened.py
       - name: Check the workflow files
         env:
           VERSION: 1.7.12
