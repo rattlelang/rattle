@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
-import gate, plan
+import bootstrap_part, gate, plan
 
 JOBS = ['quick', 'antt', 'mac']
 
@@ -170,6 +170,63 @@ class Plan(Folder):
             self.assertIn('all', json.loads(self.run_script(*words)['plan'])['needs'], words)
 
 
+STEPS = '''image=dummy
+build_antt() { mkdir -p build/cargo; echo antt > build/cargo/antt; }
+generate_sources() { :; }
+compile_with_antt() { echo one > "$1"; }
+compile_with_prover() { cat "$1" build/cargo/antt > "$2/objects"; }
+build_image() { :; }
+link() { cat build/stage1/bootstrap > "$2/$3"; }
+optimize() { cat "$1" > "$2/object"; [ "$2" != "build/${FAIL:-}" ] || return 17; }
+'''
+
+
+class Bootstrap(Folder):
+    script = (ROOT / 'rattle/bootstrap.sh').read_text()
+
+    def test_both_parts_hold_the_whole_script(self):
+        first, second = bootstrap_part.parts(self.script)
+        self.assertTrue(self.script.startswith(first))
+        self.assertTrue(self.script.endswith(second[second.index('echo "Stage 2"'):]))
+        self.assertEqual(first + second[second.index('echo "Stage 2"'):], self.script)
+        self.assertNotIn('rm -rf', second)
+        self.assertIn('set -euo pipefail', second)
+        self.assertIn('diff --recursive --brief build/stage4 build/stage5', second)
+
+    def test_a_script_that_changed(self):
+        for text in (self.script.replace('echo "Stage 2"', 'echo "Stage two"'), self.script + 'echo "Stage 2"\n',
+                     self.script.replace(bootstrap_part.CLEAR, ':'), 'echo "Stage 2"\necho "Stage 0"\n' + bootstrap_part.CLEAR):
+            with self.assertRaises(ValueError):
+                bootstrap_part.parts(text)
+
+    def part(self, name, **env):
+        return subprocess.run([sys.executable, str(HERE / 'bootstrap_part.py'), name, str(self.dir)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, env={**os.environ, 'GITHUB_STEP_SUMMARY': str(self.dir / 'summary'), **env})
+
+    def test_with_simulated_stages(self):
+        self.write('rattle/bootstrap.sh', self.script)
+        self.write('rattle/bootstrap/steps.sh', STEPS)
+        self.write('rattle/bootstrap/mounts/generate.sh', '#!/bin/bash\n', 0o755)
+        if not shutil.which('sha256sum'):
+            self.write('bin/sha256sum', '#!/bin/bash\nexec shasum -a 256 "$@"\n', 0o755)
+        path = f'{self.dir}/bin:{os.environ["PATH"]}'
+        self.assertNotEqual(self.part('second', PATH=path).returncode, 0, 'it needs the first part')
+        shutil.rmtree(self.dir / 'rattle/build')
+        first = self.part('first', PATH=path)
+        self.assertEqual(first.returncode, 0, first.stdout)
+        self.assertFalse((self.dir / 'rattle/build/rattle').exists())
+        broken = self.part('second', PATH=path, FAIL='stage5')
+        self.assertEqual(broken.returncode, 17, broken.stdout)
+        self.assertFalse((self.dir / 'rattle/build/rattle').exists())
+        second = self.part('second', PATH=path)
+        self.assertEqual(second.returncode, 0, second.stdout)
+        self.assertIn('Stages 4 and 5 are equal', second.stdout)
+        self.assertEqual((self.dir / 'rattle/build/rattle').read_text(), 'one\n')
+        summary = (self.dir / 'summary').read_text()
+        self.assertIn('**failed with 17**', summary)
+        self.assertEqual(re.findall(r'\| (Stage \d) ', summary[summary.rindex('| Stage | Minutes |') + 1:]), ['Stage 2', 'Stage 3', 'Stage 4', 'Stage 5'])
+
+
 class Scripts(Folder):
     def test_the_course(self):
         self.write('.github/ci/course.sh', (HERE / 'course.sh').read_text())
@@ -187,6 +244,12 @@ class Scripts(Folder):
             self.write('docs/learn/check.py', check)
             self.write('docs/learn/check_test.py', test)
             self.assertEqual(status(), wanted)
+
+    def test_runner_changes_no_other_machine(self):
+        env = {key: value for key, value in os.environ.items() if key != 'GITHUB_ACTIONS'}
+        done = subprocess.run(['bash', str(HERE / 'runner.sh'), 'nothing'], stderr=subprocess.PIPE, env=env)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn(b'only on a GitHub runner', done.stderr)
 
 
 class Workflows(unittest.TestCase):
@@ -229,7 +292,7 @@ class Workflows(unittest.TestCase):
 
     def test_a_failure_inside_a_pipe_counts(self):
         """GitHub gives Bash `-o pipefail` only where a workflow names the shell."""
-        for name in ('checks.yml',):
+        for name in ('checks.yml', 'bootstrap.yml'):
             self.assertRegex(self.files[name], r'\ndefaults:\n  run:\n    shell: bash\b')
             self.assertNotRegex(self.files[name].split('\njobs:\n')[1], r' shell:')
 
