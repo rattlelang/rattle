@@ -77,6 +77,8 @@ jobs:
         run: bash rattle/bootstrap/check-stages-test.sh
       - name: Test how the recheck of a proof fails
         run: bash rattle/bootstrap/recheck/recheck_test.sh
+      - name: Test that the check of a download never passes after a failed step
+        run: python3 rattle/bootstrap/recheck/verify_faults.py
       - name: Test the processor check on made-up records
         run: bash rattle/bootstrap/check-cpu-test.sh
       - name: Read this runner's processor

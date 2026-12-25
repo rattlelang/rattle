@@ -86,6 +86,8 @@ bazel test //compiler:proved //compiler:verdicts   # the compiler's own proofs
 
 The `rattle` executable checks these proofs itself, and it is not verified since it links AnTT and musl. You can [recheck the backend's proofs](bootstrap/recheck/README.md) with AnTT alone.
 
+If someone gave you a small program and its proof, you can [check what it does](bootstrap/recheck/DOWNLOADS.md) without building the compiler.
+
 ## Layout
 
 | Folder | Contents |
