@@ -1,0 +1,19 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Loops
+pub mod Padding
+pub mod Tail
+pub mod Whole
+from Rattle.sha256.specs.Lemmas.Steps use after-next, after-none, extended-none, hashed-next, hashed-none, words-none
+pub from Loops use
+    compress-loop-t-preserved, compress-returns, schedule-loop-t-preserved,
+    schedule-loop-u-preserved
+from Rattle.core.specs.Lemmas.Auto use with_powers
+pub from Tail use last_blocks-loop-i-preserved, last_blocks-loop-k-preserved, last_blocks-returns
+pub from Whole use blocks-loop-n-preserved, blocks-returns, digest-returns, finish-returns
+
+pub ruleset default_tactic =
+    (with_powers, after-next, after-none, extended-none, hashed-next, hashed-none, words-none)

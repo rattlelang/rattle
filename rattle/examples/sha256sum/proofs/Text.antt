@@ -1,0 +1,78 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The loop that writes the digest in hexadecimal.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.sha256.specs.Lemmas.Lists use append-assoc, found, grow, take-next
+from Rattle.sha256sum.specs use digit, hexadecimal, line
+from RattleGenerated.Prelude use Option, Some
+from native.List use drop, get_elem?, get_or, length, length-take_of_le, replicate, set, take, take_of_length-le
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev both : (byte : ℕ) → List ℕ
+both byte = [ digit (byte / 16), digit (byte % 16) ]
+
+hexadecimal_next : (front : List ℕ) (byte : ℕ)
+    → hexadecimal (front ++ [ byte ]) ≡ hexadecimal front ++ both byte
+hexadecimal_next [] _ = refl
+hexadecimal_next (first ∷ front) byte =
+    ap (λ t. digit (first / 16) ∷ digit (first % 16) ∷ t) (hexadecimal_next front byte)
+
+length_hexadecimal : (bytes : List ℕ) → length (hexadecimal bytes) ≡ 2 * length bytes
+length_hexadecimal [] = refl
+length_hexadecimal (_ ∷ rest) = omega (length_hexadecimal rest)
+
+abbrev pub blank : List ℕ
+blank = set (set (replicate 68 32) 66 45) 67 10
+
+length_blank : length blank ≡ 68
+unfolding replicate
+length_blank = refl
+
+pub two_more : (digest text : List ℕ) (i byte : ℕ)
+    → get_elem? digest i ≡ Some byte
+    → i < 32
+    → length digest ≡ 32
+    → text ≡ hexadecimal (take i digest) ++ drop (2 * i) blank
+    → set (set text (2 * i) (digit (byte / 16))) (2 * i + 1) (digit (byte % 16))
+      ≡ hexadecimal (take (i + 1) digest) ++ drop (2 * (i + 1)) blank
+two_more digest text i byte is low size so_far =
+    let high = digit (byte / 16) in
+    let front = hexadecimal (take i digest) in
+    let (inside, same) = found digest i byte is in
+    let long : length front ≡ 2 * i =
+      omega only
+        (length_hexadecimal (take i digest), length-take_of_le i digest (omega only (low, size))) in
+    let longer : length (front ++ [ high ]) ≡ 2 * i + 1 = grind_qf only (length_more front high, long) in
+    let past : 2 * i + 1 + 1 ≡ 2 * (i + 1) = omega in
+    ap (λ t. set (set t (2 * i) high) (2 * i + 1) (digit (byte % 16))) so_far
+    ∙ ap (λ t. set t (2 * i + 1) (digit (byte % 16)))
+        (grow front blank (2 * i) high long (omega only (low, length_blank)))
+    ∙ grow (front ++ [ high ]) blank (2 * i + 1) (digit (byte % 16)) longer
+        (omega only (low, length_blank))
+    ∙ ap (λ t. t ++ drop (2 * i + 1 + 1) blank) (append-assoc front [ high ] [ digit (byte % 16) ])
+    ∙ ap (λ n. (front ++ both byte) ++ drop n blank) past
+    ∙ ap (◌++ drop (2 * (i + 1)) blank)
+        (sym (hexadecimal_next (take i digest) byte)
+          ∙ ap hexadecimal
+              (ap (λ b. take i digest ++ [ b ]) (sym same) ∙ sym (take-next i digest inside)))
+  where
+    length_more : (l : List ℕ) (x : ℕ) → length (l ++ [ x ]) ≡ length l + 1
+    length_more [] _ = refl
+    length_more (_ ∷ l) x = omega (length_more l x)
+
+pub whole_line : (digest text : List ℕ) (i : ℕ)
+    → i ≤ 32
+    → 32 ≤ i
+    → length digest ≡ 32
+    → text ≡ hexadecimal (take i digest) ++ drop (2 * i) blank
+    → text ≡ line digest
+unfolding replicate
+whole_line digest text i most least size so_far =
+    let all : i ≡ 32 = omega only (most, least) in
+    let whole : take 32 digest ≡ digest = take_of_length-le digest {i = 32} (omega only size) in
+    so_far
+    ∙ ap (λ n. hexadecimal (take n digest) ++ drop (2 * n) blank) all
+    ∙ ap (λ d. hexadecimal d ++ drop 64 blank) whole

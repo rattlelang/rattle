@@ -1,0 +1,88 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `last_blocks` gives its spec.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Tail ⦃this_target : ThisTarget⦄ where
+from Rattle.sha256.crate.needs use
+    last_blocks-loop-i-preserved-goal, last_blocks-loop-k-preserved-goal, last_blocks-returns-goal
+from Rattle.sha256.specs.Lemmas.Steps use replicate-none
+from Rattle.sha256.crate.proofs.Padding use marked, padding
+from Rattle.sha256.specs.Lemmas.Lists use append-nil, copy-next, found, number-next
+from RattleGenerated.Prelude use
+    List, [], drop, inl, inr, length, take, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use length-replicate, length-set, length-take_of_le, replicate, set
+from std.Path use ap, sym, ◌∙◌
+
+pub last_blocks-loop-i-preserved {𝓁} : last_blocks-loop-i-preserved-goal {𝓁}
+last_blocks-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let rest = known.args.rest.now in
+    let zeros : List ℕ = replicate 128 0 in
+    let x = known.element-rest.value in
+    let (low, is) = found rest i x known.element-rest.is in
+    let size = known.requires.0 in
+    let inside : i < length zeros = omega only (low, size, length-replicate {A = ℕ} 128 0) in
+    let next = copy-next rest zeros i x low inside is in
+    grind_qf only (known.loop-i.invariant, known.i.is, next, low)
+
+pub last_blocks-loop-k-preserved {𝓁} : last_blocks-loop-k-preserved-goal {𝓁}
+last_blocks-loop-k-preserved known =
+    let k = known.loop-k.k in
+    let end = known.if-len-lt56.end in
+    let bits = known.to_be_bytes-bits.result in
+    let base = set known.loop-i.last known.len-2.result 128 in
+    let x = known.element-bits.value in
+    let range : (8 ≤ end) × (end ≤ 128) = elim known.if-len-lt56.branch [
+      | inl way ↦ omega only way.end-is
+      | inr way ↦ omega only way.end-is
+    ] in
+    let size : length base ≡ 128 =
+      length-set known.loop-i.last known.len-2.result 128 ∙ known.ranges-loop-i.last-length in
+    let (low, is) = found bits k x known.element-bits.is in
+    let before : length (take (end - 8) base) ≡ end - 8 =
+      length-take_of_le (end - 8) base (omega only (size, range)) in
+    let inside : end - 8 + k < length base =
+      omega only (size, range, low, known.to_be_bytes-bits.range-length) in
+    let next = number-next (take (end - 8) base) bits base (end - 8) k x before low inside is in
+    grind_qf only (known.loop-k.invariant, known.loop-k-test.is, known.k.is, next)
+
+pub last_blocks-returns {𝓁} : last_blocks-returns-goal {𝓁}
+last_blocks-returns known =
+    let rest = known.args.rest.now in
+    let n = length rest in
+    let end = known.if-len-lt56.end in
+    let bits = known.to_be_bytes-bits.result in
+    let zeros : List ℕ = replicate 128 0 in
+    let size = known.requires.0 in
+    let same : known.loop-i.i ≡ n =
+      omega only (known.loop-i.invariant.0, known.loop-i-test.is, known.len.ensures.value) in
+    let base : set known.loop-i.last known.len-2.result 128
+        ≡ (rest ++ [ 128 ]) ++ replicate (127 - n) 0 =
+      ap (λ m. set known.loop-i.last m 128) known.len-2.ensures.value
+      ∙ marked rest known.loop-i.last known.loop-i.i size same known.loop-i.invariant.1 in
+    let all : known.loop-k.k ≡ 8 = omega only (known.loop-k.invariant.0, known.loop-k-test.is) in
+    let filled : known.loop-k.last ≡ (take (end - 8) ((rest ++ [ 128 ]) ++ replicate (127 - n) 0)
+            ++ take 8 bits)
+          ++ drop (end - 8 + 8) ((rest ++ [ 128 ]) ++ replicate (127 - n) 0) =
+      grind_qf only (known.loop-k.invariant.1, base, all) in
+    elim known.if-len-lt56.branch [
+      | inl way ↦
+          let short : n < 56 = omega only (way.if-len-lt56.is, known.len-3.ensures.value) in
+          let done =
+            filled
+            ∙ padding rest bits end (omega only (short, way.end-is)) (omega only way.end-is)
+                known.to_be_bytes-bits.range-length in
+          grind_qf only (done, short, way.end-is, known.to_be_bytes-bits.ensures.value)
+      | inr way ↦
+          let long : 56 ≤ n = omega only (way.if-len-lt56.is, known.len-3.ensures.value) in
+          let done =
+            filled
+            ∙ padding rest bits end (omega only (size, way.end-is)) (omega only way.end-is)
+                known.to_be_bytes-bits.range-length in
+          let none = append-nil ((rest ++ (128 ∷ replicate (119 - n) 0)) ++ bits) in
+          let gone : replicate (128 - end) 0 ≡ [] =
+            ap (λ m. replicate m 0) (omega only way.end-is) ∙ replicate-none 0 in
+          grind_qf only (done, long, gone, way.end-is, known.to_be_bytes-bits.ensures.value, none)
+    ]

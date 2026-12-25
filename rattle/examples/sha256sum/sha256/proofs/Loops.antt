@@ -1,0 +1,65 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod Loops ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.sha256.crate.needs use
+    compress-loop-t-preserved-goal, compress-returns-goal, schedule-loop-t-preserved-goal,
+    schedule-loop-u-preserved-goal
+from Rattle.sha256.specs.Lemmas.Steps use after-next, extended-next, four, take-set-next, words-next
+from Rattle.sha256.specs use after, compress, extended, next_of, rounds, words
+from Rattle.sha256.specs.Lemmas.Lists use found
+from RattleGenerated.Prelude use [], drop, length, take, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌
+from native.List use get_or, get_or-take, length-take
+from std.Path use ap, sym, ◌∙◌
+
+pub compress-loop-t-preserved {𝓁} : compress-loop-t-preserved-goal {𝓁}
+compress-loop-t-preserved known =
+    let constant = found rounds known.loop-t.t known.element-value.value known.element-value.is in
+    let word =
+      found known.schedule-words.result known.loop-t.t known.element-words.value
+        known.element-words.is in
+    let next = after-next known.args.state known.schedule-words.result known.loop-t.t in
+    grind_qf only (known.loop-t.invariant, known.loop-t-test.is, known.t.is,
+      known.round-now.ensures.value, constant, word, next)
+
+pub compress-returns {𝓁} : compress-returns-goal {𝓁}
+unfolding compress
+compress-returns known = grind_qf
+
+pub schedule-loop-t-preserved {𝓁} : schedule-loop-t-preserved-goal {𝓁}
+schedule-loop-t-preserved known =
+    let t = known.loop-t.t in
+    let block = known.args.block.now in
+    let (low, b0) = found block (4 * t) known.element-block.value known.element-block.is in
+    let (_, b1) = found block (4 * t + 1) known.element-block-2.value known.element-block-2.is in
+    let (_, b2) = found block (4 * t + 2) known.element-block-3.value known.element-block-3.is in
+    let (high, b3) = found block (4 * t + 3) known.element-block-4.value known.element-block-4.is in
+    let bytes = four (4 * t) block (omega only high) in
+    let (inside, _) = found known.loop-t.words t known.element-words.value known.element-words.is in
+    let kept = take-set-next t known.from_be_bytes-words.result known.loop-t.words inside in
+    let next = words-next t block in
+    grind_qf only (known.loop-t.invariant, known.loop-t-test.is, known.t.is,
+      known.from_be_bytes-words.ensures.value, b0, b1, b2, b3, bytes, kept, next)
+
+pub schedule-loop-u-preserved {𝓁} : schedule-loop-u-preserved-goal {𝓁}
+schedule-loop-u-preserved known =
+    let u = known.loop-u.u in
+    let ws = known.loop-u.words in
+    let (_, w2) = found ws (u - 2) known.element-words.value known.element-words.is in
+    let (_, w7) = found ws (u - 7) known.element-words-2.value known.element-words-2.is in
+    let (_, w15) = found ws (u - 15) known.element-words-3.value known.element-words-3.is in
+    let (_, w16) = found ws (u - 16) known.element-words-4.value known.element-words-4.is in
+    let (inside, _) = found ws u known.element-words-5.value known.element-words-5.is in
+    let start = known.loop-u.invariant.0 in
+    let kept = take-set-next u known.next-words.result ws inside in
+    let long : length (take u ws) ≡ u = omega only (length-take u ws, inside) in
+    let r2 = get_or-take u ws (u - 2) 0 (omega only start) in
+    let r7 = get_or-take u ws (u - 7) 0 (omega only start) in
+    let r15 = get_or-take u ws (u - 15) 0 (omega only start) in
+    let r16 = get_or-take u ws (u - 16) 0 (omega only start) in
+    let next = extended-next (u - 16) (words 16 known.args.block.now) in
+    let more : u + 1 - 16 ≡ u - 16 + 1 = omega only start in
+    grind_qf only (known.loop-u.invariant, known.loop-u-test.is, known.u.is,
+      known.next-words.ensures.value, w2, w7, w15, w16, r2, r7, r15, r16, long, kept, next, more)

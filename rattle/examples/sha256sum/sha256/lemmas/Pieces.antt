@@ -1,0 +1,86 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A text can be hashed in pieces, and the digest is the same.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.sha256.specs use compress, finished, hashed, join, last_blocks, sha256, start
+from Rattle.sha256.specs.Lemmas.Blocks use hashed-prefix, one-more, two-more
+from Rattle.sha256.specs.Lemmas.Lists use drop-past
+from Rattle.sha256.specs.Lemmas.Steps use hashed-next, hashed-none
+from Rattle.sha256.types use State
+from RattleGenerated.Prelude use
+    List, cond, drop, length, ltb, take, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.Decide use dec_lt
+from native.List use length-append, length-drop
+from std.Path use ap, sym, ◌∙◌
+
+pub in-one : (n : ℕ) (s t : State) → n < 56 → cond (ltb n 56) s t ≡ s
+in-one n s t short = grind_qf only short
+
+pub in-two : (n : ℕ) (s t : State) → 56 ≤ n → cond (ltb n 56) s t ≡ t
+in-two n s t long = grind_qf only long
+
+pub whole-finished : (bytes : List ℕ)
+    → finished
+        (hashed start bytes (length bytes / 64))
+        (drop (64 * (length bytes / 64)) bytes)
+        (length bytes)
+      ≡ sha256 bytes
+whole-finished bytes =
+    let w = length bytes / 64 in
+    let s = hashed start bytes w in
+    let rest = drop (64 * w) bytes in
+    let tail = last_blocks rest (length bytes) in
+    let once = compress s (take 64 tail) in
+    let twice = compress once (take 64 (drop 64 tail)) in
+    let r : length rest ≡ length bytes % 64 = omega only (length-drop (64 * w) bytes) in
+    elim (dec_lt (length bytes % 64) 56) [
+      | yes short ↦
+          ap join (in-one (length rest) once twice (omega only (r, short)))
+          ∙ sym (one-more bytes short)
+      | no long ↦
+          ap join (in-two (length rest) once twice (omega only (r, long)))
+          ∙ sym (two-more bytes (omega only long))
+    ]
+
+-- What `blocks` gives for two pieces after each other is what it gives for both together.
+pub blocks-joined : (s : State) (a b : List ℕ) (n m : ℕ)
+    → length a ≡ 64 * n
+    → 64 * m ≤ length b
+    → hashed (hashed s a n) b m ≡ hashed s (a ++ b) (n + m)
+blocks-joined s a b n zero size low =
+    let same : n + zero ≡ n = omega in
+    hashed-none (hashed s a n) b
+    ∙ sym (hashed-prefix s a b n (omega only size))
+    ∙ ap (hashed s (a ++ b)) (sym same)
+blocks-joined s a b n (suc m) size low =
+    let same : n + suc m ≡ n + m + 1 = omega in
+    let past : 64 * (n + m) - length a ≡ 64 * m = omega only size in
+    let block : drop (64 * (n + m)) (a ++ b) ≡ drop (64 * m) b =
+      drop-past (64 * (n + m)) a b (omega only size) ∙ ap (λ k. drop k b) past in
+    let more : suc m ≡ m + 1 = omega in
+    ap (hashed (hashed s a n) b) more
+    ∙ hashed-next (hashed s a n) b m
+    ∙ ap (λ h. compress h (take 64 (drop (64 * m) b)))
+        (blocks-joined s a b n m size (omega only low))
+    ∙ ap (λ l. compress (hashed s (a ++ b) (n + m)) (take 64 l)) (sym block)
+    ∙ sym (hashed-next s (a ++ b) (n + m))
+    ∙ ap (hashed s (a ++ b)) (sym same)
+
+-- What `finish` gives after `blocks` is the digest of it all.
+pub pieces : (whole rest : List ℕ) (n : ℕ)
+    → length whole ≡ 64 * n
+    → length rest < 64
+    → finished (hashed start whole n) rest (length (whole ++ rest)) ≡ sha256 (whole ++ rest)
+pieces whole rest n size short =
+    let text = whole ++ rest in
+    let count : length text / 64 ≡ n = omega only (length-append whole rest, size, short) in
+    let past : 64 * n - length whole ≡ 0 = omega only size in
+    let end : drop (64 * n) text ≡ rest =
+      drop-past (64 * n) whole rest (omega only size) ∙ ap (λ k. drop k rest) past in
+    ap (λ h. finished h rest (length text))
+      (sym (hashed-prefix start whole rest n (omega only size)))
+    ∙ ap (λ r. finished (hashed start text n) r (length text)) (sym end)
+    ∙ ap (λ w. finished (hashed start text w) (drop (64 * w) text) (length text)) (sym count)
+    ∙ whole-finished text

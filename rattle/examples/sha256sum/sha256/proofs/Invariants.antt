@@ -1,0 +1,46 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.sha256.crate.given use blocks-given, compress-given, last_blocks-given, schedule-given
+use Rattle.sha256.specs as spec
+from RattleGenerated.Prelude use drop, length, take, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌≡◌, ◌≤◌
+from native.List use replicate
+
+abbrev pub blocks {𝓁} : blocks-given {𝓁, _}
+blocks = record {
+  loop-n = λ now. (now.n ≤ now.whole) × (now.now ≡ spec.hashed now.state now.bytes.now now.n);
+  loop-n-measure = λ now. now.whole - now.n;
+}
+
+-- In the second loop, `k` bytes of the length are in place, and all else is as it was before.
+abbrev pub last_blocks {𝓁} : last_blocks-given {𝓁, _}
+last_blocks = record {
+  loop-i = λ now.
+      (now.i ≤ length now.rest.now)
+      × (now.last ≡ take now.i now.rest.now ++ drop now.i now.last-initial);
+  loop-i-measure = λ now. length now.rest - now.i;
+  loop-k = λ now.
+      (now.k ≤ 8)
+      × (now.last ≡ (take (now.end - 8) now.last-initial ++ take now.k now.bits)
+            ++ drop (now.end - 8 + now.k) now.last-initial);
+  loop-k-measure = λ now. 8 - now.k;
+}
+
+abbrev pub compress {𝓁} : compress-given {𝓁, _}
+compress = record {
+  loop-t = λ now. (now.t ≤ 64) × (now.now ≡ spec.after now.state now.words now.t);
+  loop-t-measure = λ now. 64 - now.t;
+}
+
+abbrev pub schedule {𝓁} : schedule-given {𝓁, _}
+schedule = record {
+  loop-t = λ now. (now.t ≤ 16) × (take now.t now.words ≡ spec.words now.t now.block.now);
+  loop-t-measure = λ now. 16 - now.t;
+  loop-u = λ now.
+      (16 ≤ now.u)
+      × (now.u ≤ 64)
+      × (take now.u now.words ≡ spec.extended (spec.words 16 now.block.now) (now.u - 16));
+  loop-u-measure = λ now. 64 - now.u;
+}

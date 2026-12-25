@@ -1,0 +1,4 @@
+sha256sum examples/sha256sum
+sha256 examples/sha256sum/sha256
+std library/std
+core library/core

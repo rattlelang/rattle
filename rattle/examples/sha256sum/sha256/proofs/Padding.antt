@@ -1,0 +1,56 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The blocks after the last whole one, filled from the left.
+
+from Rattle.sha256.specs.Lemmas.Lists use append-assoc, append-one, drop-past, grow, take-past
+from RattleGenerated.Prelude use List, [], drop, length, take, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use
+    drop-append, drop-replicate, drop_of_length-le, get_or, length-append, length-replicate,
+    length-take_of_le, replicate, set, take-append, take-replicate, take_of_length-le
+from std.Path use ap, refl, sym, ◌∙◌
+
+-- The padding, once the length's 8 bytes stand before `end`.
+pub padding : (rest bits : List ℕ) (end : ℕ)
+    → length rest + 9 ≤ end
+    → end ≤ 128
+    → length bits ≡ 8
+    → (take (end - 8) ((rest ++ [ 128 ]) ++ replicate (127 - length rest) 0) ++ take 8 bits)
+        ++ drop (end - 8 + 8) ((rest ++ [ 128 ]) ++ replicate (127 - length rest) 0)
+      ≡ ((rest ++ (128 ∷ replicate (end - 9 - length rest) 0)) ++ bits) ++ replicate (128 - end) 0
+padding rest bits end low high long =
+    let n = length rest in
+    let zeros : List ℕ = replicate (127 - n) 0 in
+    let s : List ℕ = rest ++ [ 128 ] in
+    let size : length s ≡ n + 1 = length-append rest [ 128 ] in
+    let before = take-past (end - 8) s zeros (omega only (size, low)) in
+    let after = drop-past (end - 8 + 8) s zeros (omega only (size, low)) in
+    let left : take (end - 8 - length s) zeros ≡ replicate (end - 9 - n) 0 =
+      take-replicate (end - 8 - length s) (127 - n) 0
+      ∙ ap (λ m. replicate m 0) (omega only (size, low, high)) in
+    let right : drop (end - 8 + 8 - length s) zeros ≡ replicate (128 - end) 0 =
+      drop-replicate (end - 8 + 8 - length s) (127 - n) 0
+      ∙ ap (λ m. replicate m 0) (omega only (size, low, high)) in
+    let number = take_of_length-le bits {i = 8} (omega only long) in
+    ap (λ t. (t ++ take 8 bits) ++ drop (end - 8 + 8) (s ++ zeros)) (before ∙ ap (λ t. s ++ t) left)
+    ∙ ap (λ t. ((s ++ replicate (end - 9 - n) 0) ++ t) ++ drop (end - 8 + 8) (s ++ zeros)) number
+    ∙ ap (λ t. ((s ++ replicate (end - 9 - n) 0) ++ bits) ++ t) (after ∙ right)
+    ∙ ap (λ t. (t ++ bits) ++ replicate (128 - end) 0)
+        (append-one rest (replicate (end - 9 - n) 0) 128)
+
+-- The last bytes with the one after them, as the code has them once its first loop ends.
+pub marked : (rest last : List ℕ) (i : ℕ)
+    → length rest < 64
+    → i ≡ length rest
+    → last ≡ take i rest ++ drop i (replicate 128 0)
+    → set last (length rest) 128 ≡ (rest ++ [ 128 ]) ++ replicate (127 - length rest) 0
+marked rest last i low is filled =
+    let n = length rest in
+    let zeros : List ℕ = replicate 128 0 in
+    let size : length zeros ≡ 128 = length-replicate {A = ℕ} 128 0 in
+    let whole : take i rest ≡ rest = take_of_length-le rest (omega only is) in
+    ap (λ l. set l n 128)
+      (filled ∙ ap (λ t. t ++ drop i zeros) whole ∙ ap (λ m. rest ++ drop m zeros) is)
+    ∙ grow rest zeros n 128 refl (omega only (low, size))
+    ∙ ap (λ t. (rest ++ [ 128 ]) ++ t)
+        (drop-replicate (n + 1) 128 0 ∙ ap (λ m. replicate m 0) (omega only low))

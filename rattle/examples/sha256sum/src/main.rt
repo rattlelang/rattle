@@ -1,0 +1,108 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Prints the SHA-256 of its input, as `sha256sum` does when no file is named. `specs/Lib.antt` is what it promises.
+
+#![never_panics]
+
+use std::io::{self, Errno};
+
+const INPUT: u32 = 0;
+const OUTPUT: u32 = 1;
+
+/// The standard counts the bits in 64 bits, so it has no digest for a longer text.
+const MOST: usize = 0x1fff_ffff_ffff_ffff;
+
+/// The digest of all the input, or nothing after an error or a text that is too long.
+fn hash_input() -> Option<[u8; 32]>
+    requires io { io.old ≡ [] }
+    always io { specs.Own specs.Always io.log }
+    ensures io {
+        elim result [
+          | Some digest ↦
+              specs.HasRead io.new
+              × (specs.output io.new ≡ [])
+              × (digest ≡ specs.digest_of (specs.input io.new))
+          | None ↦ specs.HasStopped io.new
+        ]
+    }
+{
+    let mut state = sha256::start();
+    let mut buffer = [0; 4096];
+    let mut held = 0;
+    let mut total = 0;
+    'reading: loop {
+        // A read may give only some of the bytes that fit.
+        let count = match io::read(INPUT, buffer.split_at_mut(held).1) {
+            Ok(count) => count,
+            Err(_) => return None,
+        };
+        if count == 0 {
+            break;
+        }
+        if count > MOST - total {
+            return None;
+        }
+        total += count;
+        held += count;
+        if held == 4096 {
+            state = sha256::blocks(state, &buffer);
+            held = 0;
+        }
+    }
+    let (blocks, rest) = buffer.split_at(held).0.split_at(held / 64 * 64);
+    Some(sha256::finish(sha256::blocks(state, blocks), rest, total))
+}
+
+/// A digit of a number below 16.
+#[total]
+fn digit(value: u8) -> u8
+    requires { value < 16 }
+    ensures { result ≡ specs.digit value }
+{
+    if value < 10 { b'0' + value } else { b'a' - 10 + value }
+}
+
+/// The digest in hexadecimal, two spaces, a `-` for the standard input, and the end of the line.
+#[total]
+fn line(digest: [u8; 32]) -> [u8; 68]
+    ensures { result ≡ specs.line digest }
+{
+    let mut text = [b' '; 68];
+    text[66] = b'-';
+    text[67] = b'\n';
+    let mut i = 0;
+    while i < 32 {
+        text[2 * i] = digit(digest[i] / 16);
+        text[2 * i + 1] = digit(digest[i] % 16);
+        i += 1;
+    }
+    text
+}
+
+/// A write may take only some of the bytes.
+fn write_all(mut bytes: &[u8]) -> Result<(), Errno>
+    requires io { specs.IsPrinting io.old bytes.now }
+    always io { specs.Own specs.Always io.log }
+    ensures io { elim result [ Ok _ ↦ specs.IsPrinting io.new [] | Err _ ↦ specs.HasStopped io.new ] }
+{
+    while bytes.len() > 0 {
+        let written = io::write(OUTPUT, bytes)?;
+        bytes = bytes.split_at(written).1;
+    }
+    Ok(())
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own specs.Always io.log }
+    ensures io { specs.Exits result (specs.all_calls io.log) }
+{
+    let Some(digest) = hash_input() else {
+        return 1;
+    };
+    match write_all(&line(digest)) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}

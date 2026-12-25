@@ -9,7 +9,10 @@ cd "$(dirname "$0")/../.."
 source bootstrap/steps.sh
 bin=$(realpath "${BIN:-bazel-bin}")
 
-ls -d "$bin"/bazel/checked_linux_logic "$bin"/compiler/*logic 2> /dev/null
+# A build of a program alone leaves no logic of the compiler's.
+for logic in "$bin"/bazel/checked_linux_logic "$bin"/compiler/*logic; do
+  [ ! -d "$logic" ] || echo "$logic"
+done
 for crate in $(crates "$1"); do
   own=$bin/${crate%:*}/$(name "$crate")
   # A verdict type checks its own part of each crate of the library.

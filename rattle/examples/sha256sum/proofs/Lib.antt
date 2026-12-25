@@ -1,0 +1,189 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Events
+pub mod Buffer
+mod Guarantee
+pub mod Text
+
+from Rattle.std.specs.Lemmas.Claims use only_own
+from RattleStatements.Proofs.OwnCalls use own_steps
+from Rattle.sha256.specs use finished, hashed, start
+from Rattle.sha256.types use State
+from Rattle.sha256sum.crate.needs use
+    hash_input-read-always-goal, hash_input-reading-init-goal, hash_input-reading-preserved-goal,
+    hash_input-returns-goal, hash_input-returns-then-count-total-goal, line-loop-i-preserved-goal,
+    line-returns-goal, main-returns-else-hash_input-goal, main-returns-goal,
+    write_all-loop-bytes-preserved-goal,
+    write_all-write-written-always-goal
+from Rattle.sha256sum.crate.proofs.Buffer use at_the_end, fully, length_next, partly
+from Rattle.sha256sum.crate.proofs.Events use
+    Holds, empty_if_no_length, keeps_promise, nothing_yet, still_reading, to_print, was_read,
+    was_written
+from Rattle.sha256sum.crate.proofs.Text use blank, two_more, whole_line
+from Rattle.sha256sum.specs use IsPrinting, hexadecimal
+from native.List use drop, length, length-drop, length-replicate, length-take_of_le, set, take
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from std.List use [], ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub hash_input-reading-init {𝓁} : hash_input-reading-init-goal {𝓁}
+hash_input-reading-init known = (omega, length-replicate 4096 0,
+    subst (λ calls. Holds calls known.start-state.result [] 0) (sym known.requires.io)
+      (subst (λ s. Holds [] s [] 0) (sym known.start-state.ensures.value) nothing_yet))
+
+pub hash_input-read-always {𝓁} : hash_input-read-always-goal {𝓁}
+hash_input-read-always known =
+    own_steps λ _ it. inl (still_reading _ _ it known.reading.invariant.2.reading)
+
+pub line-loop-i-preserved {𝓁} : line-loop-i-preserved-goal {𝓁}
+line-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let byte = known.element-digest.value in
+    let high = known.digit-text.ensures.value in
+    let low = known.digit-text-2.ensures.value in
+    (omega only (known.loop-i-test.is, known.i.is),
+      (λ j. set (set known.loop-i.text (2 * i) (high j)) (2 * i + 1) (low j))
+        ∙ two_more known.args.digest known.loop-i.text i byte known.element-digest.is
+            known.loop-i-test.is known.ranges.digest-length known.loop-i.invariant.1
+        ∙ ap (λ n. hexadecimal (take n known.args.digest) ++ drop (2 * n) blank) (sym known.i.is))
+
+pub line-returns {𝓁} : line-returns-goal {𝓁}
+line-returns known =
+    whole_line known.args.digest known.loop-i.text known.loop-i.i known.loop-i.invariant.0
+      known.loop-i-test.is known.ranges.digest-length known.loop-i.invariant.1
+
+pub write_all-write-written-always {𝓁} : write_all-write-written-always-goal {𝓁}
+write_all-write-written-always known =
+    own_steps λ _ it. keeps_promise _ _ it known.loop-bytes.invariant
+
+pub write_all-loop-bytes-preserved {𝓁} : write_all-loop-bytes-preserved-goal {𝓁}
+write_all-loop-bytes-preserved known =
+    let waiting = known.loop-bytes.bytes.now in
+    elim (was_written _ _ known.write-written.result waiting
+        known.loop-bytes.invariant known.write-written.ensures.io) [
+      | inl (count, is, it) ↦
+          let same : drop count waiting ≡ known.split_at-bytes.result.1.now = cc in
+          subst (IsPrinting known.write-written.io) same it
+      | inr (_, is, _) ↦ absurd cc
+    ]
+
+pub hash_input-reading-preserved {𝓁} : hash_input-reading-preserved-goal {𝓁}
+hash_input-reading-preserved known =
+    let held = known.reading.held in
+    let (low, size, so_far) = known.reading.invariant in
+    let got = known.borrow-read.new in
+    let next = known.borrow-split_at_mut.new in
+    let parts = known.split_at_mut.result in
+    let is_next : next ≡ parts.0.new ++ got =
+      known.split_at_mut.ensures.writes_back ∙ ap (parts.0.new ++◌) known.end-value.1.0 in
+    let kept : parts.0.new ≡ take held known.reading.buffer =
+      known.end-value.0 ∙ known.split_at_mut.ensures.front in
+    let as_long : length got ≡ length (drop held known.reading.buffer) =
+      known.borrow-read.length ∙ ap length known.split_at_mut.ensures.rest in
+    elim (was_read _ _ known.read.result _ got so_far known.read.ensures.io) [
+      | inl (count, is, (grown, few, _, _)) ↦
+          let same : known.in-Ok.field-0 ≡ count = cc in
+          let fits : known.reading.total + count < 2 ^ 61 =
+            omega only (known.if-count-total.is, same, so_far.few) in
+          let room : held + count ≤ 4096 =
+            omega only (few, ap length known.split_at_mut.ensures.rest,
+              length-drop held known.reading.buffer, size, low) in
+          let more = subst (Holds known.read.io known.reading.state
+              (take held known.reading.buffer ++ take count got))
+            (let total : known.reading.total + count ≡ known.total.result = omega only
+                (known.total.is, same) in total)
+            (grown fits) in
+          let long = length_next held count known.reading.buffer parts.0.new
+              got next is_next kept size low as_long in
+          elim known.if-held-eq4096.branch [
+            | inl way ↦ (omega only way.held-is, long,
+                subst (λ n. Holds known.read.io known.if-held-eq4096.state (take n next) known.total.result)
+                    (sym way.held-is)
+                  (subst (λ s. Holds known.read.io s [] known.total.result)
+                    (sym (way.state-is ∙ way.blocks-state.ensures.value))
+                    (fully held count known.reading.buffer parts.0.new got next is_next kept size low as_long
+                      (omega only (way.if-held-eq4096.is, known.held.is, same)) more)))
+            | inr way ↦
+                let now : known.if-held-eq4096.held ≡ held + count =
+                    omega only (way.held-is, known.held.is, same) in
+                (omega (way.if-held-eq4096.is, way.held-is, known.held.is, same, room), long,
+                  subst (λ s. Holds known.read.io s (take known.if-held-eq4096.held next) known.total.result)
+                      (sym way.state-is)
+                    (partly held count known.reading.buffer parts.0.new got next is_next kept size low as_long
+                      known.if-held-eq4096.held now more))
+          ]
+      | inr (_, is, _) ↦ absurd cc
+    ]
+
+pub hash_input-returns-then-count-total {𝓁} : hash_input-returns-then-count-total-goal {𝓁}
+hash_input-returns-then-count-total known =
+    elim (was_read _ _ known.read.result _ known.borrow-read.new
+        known.reading.invariant.2 known.read.ensures.io) [
+      | inl (count, is, (_, _, _, size)) ↦
+          let same : known.in-Ok.field-0 ≡ count = cc in
+          record { plain = tt; io = inr (omega only (size, same, known.if-count-total.is)) }
+      | inr (_, is, _) ↦ absurd cc
+    ]
+
+pub hash_input-returns {𝓁} : hash_input-returns-goal {𝓁}
+hash_input-returns known =
+    let held = known.reading.held in
+    let (low, size, so_far) = known.reading.invariant in
+    let got = known.borrow-read.new in
+    let next = known.borrow-split_at_mut.new in
+    let parts = known.split_at_mut.result in
+    let is_next : next ≡ parts.0.new ++ got =
+      known.split_at_mut.ensures.writes_back ∙ ap (parts.0.new ++◌) known.end-value.1.0 in
+    let kept : parts.0.new ≡ take held known.reading.buffer =
+      known.end-value.0 ∙ known.split_at_mut.ensures.front in
+    let as_long : length got ≡ length (drop held known.reading.buffer) =
+      known.borrow-read.length ∙ ap length known.split_at_mut.ensures.rest in
+    elim (was_read _ _ known.read.result _ got so_far known.read.ensures.io) [
+      | inl (count, is, (grown, _, ended, _)) ↦
+          let zero : count ≡ 0 = cc in
+          let fits : known.reading.total + count < 2 ^ 61 = omega only (zero, so_far.few) in
+          let total : known.reading.total + count ≡ known.reading.total = omega only zero in
+          let long = length_next held count known.reading.buffer parts.0.new
+              got next is_next kept size low as_long in
+          let now : held ≡ held + count = omega only zero in
+          let bytes = known.split_at.result.0.now in
+          let holds : Holds known.read.io known.reading.state bytes known.reading.total =
+            subst (λ b. Holds known.read.io known.reading.state b known.reading.total)
+                (sym known.split_at.ensures.front)
+              (partly held count known.reading.buffer parts.0.new
+                  got next is_next kept size low as_long held now
+                (subst (Holds known.read.io known.reading.state _) total (grown fits))) in
+          let count_of_bytes : length bytes ≡ held =
+            ap length known.split_at.ensures.front ∙ length-take_of_le held next (omega only (long, low)) in
+          record {
+            plain = tt;
+            io = (ended zero, holds.silent,
+              known.finish.ensures.value
+              ∙ ap (λ s. finished s known.split_at-blocks.result.1.now known.reading.total)
+                  known.blocks.ensures.value
+              ∙ ap (λ b. finished (hashed known.reading.state b (length b / 64))
+                  known.split_at-blocks.result.1.now known.reading.total)
+                  known.split_at-blocks.ensures.front
+              ∙ ap (λ r. finished (hashed known.reading.state (take (held / 64 * 64) bytes)
+                  (length (take (held / 64 * 64) bytes) / 64)) r known.reading.total)
+                  known.split_at-blocks.ensures.rest
+              ∙ at_the_end held count_of_bytes holds);
+          }
+      | inr (_, is, _) ↦ absurd cc
+    ]
+
+pub main-returns-else-hash_input {𝓁} : main-returns-else-hash_input-goal {𝓁}
+main-returns-else-hash_input known _ ends = rw (only_own ends) (
+    record { plain = tt; io = inr (refl, rw known.in-None.is at known.hash_input-digest.ensures.io) })
+
+pub main-returns {𝓁} : main-returns-goal {𝓁}
+main-returns known _ ends = rw (only_own ends) (elim known.match-write_all.branch [
+    | inl way ↦ record { plain = tt; io = inl (way.value-is, rw way.in-Ok.is at known.write_all.ensures.io) }
+    | inr way ↦ record { plain = tt; io = inr (way.value-is, rw way.in-Err.is at known.write_all.ensures.io) }
+  ])

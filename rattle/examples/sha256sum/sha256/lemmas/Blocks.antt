@@ -1,0 +1,157 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The digest of a text from its whole blocks and the bytes after them.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.sha256.specs use compress, hashed, join, last_blocks, padded, sha256, start
+from Rattle.sha256.specs.Lemmas.Lists use append-assoc, drop-past
+from Rattle.sha256.specs.Lemmas.Steps use hashed-next
+from Rattle.sha256.types use State
+from RattleGenerated.Prelude use
+    List, [], drop, length, take, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use
+    drop-append_of_le, length-append, length-drop, length-replicate, length-take_of_le, replicate,
+    take-append-drop, take-append_of_le, take_left, take_of_length-le
+from std.Path use ap, refl, sym, ◌∙◌
+
+pub hashed-prefix :
+    (s : State) (a t : List ℕ) (n : ℕ) → 64 * n ≤ length a → hashed s (a ++ t) n ≡ hashed s a n
+unfolding hashed
+hashed-prefix s a t zero low = refl
+hashed-prefix s a t (suc n) low =
+    let size = length-drop (64 * n) a in
+    let block : take 64 (drop (64 * n) (a ++ t)) ≡ take 64 (drop (64 * n) a) =
+      ap (take 64) (drop-append_of_le (64 * n) a t (omega only low))
+      ∙ take-append_of_le 64 (drop (64 * n) a) t (omega only (low, size)) in
+    ap (λ h. compress h (take 64 (drop (64 * n) (a ++ t)))) (hashed-prefix s a t n (omega only low))
+    ∙ ap (compress (hashed s a n)) block
+
+pub hashed-one : (s : State) (a m : List ℕ) (w : ℕ)
+    → length a ≡ 64 * w
+    → hashed s (a ++ m) (w + 1) ≡ compress (hashed s a w) (take 64 m)
+hashed-one s a m w size =
+    let past : 64 * w - length a ≡ 0 = omega only size in
+    let block : drop (64 * w) (a ++ m) ≡ m =
+      drop-past (64 * w) a m (omega only size) ∙ ap (λ k. drop k m) past in
+    hashed-next s (a ++ m) w
+    ∙ ap (λ h. compress h (take 64 (drop (64 * w) (a ++ m))))
+        (hashed-prefix s a m w (omega only size))
+    ∙ ap (λ b. compress (hashed s a w) (take 64 b)) block
+
+pub hashed-two : (s : State) (a m : List ℕ) (w : ℕ)
+    → length a ≡ 64 * w
+    → hashed s (a ++ m) (w + 1 + 1)
+      ≡ compress (compress (hashed s a w) (take 64 m)) (take 64 (drop 64 m))
+hashed-two s a m w size =
+    let past : 64 * (w + 1) - length a ≡ 64 = omega only size in
+    let block : drop (64 * (w + 1)) (a ++ m) ≡ drop 64 m =
+      drop-past (64 * (w + 1)) a m (omega only size) ∙ ap (λ k. drop k m) past in
+    hashed-next s (a ++ m) (w + 1)
+    ∙ ap (λ h. compress h (take 64 (drop (64 * (w + 1)) (a ++ m)))) (hashed-one s a m w size)
+    ∙ ap (λ b. compress (compress (hashed s a w) (take 64 m)) (take 64 b)) block
+
+big_endian-length : (count n : ℕ) → length (big_endian count n) ≡ count
+big_endian-length zero n = refl
+big_endian-length (suc count) n = ap suc (big_endian-length count n)
+
+-- The text's end, padded with `zeros` zeros.
+abbrev closed : List ℕ → ℕ → ℕ → List ℕ
+closed rest zeros len = (rest ++ (128 ∷ replicate zeros 0)) ++ big_endian 8 (8 * len)
+
+closed-length :
+    (rest : List ℕ) (zeros len : ℕ) → length (closed rest zeros len) ≡ length rest + zeros + 9
+closed-length rest zeros len =
+    omega only (length-append (rest ++ (128 ∷ replicate zeros 0)) (big_endian 8 (8 * len)),
+      length-append rest (128 ∷ replicate zeros 0), length-replicate {A = ℕ} zeros 0,
+      big_endian-length 8 (8 * len))
+
+padded-parts : (bytes : List ℕ) (zeros : ℕ)
+    → (119 - length bytes % 64) % 64 ≡ zeros
+    → padded bytes
+      ≡ take (64 * (length bytes / 64)) bytes
+        ++ closed (drop (64 * (length bytes / 64)) bytes) zeros (length bytes)
+padded-parts bytes zeros is =
+    let at = 64 * (length bytes / 64) in
+    let whole = take at bytes in
+    let rest = drop at bytes in
+    let tail : List ℕ = 128 ∷ replicate zeros 0 in
+    let number = big_endian 8 (8 * length bytes) in
+    ap (λ z. (bytes ++ (128 ∷ replicate z 0)) ++ number) is
+    ∙ ap (λ b. (b ++ tail) ++ number) (sym (take-append-drop at bytes))
+    ∙ ap (λ b. b ++ number) (append-assoc whole rest tail)
+    ∙ append-assoc whole (rest ++ tail) number
+
+pub whole-hashed : (bytes : List ℕ)
+    → hashed start (take (64 * (length bytes / 64)) bytes) (length bytes / 64)
+      ≡ hashed start bytes (length bytes / 64)
+whole-hashed bytes =
+    let w = length bytes / 64 in
+    let at = 64 * w in
+    let size = length-take_of_le at bytes omega in
+    sym (hashed-prefix start (take at bytes) (drop at bytes) w (omega only size))
+    ∙ ap (λ b. hashed start b w) (take-append-drop at bytes)
+
+pub one-more : (bytes : List ℕ)
+    → length bytes % 64 < 56
+    → sha256 bytes
+      ≡ join (
+          compress
+            (hashed start bytes (length bytes / 64))
+            (take 64 (last_blocks (drop (64 * (length bytes / 64)) bytes) (length bytes))))
+one-more bytes short =
+    let len = length bytes in
+    let w = len / 64 in
+    let whole = take (64 * w) bytes in
+    let rest = drop (64 * w) bytes in
+    let r : length rest ≡ len % 64 = omega only (length-drop (64 * w) bytes) in
+    let end = closed rest (55 - length rest) len in
+    let parts = padded-parts bytes (55 - length rest) (omega only (short, r)) in
+    let size : length end ≡ 64 = omega only (closed-length rest (55 - length rest) len, r, short) in
+    let before : length whole ≡ 64 * w = length-take_of_le (64 * w) bytes omega in
+    let more : length (whole ++ end) / 64 ≡ w + 1 =
+      omega only (length-append whole end, size, before) in
+    let count : length (padded bytes) / 64 ≡ w + 1 = ap (λ l. length l / 64) parts ∙ more in
+    let same : last_blocks rest len ≡ end ++ replicate 64 0 = grind_qf only (r, short) in
+    let last : take 64 (last_blocks rest len) ≡ take 64 end =
+      ap (take 64) same ∙ take-append_of_le 64 end (replicate 64 0) (omega only size) in
+    ap join (
+      ap (hashed start (padded bytes)) count
+      ∙ ap (λ l. hashed start l (w + 1)) parts
+      ∙ hashed-one start whole end w before
+      ∙ ap (λ h. compress h (take 64 end)) (whole-hashed bytes)
+      ∙ ap (compress (hashed start bytes w)) (sym last))
+
+pub two-more : (bytes : List ℕ)
+    → 56 ≤ length bytes % 64
+    → sha256 bytes
+      ≡ join (
+          compress
+            (compress
+              (hashed start bytes (length bytes / 64))
+              (take 64 (last_blocks (drop (64 * (length bytes / 64)) bytes) (length bytes))))
+            (take 64
+              (drop 64 (last_blocks (drop (64 * (length bytes / 64)) bytes) (length bytes)))))
+two-more bytes long =
+    let len = length bytes in
+    let w = len / 64 in
+    let whole = take (64 * w) bytes in
+    let rest = drop (64 * w) bytes in
+    let r : length rest ≡ len % 64 = omega only (length-drop (64 * w) bytes) in
+    let end = closed rest (119 - length rest) len in
+    let parts = padded-parts bytes (119 - length rest) (omega only (long, r)) in
+    let size : length end ≡ 128 =
+      omega only (closed-length rest (119 - length rest) len, r, long) in
+    let before : length whole ≡ 64 * w = length-take_of_le (64 * w) bytes omega in
+    let more : length (whole ++ end) / 64 ≡ w + 1 + 1 =
+      omega only (length-append whole end, size, before) in
+    let count : length (padded bytes) / 64 ≡ w + 1 + 1 = ap (λ l. length l / 64) parts ∙ more in
+    let last : last_blocks rest len ≡ end = grind_qf only (r, long) in
+    ap join (
+      ap (hashed start (padded bytes)) count
+      ∙ ap (λ l. hashed start l (w + 1 + 1)) parts
+      ∙ hashed-two start whole end w before
+      ∙ ap (λ h. compress (compress h (take 64 end)) (take 64 (drop 64 end))) (whole-hashed bytes)
+      ∙ ap (λ l. compress (compress (hashed start bytes w) (take 64 l)) (take 64 (drop 64 l)))
+          (sym last))

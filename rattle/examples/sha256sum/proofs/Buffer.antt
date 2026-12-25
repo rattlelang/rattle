@@ -1,0 +1,71 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The bytes in the buffer after a read, and at the end of the input.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.sha256.specs use finished, hashed, sha256
+from Rattle.sha256.specs.Lemmas.Lists use take-past
+from Rattle.sha256.types use State
+from Rattle.sha256sum.crate.proofs.Events use Holds, hash_blocks, the_digest
+from Rattle.sha256sum.specs use input
+from Rattle.std.specs.Lemmas.Io use length_joined, take-drop
+from Rattle.std.specs.System.Io use Exchange
+from native.List use drop, length, length-drop, length-take_of_le, take, take_of_length-le
+from std.List use List, [], ◌++◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- The read put `got` behind the first `held` bytes, and `count` of its bytes are the input's.
+mod _ (held count : ℕ) (buffer front got next : List ℕ)
+    (is_next : next ≡ front ++ got)
+    (kept : front ≡ take held buffer)
+    (size : length buffer ≡ 4096)
+    (low : held < 4096)
+    (as_long : length got ≡ length (drop held buffer)) where
+  before : length (take held buffer) ≡ held
+  before = length-take_of_le held buffer (omega only (size, low))
+
+  filled : take (held + count) next ≡ take held buffer ++ take count got
+  filled =
+      ap (take (held + count)) (is_next ∙ ap (◌++ got) kept)
+      ∙ take-past (held + count) (take held buffer) got (omega only before)
+      ∙ ap (λ n. take held buffer ++ take n got)
+          (let rest : held + count - length (take held buffer) ≡ count = omega only before in rest)
+
+  pub length_next : length next ≡ 4096
+  length_next = omega only (ap length (is_next ∙ ap (◌++ got) kept),
+      length_joined (take held buffer) got, before, as_long, length-drop held buffer, size, low)
+
+  mod _ {calls : List Exchange} {state : State} {total : ℕ} where
+    pub partly : (now : ℕ)
+        → now ≡ held + count
+        → Holds calls state (take held buffer ++ take count got) total
+        → Holds calls state (take now next) total
+    partly now is = subst (λ b. Holds calls state b total) (sym (ap (λ n. take n next) is ∙ filled))
+
+    pub fully : held + count ≡ 4096
+        → Holds calls state (take held buffer ++ take count got) total
+        → Holds calls (hashed state next (length next / 64)) [] total
+    fully is so_far =
+        let whole : take (held + count) next ≡ next =
+          take_of_length-le next {i = held + count} (omega only (is, length_next)) in
+        let all : take held buffer ++ take count got ≡ next =
+          sym filled ∙ whole in
+        hash_blocks (length next / 64) (subst (λ b. Holds calls state b total) all so_far)
+          (omega only length_next)
+
+pub at_the_end : {calls : List Exchange} {state : State} {bytes : List ℕ} {total : ℕ} (held : ℕ)
+    → length bytes ≡ held
+    → Holds calls state bytes total
+    → finished
+        (hashed state (take (held / 64 * 64) bytes) (length (take (held / 64 * 64) bytes) / 64))
+        (drop (held / 64 * 64) bytes)
+        total
+      ≡ sha256 (input calls)
+at_the_end {bytes = bytes} held size so_far =
+    let at = held / 64 * 64 in
+    let front : length (take at bytes) ≡ at = length-take_of_le at bytes (omega only size) in
+    the_digest (length (take at bytes) / 64) so_far (take at bytes) (drop at bytes)
+      (take-drop at bytes)
+      (omega only front)
+      (omega only (length-drop at bytes, size))

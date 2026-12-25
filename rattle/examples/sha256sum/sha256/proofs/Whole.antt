@@ -1,0 +1,93 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `blocks`, `finish` and `digest` give their specs.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Whole ⦃this_target : ThisTarget⦄ where
+from Rattle.sha256.crate.needs use
+    blocks-loop-n-preserved-goal, blocks-returns-goal, digest-returns-goal, finish-returns-goal
+from Rattle.sha256.specs.Lemmas.Blocks use whole-hashed
+from Rattle.sha256.specs.Lemmas.Steps use hashed-next
+from Rattle.sha256.specs.Lemmas.Pieces use in-one, in-two, whole-finished
+from Rattle.sha256.specs use compress, finished, hashed, join, last_blocks, start
+from RattleGenerated.Prelude use
+    drop, inl, inr, length, take, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use drop-take, length-drop, length-take_of_le
+from std.Path use ap, sym, ◌∙◌
+
+pub blocks-loop-n-preserved {𝓁} : blocks-loop-n-preserved-goal {𝓁}
+blocks-loop-n-preserved known =
+    let n = known.loop-n.n in
+    let bytes = known.args.bytes.now in
+    let state = known.args.state in
+    let part : 64 * n + 64 - 64 * n ≡ 64 = omega in
+    let block : known.index.result.now ≡ take 64 (drop (64 * n) bytes) =
+      known.index.ensures.value
+      ∙ drop-take (64 * n) (64 * n + 64) bytes
+      ∙ ap (λ m. take m (drop (64 * n) bytes)) part in
+    (omega only (known.loop-n-test.is, known.n.is),
+      known.compress-now.ensures.value
+        ∙ ap (λ s. compress s known.index.result.now) known.loop-n.invariant.1
+        ∙ ap (compress (hashed state bytes n)) block
+        ∙ sym (hashed-next state bytes n)
+        ∙ ap (hashed state bytes) (sym known.n.is))
+
+pub blocks-returns {𝓁} : blocks-returns-goal {𝓁}
+blocks-returns known =
+    known.loop-n.invariant.1
+    ∙ ap (hashed known.args.state known.args.bytes.now) (
+        omega only
+          (known.loop-n.invariant.0, known.loop-n-test.is, known.whole.is, known.len.ensures.value))
+
+pub finish-returns {𝓁} : finish-returns-goal {𝓁}
+finish-returns known =
+    let tail = last_blocks known.args.rest.now known.args.len in
+    let last : known.last_blocks-last.result ≡ tail = known.last_blocks-last.ensures.value in
+    let n = length known.args.rest.now in
+    let s = known.args.state in
+    let block : known.index.result.now ≡ take 64 tail =
+      grind_qf only (known.index.ensures.value, last, drop-take 0 64 tail) in
+    let once : known.compress-now.result ≡ compress s (take 64 tail) =
+      known.compress-now.ensures.value ∙ ap (compress s) block in
+    let two = compress (compress s (take 64 tail)) (take 64 (drop 64 tail)) in
+    elim known.if-len-ge56.branch [
+      | inl way ↦
+          let long : 56 ≤ n = omega only (way.if-len-ge56.is, known.len.ensures.value) in
+          let other : way.index-then-len-ge56.result.now ≡ take 64 (drop 64 tail) =
+            grind_qf only (way.index-then-len-ge56.ensures.value, last, drop-take 64 128 tail) in
+          known.join.ensures.value
+          ∙ ap join (
+              way.now-is
+              ∙ way.compress-now-then-len-ge56.ensures.value
+              ∙ ap (λ h. compress h way.index-then-len-ge56.result.now) once
+              ∙ ap (compress (compress s (take 64 tail))) other
+              ∙ sym (in-two n (compress s (take 64 tail)) two long))
+      | inr way ↦
+          let short : n < 56 = omega only (way.if-len-ge56.is, known.len.ensures.value) in
+          known.join.ensures.value
+          ∙ ap join (way.now-is ∙ once ∙ sym (in-one n (compress s (take 64 tail)) two short))
+    ]
+
+pub digest-returns {𝓁} : digest-returns-goal {𝓁}
+digest-returns known =
+    let bytes = known.args.bytes.now in
+    let w = length bytes / 64 in
+    let len : known.len-len.result ≡ length bytes = known.len-len.ensures.value in
+    let at : known.at.result ≡ 64 * w = grind_qf only (known.at.is, len) in
+    let whole : known.index-whole.result.now ≡ take (64 * w) bytes =
+      grind_qf only (known.index-whole.ensures.value, at) in
+    let rest : known.index-rest.result.now ≡ drop (64 * w) bytes =
+      grind_qf only (known.index-rest.ensures.value, at) in
+    let size : length (take (64 * w) bytes) / 64 ≡ w =
+      omega only (length-take_of_le (64 * w) bytes omega) in
+    let state : known.blocks-state.result ≡ hashed start bytes w =
+      known.blocks-state.ensures.value
+      ∙ ap (λ b. hashed start b (length b / 64)) whole
+      ∙ ap (hashed start (take (64 * w) bytes)) size
+      ∙ whole-hashed bytes in
+    known.finish.ensures.value
+    ∙ ap (λ s. finished s known.index-rest.result.now known.len-len.result) state
+    ∙ ap (λ r. finished (hashed start bytes w) r known.len-len.result) rest
+    ∙ ap (finished (hashed start bytes w) (drop (64 * w) bytes)) len
+    ∙ whole-finished bytes
