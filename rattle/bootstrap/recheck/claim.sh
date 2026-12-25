@@ -52,5 +52,7 @@ mkdir -p "$out/Claim/src"
 cp "$here/claims/$1.antt" "$out/Claim/src/Wanted.antt"
 printf 'pub mod Wanted\npub mod All\n' > "$out/Claim/src/Lib.antt"
 echo 'use Claim.Wanted' > "$out/Claim/src/All.antt"
+# Known answers of what the claim names. The check reads them too, though the claim doesn't need them.
+[ ! -e "$here/claims/$1.examples" ] || sed 's/^/use /' "$here/claims/$1.examples" >> "$out/Claim/src/All.antt"
 below=${below%,}
 library Claim "$out/Claim/src"

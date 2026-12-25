@@ -1,0 +1,101 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What loops that fill a list need: one more element of it, and what is before and after a place.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, length, refl, take, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌,
+    ◌≤◌
+from native.List use
+    drop-append, drop_of_length-le, get_elem?, get_or, length-append, length-take_of_le, replicate,
+    set, take-append, take_of_length-le
+from std.Path use ap, sym, ◌∙◌
+
+pub take-next : (n : ℕ) (l : List ℕ) → n < length l → take (n + 1) l ≡ take n l ++ [ get_or l n 0 ]
+take-next n [] h = grind_qf only h
+take-next zero (x ∷ l) h = refl
+take-next (suc n) (x ∷ l) h =
+    let more : suc n + 1 ≡ suc (n + 1) = omega in
+    ap (λ m. take m (x ∷ l)) more ∙ ap (λ t. x ∷ t) (take-next n l (omega h))
+
+pub drop-next : (n : ℕ) (l : List ℕ) → n < length l → drop n l ≡ get_or l n 0 ∷ drop (n + 1) l
+drop-next n [] h = grind_qf only h
+drop-next zero (x ∷ l) h = refl
+drop-next (suc n) (x ∷ l) h =
+    let more : suc n + 1 ≡ suc (n + 1) = omega in
+    drop-next n l (omega h) ∙ ap (λ m. get_or l n 0 ∷ drop m (x ∷ l)) (sym more)
+
+pub set-after : (s : List ℕ) (x y : ℕ) (t : List ℕ) → set (s ++ (x ∷ t)) (length s) y ≡ s ++ (y ∷ t)
+set-after [] x y t = refl
+set-after (a ∷ s) x y t = ap (λ l. a ∷ l) (set-after s x y t)
+
+pub append-assoc : (r s t : List ℕ) → (r ++ s) ++ t ≡ r ++ (s ++ t)
+append-assoc [] s t = refl
+append-assoc (a ∷ r) s t = ap (λ l. a ∷ l) (append-assoc r s t)
+
+pub append-one : (s t : List ℕ) (x : ℕ) → (s ++ [ x ]) ++ t ≡ s ++ (x ∷ t)
+append-one [] t x = refl
+append-one (a ∷ s) t x = ap (λ l. a ∷ l) (append-one s t x)
+
+pub append-nil : (l : List ℕ) → l ++ [] ≡ l
+append-nil [] = refl
+append-nil (x ∷ l) = ap (λ t. x ∷ t) (append-nil l)
+
+pub replicate-next : (n x : ℕ) → 0 < n → replicate n x ≡ x ∷ replicate (n - 1) x
+unfolding replicate
+replicate-next zero x h = grind_qf only h
+replicate-next (suc n) x h = let same : n ≡ suc n - 1 = omega in ap (λ m. x ∷ replicate m x) same
+
+pub found : (l : List ℕ) (n x : ℕ) → get_elem? l n ≡ Some x → n < length l × get_or l n 0 ≡ x
+found [] n x is = grind_qf only is
+found (y ∷ l) zero x is = grind_qf only is
+found (y ∷ l) (suc n) x is = let (low, same) = found l n x is in (omega low, same)
+
+-- One more element of `l` gives way to `x`.
+pub grow : (s l : List ℕ) (n x : ℕ)
+    → length s ≡ n
+    → n < length l
+    → set (s ++ drop n l) n x ≡ (s ++ [ x ]) ++ drop (n + 1) l
+grow s l n x long inside =
+    let joined : (s ++ [ x ]) ++ drop (n + 1) l ≡ s ++ (x ∷ drop (n + 1) l) =
+      append-one s (drop (n + 1) l) x in
+    ap (λ t. set (s ++ t) n x) (drop-next n l inside)
+    ∙ ap (λ m. set (s ++ (get_or l n 0 ∷ drop (n + 1) l)) m x) (sym long)
+    ∙ set-after s (get_or l n 0) x (drop (n + 1) l)
+    ∙ sym joined
+
+pub copy-next : (rest l : List ℕ) (n x : ℕ)
+    → n < length rest
+    → n < length l
+    → get_or rest n 0 ≡ x
+    → set (take n rest ++ drop n l) n x ≡ take (n + 1) rest ++ drop (n + 1) l
+copy-next rest l n x low inside is =
+    grow (take n rest) l n x (length-take_of_le n rest (omega only low)) inside
+    ∙ ap (λ y. (take n rest ++ [ y ]) ++ drop (n + 1) l) (sym is)
+    ∙ ap (λ t. t ++ drop (n + 1) l) (sym (take-next n rest low))
+
+pub number-next : (s bits l : List ℕ) (at k x : ℕ)
+    → length s ≡ at
+    → k < length bits
+    → at + k < length l
+    → get_or bits k 0 ≡ x
+    → set ((s ++ take k bits) ++ drop (at + k) l) (at + k) x
+      ≡ (s ++ take (k + 1) bits) ++ drop (at + (k + 1)) l
+number-next s bits l at k x long low inside is =
+    let part = length-take_of_le k bits (omega only low) in
+    let whole : length (s ++ take k bits) ≡ at + k =
+      omega only (length-append s (take k bits), part, long) in
+    let next : at + k + 1 ≡ at + (k + 1) = omega in
+    grow (s ++ take k bits) l (at + k) x whole inside
+    ∙ ap (λ t. t ++ drop (at + k + 1) l)
+        (append-assoc s (take k bits) [ x ]
+          ∙ ap (λ y. s ++ (take k bits ++ [ y ])) (sym is)
+          ∙ ap (λ t. s ++ t) (sym (take-next k bits low)))
+    ∙ ap (λ m. (s ++ take (k + 1) bits) ++ drop m l) next
+
+pub take-past : (m : ℕ) (s t : List ℕ) → length s ≤ m → take m (s ++ t) ≡ s ++ take (m - length s) t
+take-past m s t h = take-append m s t ∙ ap (λ r. r ++ take (m - length s) t) (take_of_length-le s h)
+
+pub drop-past : (m : ℕ) (s t : List ℕ) → length s ≤ m → drop m (s ++ t) ≡ drop (m - length s) t
+drop-past m s t h = drop-append m s t ∙ ap (λ r. r ++ drop (m - length s) t) (drop_of_length-le s h)

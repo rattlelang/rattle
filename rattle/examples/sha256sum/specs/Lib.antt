@@ -1,0 +1,91 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What `sha256sum` promises about its system calls. README.md explains the notation.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.sha256.specs as sha256
+from Rattle.std.specs.System.Io use Exchange, bytes_in, bytes_out, is_transfer
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Options use all
+from native.Bool use ltb
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- The line that it prints
+
+-- `0` to `9` are the bytes from 48 on, and `a` to `f` those from 97 on.
+abbrev pub digit : ℕ → ℕ
+digit value = cond (ltb value 10) (48 + value) (87 + value)
+
+abbrev pub hexadecimal : List ℕ → List ℕ
+hexadecimal [] = []
+hexadecimal (byte ∷ rest) = digit (byte / 16) ∷ digit (byte % 16) ∷ hexadecimal rest
+
+-- Two spaces, a `-` and the end of the line, as `sha256sum` prints for its standard input.
+abbrev pub line : (digest : List ℕ) → List ℕ
+line digest = hexadecimal digest ++ [ 32, 32, 45, 10 ]
+
+abbrev pub digest_of : (text : List ℕ) → List ℕ
+digest_of = sha256.sha256
+
+-- ---- Its system calls
+
+-- An `Exchange` is a call to Linux with its answer. These two are a read from the standard input, 0, and a
+-- write to the standard output, 1, both of at least one byte. The answer is how many bytes moved, or an error.
+abbrev pub is_read : Exchange → Bool
+is_read = is_transfer "read" 0
+
+abbrev pub is_write : Exchange → Bool
+is_write = is_transfer "write" 1
+
+abbrev pub has_succeeded : Exchange → Bool
+has_succeeded call = elim call.result [ pos _ ↦ true | negsuc _ ↦ false ]
+
+-- All that the calls read, and all that they wrote. A short read or write counts only the bytes that moved.
+abbrev pub input : List Exchange → List ℕ
+input = bytes_in 0
+
+abbrev pub output : List Exchange → List ℕ
+output = bytes_out 1
+
+abbrev pub IsReading : List Exchange → Type 0
+IsReading calls = all is_read calls ≡ true
+
+-- It read until Linux said that there is no more, and then only wrote.
+pub record HasRead (calls : List Exchange) : Type 0 where
+  pub reads : List Exchange
+  pub end : Exchange
+  pub writes : List Exchange
+  pub in_order : reads ++ (end ∷ writes) ≡ calls
+  pub only_reads : all is_read reads ≡ true
+  pub none_failed : all has_succeeded reads ≡ true
+  pub is_the_end : (is_read end ≡ true) × (end.result ≡ pos 0)
+  pub only_writes : all is_write writes ≡ true
+  -- The standard has no digest for a longer text.
+  pub not_too_long : length (input calls) < 2 ^ 61
+
+-- What it has written, followed by `left`, is the line for all of the input.
+abbrev pub IsPrinting : List Exchange → (left : List ℕ) → Type 0
+IsPrinting calls left = HasRead calls × (output calls ++ left ≡ line (digest_of (input calls)))
+
+-- ---- The promise
+
+-- After every call: nothing is written before the input has ended, and then only the right line or a part of it.
+abbrev pub Always : List Exchange → Type 0
+Always calls = IsReading calls ⊎ ((left : List ℕ) × IsPrinting calls left)
+
+-- The last call failed, or the input is too long.
+abbrev pub HasStopped : List Exchange → Type 0
+HasStopped calls =
+    ((earlier : List Exchange) × (last : Exchange) × (error : ℕ) × (earlier ++ [ last ] ≡ calls)
+      × (last.result ≡ negsuc error))
+    ⊎ (2 ^ 61 ≤ length (input calls))
+
+-- When it exits: with 0 the whole line is written, and with 1 it had to stop.
+abbrev pub Exits : (status : ℕ) → List Exchange → Type 0
+Exits status calls = ((status ≡ 0) × IsPrinting calls []) ⊎ ((status ≡ 1) × HasStopped calls)

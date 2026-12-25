@@ -1,0 +1,29 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.sha256sum.crate.given use hash_input-given, line-given, write_all-given
+from Rattle.sha256sum.crate.proofs.Events use Holds
+from Rattle.sha256sum.specs use IsPrinting, hexadecimal
+from RattleGenerated.Prelude use drop, length, take, ◌*◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+
+abbrev pub hash_input {𝓁} : hash_input-given {𝓁, _}
+hash_input = record {
+  reading = λ now.
+      (now.held < 4096)
+      × (length now.buffer ≡ 4096)
+      × Holds now.io.now now.state (take now.held now.buffer) now.total;
+}
+
+abbrev pub line {𝓁} : line-given {𝓁, _}
+line = record {
+  loop-i = λ now.
+      (now.i ≤ 32)
+      × (now.text ≡ hexadecimal (take now.i now.digest) ++ drop (2 * now.i) now.text-initial);
+  loop-i-measure = λ now. 32 - now.i;
+}
+
+abbrev pub write_all {𝓁} : write_all-given {𝓁, _}
+write_all = record { loop-bytes = λ now. IsPrinting now.io.now now.bytes.now }

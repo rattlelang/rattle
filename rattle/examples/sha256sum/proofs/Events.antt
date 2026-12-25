@@ -1,0 +1,244 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What one more read or write does to the calls so far.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.sha256.specs.Lemmas.Pieces use blocks-joined, pieces
+from Rattle.sha256.specs use finished, hashed, sha256, start
+from Rattle.sha256.types use State
+from Rattle.sha256sum.specs use
+    Always, HasRead, HasStopped, IsPrinting, has_succeeded, input, is_read, is_write, line, output
+from Rattle.std.specs.System.Io use
+    Exchange, Reads, StartsWith, Writes, bytes_in, bytes_out, bytes_read, count_of, decode
+from Rattle.std.specs.Lemmas.Io use
+    all_and_one_more, append_assoc, append_nothing, count_is, is_a_read, is_a_write, length_joined,
+    read_adds_input, read_adds_no_output, take-drop, write_adds_no_input, write_adds_output
+from Rattle.std.types use io-Errno
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Options use all
+from native.List use drop, length, length-take_of_le, take
+from std.Bool use Bool, true
+from std.List use List, [], append_assoc as joins, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub as_error : ℕ → Result ℕ io-Errno
+as_error error = Err (record { field-0 = error })
+
+-- `state` is the hash of whole blocks, and `held` is what was read after them.
+pub record Holds (calls : List Exchange) (state : State) (held : List ℕ) (total : ℕ) : Type 0 where
+  pub reading : all is_read calls ≡ true
+  pub succeeded : all has_succeeded calls ≡ true
+  pub silent : output calls ≡ []
+  pub whole : List ℕ
+  pub blocks : ℕ
+  pub size : length whole ≡ 64 * blocks
+  pub hash : state ≡ hashed start whole blocks
+  pub text : whole ++ held ≡ input calls
+  pub counted : total ≡ length (input calls)
+  pub few : total < 2 ^ 61
+
+pub nothing_yet : Holds [] start [] 0
+unfolding hashed
+nothing_yet = record {
+  reading = refl;
+  succeeded = refl;
+  silent = refl;
+  whole = [];
+  blocks = 0;
+  size = refl;
+  hash = refl;
+  text = refl;
+  counted = refl;
+  few = omega;
+}
+
+pub hash_blocks : {calls : List Exchange} {state : State} {held : List ℕ} {total : ℕ} (count : ℕ)
+    → Holds calls state held total
+    → length held ≡ 64 * count
+    → Holds calls (hashed state held count) [] total
+hash_blocks {held = held} count so_far size = record {
+  reading = so_far.reading;
+  succeeded = so_far.succeeded;
+  silent = so_far.silent;
+  whole = so_far.whole ++ held;
+  blocks = so_far.blocks + count;
+  size = omega only (length_joined so_far.whole held, so_far.size, size);
+  hash = ap (λ s. hashed s held count) so_far.hash
+      ∙ blocks-joined start so_far.whole held so_far.blocks count so_far.size (omega only size);
+  text = append_nothing _ ∙ so_far.text;
+  counted = so_far.counted;
+  few = so_far.few;
+}
+
+pub the_digest : {calls : List Exchange} {state : State} {held : List ℕ} {total : ℕ} (count : ℕ)
+    → Holds calls state held total
+    → (front rest : List ℕ)
+    → front ++ rest ≡ held
+    → length front ≡ 64 * count
+    → length rest < 64
+    → finished (hashed state front count) rest total ≡ sha256 (input calls)
+the_digest {calls} {state} {held} {total} count so_far front rest is_all size short =
+    let whole = so_far.whole ++ front in
+    let blocks = so_far.blocks + count in
+    let text : whole ++ rest ≡ input calls =
+      append_assoc so_far.whole front rest ∙ ap (so_far.whole ++◌) is_all ∙ so_far.text in
+    ap (λ s. finished s rest total)
+      (ap (λ s. hashed s front count) so_far.hash
+        ∙ blocks-joined start so_far.whole front so_far.blocks count so_far.size (omega only size))
+    ∙ ap (finished (hashed start whole blocks) rest) (so_far.counted ∙ ap length (sym text))
+    ∙ pieces whole rest blocks (omega only (length_joined so_far.whole front, so_far.size, size)) short
+    ∙ ap sha256 text
+
+mod _ (io after : List Exchange) where
+  still : (test : Exchange → Bool) (call : Exchange)
+      → io ++ [ call ] ≡ after
+      → test call ≡ true
+      → all test after ≡ all test io
+  still test call is_next passes =
+      ap (all test) (sym is_next) ∙ all_and_one_more test io call passes
+
+  mod _ {size : ℕ} (it : Reads 0 size io after) where
+    pub still_reading : all is_read io ≡ true → all is_read after ≡ true
+    still_reading before = still is_read it.call it.is_next (is_a_read it) ∙ before
+
+    input_after : input after ≡ input io ++ bytes_read it.call
+    input_after = read_adds_input it
+
+    pub length_after : length (input after) ≡ length (input io) + count_of it.call
+    length_after = omega only
+        (ap length input_after, length_joined (input io) (bytes_read it.call), it.has_bytes)
+
+    holds_after : {state : State} {held : List ℕ} {total : ℕ} (count : ℕ)
+        → it.call.result ≡ pos count
+        → Holds io state held total
+        → total + count < 2 ^ 61
+        → Holds after state (held ++ bytes_read it.call) (total + count)
+    holds_after {held = held} count answered before few =
+        let counted = count_is it.call count answered in
+        record {
+          reading = still_reading before.reading;
+          succeeded =
+              still has_succeeded it.call it.is_next
+                (λ i. has_succeeded (record it.call { result = answered i }))
+              ∙ before.succeeded;
+          silent = read_adds_no_output it 1 ∙ append_nothing _ ∙ before.silent;
+          whole = before.whole;
+          blocks = before.blocks;
+          size = before.size;
+          hash = before.hash;
+          text =
+              sym (append_assoc before.whole held (bytes_read it.call))
+              ∙ ap (◌++ bytes_read it.call) before.text
+              ∙ sym input_after;
+          counted = omega only (length_after, before.counted, counted);
+          few = few;
+        }
+
+    all_is_read : {state : State} {held : List ℕ} {total : ℕ}
+        → it.call.result ≡ pos 0
+        → Holds io state held total
+        → HasRead after
+    all_is_read answered before = record {
+      reads = io;
+      end = it.call;
+      writes = [];
+      in_order = it.is_next;
+      only_reads = before.reading;
+      none_failed = before.succeeded;
+      is_the_end = (is_a_read it, answered);
+      only_writes = refl;
+      not_too_long =
+          omega only (length_after, count_is it.call 0 answered, before.counted, before.few);
+    }
+
+  mod _ (result : Result ℕ io-Errno) where
+    abbrev pub Outcome : (IfOk : ℕ → Type 0) → Type 0
+    Outcome IfOk =
+        ((count : ℕ) × (result ≡ Ok count) × IfOk count)
+        ⊎ ((error : io-Errno) × (result ≡ Err error) × HasStopped after)
+
+    by_answer : (IfOk : ℕ → Type 0) (call : Exchange) (answer : ℤ)
+        → io ++ [ call ] ≡ after
+        → call.result ≡ answer
+        → result ≡ decode Ok as_error answer
+        → ((count : ℕ) → call.result ≡ pos count → IfOk count)
+        → Outcome IfOk
+    by_answer _ _ (pos count) _ answered is if_ok = inl (count, is, if_ok count answered)
+    by_answer _ call (negsuc error) is_next answered is _ =
+        inr (_, is, inl (io, call, error, is_next, answered))
+
+    pub was_read : {state : State} {held : List ℕ} {total : ℕ} (size : ℕ) (buffer : List ℕ)
+        → Holds io state held total
+        → (it : Reads 0 size io after) × StartsWith buffer it.call
+          × (result ≡ decode Ok as_error it.call.result)
+        → Outcome λ count.
+            (total + count < 2 ^ 61 → Holds after state (held ++ take count buffer) (total + count))
+            × (count ≤ size)
+            × (count ≡ 0 → HasRead after)
+            × (length (input after) ≡ total + count)
+    was_read {state} {held} {total} size buffer before (it, starts, is) =
+        by_answer _ it.call it.call.result it.is_next refl is λ count answered.
+          let counted = count_is it.call count answered in
+          let bytes : bytes_read it.call ≡ take count buffer =
+            sym starts ∙ ap (λ n. take n buffer) counted in
+          (λ few.
+            subst (λ b. Holds after state (held ++ b) (total + count)) bytes
+              (holds_after it count answered before few),
+            omega only (counted, it.at_most),
+            λ is_zero. all_is_read it (answered ∙ ap pos is_zero) before,
+            omega only (length_after it, before.counted, counted))
+
+  mod _ {waiting : List ℕ} (it : Writes 1 waiting io after) (before : IsPrinting io waiting) where
+    same_input : input after ≡ input io
+    same_input = write_adds_no_input it 0 ∙ append_nothing (input io)
+
+    prints_after : IsPrinting after (drop (count_of it.call) waiting)
+    prints_after =
+        let count = count_of it.call in
+        let done = before.0 in
+        (record {
+          reads = done.reads;
+          end = done.end;
+          writes = done.writes ++ [ it.call ];
+          in_order =
+              sym (joins done.reads (done.end ∷ done.writes) [ it.call ])
+              ∙ ap (◌++ [ it.call ]) done.in_order
+              ∙ it.is_next;
+          only_reads = done.only_reads;
+          none_failed = done.none_failed;
+          is_the_end = done.is_the_end;
+          only_writes =
+              all_and_one_more is_write done.writes it.call (is_a_write it) ∙ done.only_writes;
+          not_too_long = omega only (ap length same_input, done.not_too_long);
+        },
+          ap (◌++ drop count waiting) (write_adds_output it)
+            ∙ append_assoc (output io) (take count waiting) (drop count waiting)
+            ∙ ap (output io ++◌) (take-drop count waiting)
+            ∙ before.1
+            ∙ ap (λ text. line (sha256 text)) (sym same_input))
+
+    pub keeps_promise : Always after
+    keeps_promise = inr (_, prints_after)
+
+  pub was_written : (result : Result ℕ io-Errno) (waiting : List ℕ)
+      → IsPrinting io waiting
+      → (it : Writes 1 waiting io after) × (result ≡ decode Ok as_error it.call.result)
+      → Outcome result λ count. IsPrinting after (drop count waiting)
+  was_written result waiting before (it, is) =
+      by_answer result _ it.call it.call.result it.is_next refl is λ count answered.
+        subst (λ n. IsPrinting after (drop n waiting)) (count_is it.call count answered)
+          (prints_after it before)
+
+pub to_print : {calls : List Exchange} {digest : List ℕ}
+    → HasRead calls
+    → output calls ≡ []
+    → digest ≡ sha256 (input calls)
+    → IsPrinting calls (line digest)
+to_print {digest = digest} done silent is = (done, ap (◌++ line digest) silent ∙ ap line is)
+
+pub empty_if_no_length : (bytes : List ℕ) → length bytes ≡ 0 → bytes ≡ []
+empty_if_no_length [] _ = refl
+empty_if_no_length (_ ∷ _) empty = absurd omega

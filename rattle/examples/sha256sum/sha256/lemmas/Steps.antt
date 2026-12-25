@@ -1,0 +1,78 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- One more element of a list, one more word of a schedule, one more round and one more block.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.sha256.specs use after, compress, extended, hashed, next_of, round, rounds, start, words
+from Rattle.sha256.specs.Lemmas.Lists use drop-next, take-next
+from Rattle.sha256.types use State
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, length, refl, take, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌,
+    ◌≤◌
+from native.List use get_elem?, get_or, get_or-set_same, length-set, replicate, set, take-set_of_le
+from std.Path use ap, sym, ◌∙◌
+
+pub take-set-next :
+    (n x : ℕ) (l : List ℕ) → n < length l → take (n + 1) (set l n x) ≡ take n l ++ [ x ]
+take-set-next n x l h =
+    take-next n (set l n x) (omega (length-set l n x, h))
+    ∙ grind_qf only (take-set_of_le n l n x omega, get_or-set_same l n x 0 h)
+
+pub replicate-none : (x : ℕ) → replicate 0 x ≡ []
+unfolding replicate
+replicate-none x = refl
+
+-- Four bytes from `n` on.
+pub four : (n : ℕ) (l : List ℕ)
+    → n + 4 ≤ length l
+    → take 4 (drop n l)
+      ≡ [ get_or l n 0, get_or l (n + 1) 0, get_or l (n + 2) 0, get_or l (n + 3) 0 ]
+four n l h =
+    let a = drop-next n l (omega h) in
+    let b = drop-next (n + 1) l (omega h) in
+    let c = drop-next (n + 2) l (omega h) in
+    let d = drop-next (n + 3) l (omega h) in
+    let b' : drop (n + 1) l ≡ get_or l (n + 1) 0 ∷ drop (n + 2) l = grind_qf only b in
+    let c' : drop (n + 2) l ≡ get_or l (n + 2) 0 ∷ drop (n + 3) l = grind_qf only c in
+    ap (take 4) (
+      a
+      ∙ ap (λ t. get_or l n 0 ∷ t)
+          (b' ∙ ap (λ t. get_or l (n + 1) 0 ∷ t) (c' ∙ ap (λ t. get_or l (n + 2) 0 ∷ t) d)))
+
+pub words-next : (n : ℕ) (bytes : List ℕ)
+    → words (n + 1) bytes ≡ words n bytes ++ [ of_big_endian (take 4 (drop (4 * n) bytes)) ]
+unfolding words
+words-next n bytes = let next : n + 1 ≡ suc n = omega in ap (λ m. words m bytes) next
+
+pub extended-next :
+    (n : ℕ) (ws : List ℕ) → extended ws (n + 1) ≡ extended ws n ++ [ next_of (extended ws n) ]
+unfolding extended
+extended-next n ws = let next : n + 1 ≡ suc n = omega in ap (extended ws) next
+
+pub after-next : (s : State) (ws : List ℕ) (n : ℕ)
+    → after s ws (n + 1) ≡ round (after s ws n) (get_or rounds n 0) (get_or ws n 0)
+unfolding after
+after-next s ws n = let next : n + 1 ≡ suc n = omega in ap (after s ws) next
+
+pub hashed-next : (s : State) (bytes : List ℕ) (n : ℕ)
+    → hashed s bytes (n + 1) ≡ compress (hashed s bytes n) (take 64 (drop (64 * n) bytes))
+unfolding hashed
+hashed-next s bytes n = let next : n + 1 ≡ suc n = omega in ap (hashed s bytes) next
+
+pub words-none : (bytes : List ℕ) → words 0 bytes ≡ []
+unfolding words
+words-none bytes = refl
+
+pub extended-none : (ws : List ℕ) → extended ws 0 ≡ ws
+unfolding extended
+extended-none ws = refl
+
+pub after-none : (s : State) (ws : List ℕ) → after s ws 0 ≡ s
+unfolding after
+after-none s ws = refl
+
+pub hashed-none : (s : State) (bytes : List ℕ) → hashed s bytes 0 ≡ s
+unfolding hashed
+hashed-none s bytes = refl

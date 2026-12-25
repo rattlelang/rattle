@@ -1,0 +1,161 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- SHA-256, after FIPS 180-4. A word is a number below 2 ^ 32.
+
+pub mod Allows
+pub mod Examples
+pub mod Lemmas
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian, rotate_right
+from Rattle.sha256.types use State
+from RattleGenerated.Prelude use
+    List, [], bit_and, bit_xor, cond, drop, length, ltb, take, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌,
+    ◌^◌, ◌∷◌
+from native.List use get_or, replicate
+
+-- Section 4.1.2: the functions.
+
+abbrev pub rotr : ℕ → ℕ → ℕ
+rotr n x = rotate_right 32 x n
+
+abbrev pub choice : ℕ → ℕ → ℕ → ℕ
+choice x y z = bit_xor (bit_and x y) (bit_and (2 ^ 32 - 1 - x) z)
+
+abbrev pub majority : ℕ → ℕ → ℕ → ℕ
+majority x y z = bit_xor (bit_xor (bit_and x y) (bit_and x z)) (bit_and y z)
+
+abbrev pub big_sigma0 : ℕ → ℕ
+big_sigma0 x = bit_xor (bit_xor (rotr 2 x) (rotr 13 x)) (rotr 22 x)
+
+abbrev pub big_sigma1 : ℕ → ℕ
+big_sigma1 x = bit_xor (bit_xor (rotr 6 x) (rotr 11 x)) (rotr 25 x)
+
+abbrev pub small_sigma0 : ℕ → ℕ
+small_sigma0 x = bit_xor (bit_xor (rotr 7 x) (rotr 18 x)) (x / 2 ^ 3)
+
+abbrev pub small_sigma1 : ℕ → ℕ
+small_sigma1 x = bit_xor (bit_xor (rotr 17 x) (rotr 19 x)) (x / 2 ^ 10)
+
+-- Section 4.2.2: the constants of the rounds.
+abbrev pub rounds : List ℕ
+rounds = [ 1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748,
+    2870763221, 3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103,
+    3248222580, 3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692,
+    1996064986, 2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993,
+    338241895, 666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350,
+    2456956037, 2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909,
+    275423344, 430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063,
+    1747873779, 1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479,
+    3329325298 ]
+
+-- Section 5.1.1: a one, zeros, and the length in bits, up to a multiple of 64 bytes.
+abbrev pub padded : List ℕ → List ℕ
+padded bytes =
+    bytes ++ (128 ∷ replicate ((119 - length bytes % 64) % 64) 0) ++ big_endian 8 (8 * length bytes)
+
+-- Section 5.3.3.
+abbrev pub start : State
+start = record {
+  a = 1779033703;
+  b = 3144134277;
+  c = 1013904242;
+  d = 2773480762;
+  e = 1359893119;
+  f = 2600822924;
+  g = 528734635;
+  h = 1541459225;
+}
+
+-- Section 6.2.2, step 1: sixteen words of the block, then each from those 2, 7, 15 and 16 before it.
+abbrev pub next : ℕ → ℕ → ℕ → ℕ → ℕ
+next w2 w7 w15 w16 = (small_sigma1 w2 + w7 + small_sigma0 w15 + w16) % 2 ^ 32
+
+unfoldable pub words : ℕ → List ℕ → List ℕ
+words zero _ = []
+words (suc n) bytes = words n bytes ++ [ of_big_endian (take 4 (drop (4 * n) bytes)) ]
+
+abbrev pub next_of : List ℕ → ℕ
+next_of ws =
+    next (get_or ws (length ws - 2) 0) (get_or ws (length ws - 7) 0) (get_or ws (length ws - 15) 0)
+      (get_or ws (length ws - 16) 0)
+
+unfoldable pub extended : List ℕ → ℕ → List ℕ
+extended ws zero = ws
+extended ws (suc n) = extended ws n ++ [ next_of (extended ws n) ]
+
+abbrev pub schedule : List ℕ → List ℕ
+schedule block = extended (words 16 block) 48
+
+-- Step 3: one round.
+abbrev pub first : State → ℕ → ℕ → ℕ
+first s constant word = (s.h + big_sigma1 s.e + choice s.e s.f s.g + constant + word) % 2 ^ 32
+
+abbrev pub second : State → ℕ
+second s = (big_sigma0 s.a + majority s.a s.b s.c) % 2 ^ 32
+
+abbrev pub round : State → ℕ → ℕ → State
+round s constant word = record {
+  a = (first s constant word + second s) % 2 ^ 32;
+  b = s.a;
+  c = s.b;
+  d = s.c;
+  e = (s.d + first s constant word) % 2 ^ 32;
+  f = s.e;
+  g = s.f;
+  h = s.g;
+}
+
+-- The first `n` rounds.
+unfoldable pub after : State → List ℕ → ℕ → State
+after s ws zero = s
+after s ws (suc t) = round (after s ws t) (get_or rounds t 0) (get_or ws t 0)
+
+-- Step 4.
+abbrev pub added : State → State → State
+added s t = record {
+  a = (s.a + t.a) % 2 ^ 32;
+  b = (s.b + t.b) % 2 ^ 32;
+  c = (s.c + t.c) % 2 ^ 32;
+  d = (s.d + t.d) % 2 ^ 32;
+  e = (s.e + t.e) % 2 ^ 32;
+  f = (s.f + t.f) % 2 ^ 32;
+  g = (s.g + t.g) % 2 ^ 32;
+  h = (s.h + t.h) % 2 ^ 32;
+}
+
+unfoldable pub compress : State → List ℕ → State
+compress s block = added s (after s (schedule block) 64)
+
+-- The first `n` blocks.
+unfoldable pub hashed : State → List ℕ → ℕ → State
+hashed s bytes zero = s
+hashed s bytes (suc n) = compress (hashed s bytes n) (take 64 (drop (64 * n) bytes))
+
+abbrev pub join : State → List ℕ
+join s =
+    big_endian 4 s.a
+    ++ big_endian 4 s.b
+    ++ big_endian 4 s.c
+    ++ big_endian 4 s.d
+    ++ big_endian 4 s.e
+    ++ big_endian 4 s.f
+    ++ big_endian 4 s.g
+    ++ big_endian 4 s.h
+
+abbrev pub sha256 : List ℕ → List ℕ
+sha256 bytes = join (hashed start (padded bytes) (length (padded bytes) / 64))
+
+-- What the code appends to the whole blocks, filled with zeros to two blocks.
+abbrev pub last_blocks : List ℕ → ℕ → List ℕ
+last_blocks rest len =
+    cond (ltb (length rest) 56)
+      (rest ++ (128 ∷ replicate (55 - length rest) 0) ++ big_endian 8 (8 * len) ++ replicate 64 0)
+      (rest ++ (128 ∷ replicate (119 - length rest) 0) ++ big_endian 8 (8 * len))
+
+-- The digest from the hash of the whole blocks, the bytes after them, and the length of it all.
+abbrev pub finished : State → List ℕ → ℕ → List ℕ
+finished s rest len = join (
+    cond (ltb (length rest) 56) (compress s (take 64 (last_blocks rest len))) (
+      compress (compress s (take 64 (last_blocks rest len)))
+        (take 64 (drop 64 (last_blocks rest len)))))

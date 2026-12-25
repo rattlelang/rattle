@@ -5,21 +5,22 @@
 
 A signature tells you who published a program. This checks what the program does. You need the program, a folder of proof files from its publisher, and a promise that you choose yourself. You don't have to trust the publisher, their compiler or the machine that they built on.
 
-It works for small x86-64 Linux programs that are published this way. There is one so far:
+It works for small x86-64 Linux programs that are published this way. There are two so far:
 
 | Program | What it does | Its promise |
 | --- | --- | --- |
+| `sha256sum` | Prints the SHA-256 of its input | [In words, and how to read it](../../examples/sha256sum/README.md) |
 | `cat` | Copies its input to its output | [Below](#what-cat-promises) |
 
 ## Run it
 
 1. Get a fresh checkout of this repository, and install [Rust](https://rustup.rs) and a C compiler. Don't take the checkout from the program's publisher. On a Mac, also run `brew install bash`, and add `--kernel=new` in step 4.
 2. Unpack the program and its proof into a new folder outside the checkout.
-3. Read the promise in [`claims/`](claims/cat.antt), and the definitions that it names in [`specs`](../../tests/programs/cat/specs/Lib.antt). [Below](#what-cat-promises) says it in words.
+3. Read the promise in [`claims/`](claims/sha256sum.antt), and the definitions that it names in [`specs`](../../examples/sha256sum/specs/Lib.antt). The program's own page says it in words and explains the notation.
 4. In the checkout's `rattle` folder, run this. The first run builds AnTT, which takes longer.
 
 ```sh
-bootstrap/recheck/verify.sh ~/new/cat cat ~/new/cat.proof
+bootstrap/recheck/verify.sh ~/new/sha256sum sha256sum ~/new/sha256sum.proof
 ```
 
 The arguments are the program, the name of the promise and the proof folder. If all is well, the last line starts with `VERIFIED` and the exit status is 0. Otherwise it starts with `NOT VERIFIED` and gives the reason. The program itself is never started.
@@ -39,7 +40,7 @@ It doesn't show:
 
 - **Who made the program, or from which source.** The proof is about the program in the proof files. Source code that a publisher shows you plays no part in the check.
 - **That the program is useful, fast or ever ends.** It shows what the promise says, and no more.
-- **Anything about the calls before `main` starts and after it returns,** or about calls that map memory, start threads or wait on them. A promise doesn't see those. `cat` asks Linux about memory and limits and set up signal handling before their first read.
+- **Anything about the calls before `main` starts and after it returns,** or about calls that map memory, start threads or wait on them. A promise doesn't see those. Both programs here ask Linux about memory and limits and set up signal handling before their first read.
 - **That the file you run later is the one you checked.** The check reads a copy. Keep others from changing the file.
 
 ## What `cat` promises
@@ -56,7 +57,7 @@ It doesn't promise that it ends, or how fast it is. It may stop early if it runs
 ## What the check does
 
 1. It copies the program and the proof, and refuses links and anything else that isn't a proof file. It also clears the environment variables.
-2. AnTT checks the promise in your checkout. It also checks the logic, the model of the processor and Linux, and the proof of a small compiler.
+2. AnTT checks the promise in your checkout, and for `sha256sum` that its definition gives four known digests. It also checks the logic, the model of the processor and Linux, and the proof of a small compiler.
 3. `antt-core` checks every proof file, and that together they prove your promise of one program. It compares the definitions behind the promise with yours, and accepts no added axiom.
 4. That small compiler makes the executable again, from the program that was proved.
 5. The result is compared with your download, byte for byte.
@@ -66,8 +67,10 @@ It doesn't promise that it ends, or how fast it is. It may stop early if it runs
 | A changed program, even by one bit | `of another program` |
 | A proof of a different program that keeps the same promise | `of another program` |
 | A program with a byte more or less | `of another program` |
+| The proof of another promise | `the proof is damaged or incomplete` |
 | A proof of a weaker promise | `the proof doesn't show this claim` |
 | A proof whose copy of a definition says less than yours | `the caches' specs differ from the source's` |
+| A proof about another function that is also called `sha256` | `the caches' specs differ from the source's` |
 | A proof that relies on an axiom, even a standard one | `the proof uses an axiom` |
 | Damaged, missing or mixed files | `the proof is damaged or incomplete` |
 
@@ -79,6 +82,7 @@ It doesn't promise that it ends, or how fast it is. It may stop early if it runs
 
 | Program | Size | Its proof | Packed with `zstd -19` |
 | --- | --- | --- | --- |
+| `sha256sum` | 49,152 bytes | 46 MB in 1,912 files | 15 MB |
 | `cat` | 32,768 bytes | 41 MB in 1,739 files | 13 MB |
 
 The times leave out building AnTT, which takes about 10 minutes more the first time.
@@ -86,9 +90,11 @@ The times leave out building AnTT, which takes about 10 minutes more the first t
 | Program | Machine | Checkers | Time | Memory |
 | --- | --- | --- | --- | --- |
 | `cat` | x86-64 Linux, 24 processors, other work running | both, the default | 3 min 52 s | 2.7 GB for the largest process |
+| `sha256sum` | x86-64 Linux, 24 processors, other work running | both, the default | 3 min 50 s | 2.7 GB for the largest process |
 | `cat` | x86-64 Linux, 4 processors | both, the default | 9 min 6 s | 2.7 GB for the largest process |
 | `cat` | x86-64 Linux, 4 processors | `--kernel=new` | 1 min 56 s | 1.3 GB for the largest process |
 | `cat` | Apple Silicon, `--jobs=2`, other work running | `--kernel=new` | 54 s | 1.3 GB for the largest process |
+| `sha256sum` | Apple Silicon, `--jobs=3`, other work running | `--kernel=new` | 50 to 55 s | 1.9 GB for all |
 
 On a Mac, add `--kernel=new`: without it, the check stops at once with the exit status 2. In a checkout it also needs Bash 5 or later in `PATH` (`brew install bash`), since it first runs `generate.sh`, which the Mac's own Bash is too old for.
 
@@ -109,7 +115,7 @@ The checkers are research software. Faults that let them accept a false proof ha
 
 ## Publish a program this way
 
-The program can have no `async` code, `asm fn` or foreign function, and its claim has to be at the lowest levels, `Claim {0, 0}`. Its promise needs the three files that `cat` has in `claims/`. Publishing also needs the compiler: [build it](../../README.md#building-from-source) first. Then prove the program, cut the proof down to what a recipient needs, and make the executable from that:
+The program can have no `async` code, `asm fn` or foreign function, and its claim has to be at the lowest levels, `Claim {0, 0}`. Its promise needs the three files that `cat` has in `claims/`. A fourth, `NAME.examples`, may list modules with known answers, which the check then reads too. Publishing also needs the compiler: [build it](../../README.md#building-from-source) first. Then prove the program, cut the proof down to what a recipient needs, and make the executable from that:
 
 ```sh
 bazel build //tests/programs/cat
@@ -117,4 +123,4 @@ bootstrap/recheck/recheck.sh cat --pack=build/cat.proof $(bootstrap/recheck/cach
 bootstrap/recheck/recheck.sh cat build/cat build/cat.proof
 ```
 
-Publish `build/cat` and `build/cat.proof`. This is not the file that `rattle` makes, since the small compiler doesn't optimize. Cutting took the proof of `cat` from 3.9 GB to 41 MB. It leaves out only what the check doesn't need. If it left out more, the check would fail.
+For `sha256sum`, the folder is `examples/sha256sum`. Publish `build/cat` and `build/cat.proof`. This is not the file that `rattle` makes, since the small compiler doesn't optimize. Cutting took the proof of `cat` from 3.9 GB to 41 MB. It leaves out only what the check doesn't need. If it left out more, the check would fail.
