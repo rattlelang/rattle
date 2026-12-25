@@ -7,6 +7,7 @@ These run on GitHub's free machines, in public. `main` accepts a change only whe
 | Workflow | When | What | Time |
 |---|---|---|---|
 | [Checks](../.github/workflows/checks.yml) | Every pull request, forks included | Builds AnTT and runs its quick tests, checks the [broken programs](../rattle/tests/repairs/README.md) and the bootstrap script with simulated builds, and tests these checks | About 13 minutes |
+| | If AnTT, the course or the checks change | [All of AnTT's test programs and doc-tests](../.github/ci/antt-tests.sh) on Linux, those of the kernels and the fixtures among them | About 65 minutes on four processors of a desktop; not yet measured here |
 | | If AnTT or the course changes | The AnTT checks again on a Mac | 16 to 21 minutes, once GitHub has a Mac free |
 | [Bootstrap](../.github/workflows/bootstrap.yml) | Weekly, or by hand | Builds the compiler from nothing, for `main` and for Anthropic's original source | 4 to 6 hours |
 | [Nightly](../.github/workflows/nightly.yml) | Each night, or by hand | Builds the compiler with Bootstrap's last one, then runs the tests and compiler proofs, and records the commit and totals | 3 to 5 hours, estimated |
@@ -23,7 +24,7 @@ A first pull request from a new contributor waits until a maintainer lets it run
 
 - **Anything about the compiler.** No pull request builds it yet or runs its tests and proofs. [Nightly](#the-nightly-record) does, after the merge.
 - **That the compiler is correct.** It checks its own proofs, and [no theorem covers the program that this builds](../rattle/bootstrap/README.md#what-is-trusted). [Checking them again](../rattle/bootstrap/recheck/README.md) with AnTT alone isn't automatic yet.
-- **That all of AnTT's tests pass.** The Checks workflow runs a selection of them, some soundness regression tests among these, and the cache tests. `antt/devloop.sh` has the rest.
+- **That all of AnTT's gate passes.** `antt/devloop.sh` also runs the two test programs that [`antt-tests.sh`](../.github/ci/antt-tests.sh) skips, tests marked `#[ignore]`, the builds with a second reading and audits, clippy and the guards on unsafe code and dependencies. No job does. On a Mac, Checks runs only a selection of tests.
 - **Anything about the processor model's own Lean proofs, `x86-model/x86-run`, `rattle/tests/outside` or a Mac compiler.** No job builds these.
 - **That the checks weren't weakened.** A pull request runs its own copy of the workflow. If it changes `.github/`, the summary says so, and a reviewer has to read those files.
 

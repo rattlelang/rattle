@@ -14,7 +14,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
 import bootstrap_part, gate, plan, record, seed, shards
 
-JOBS = ['quick', 'antt', 'mac']
+JOBS = ['quick', 'antt', 'mac', 'tests']
 
 
 def needs(planned, **results):
@@ -117,6 +117,7 @@ class Plan(Folder):
                 result = plan.plan([path])
                 self.assertEqual(result['needs'], sorted(expected.split()))
                 self.assertEqual(result['jobs']['mac']['run'], 'mac' in expected)
+                self.assertEqual(result['jobs']['tests']['run'], 'mac' in expected or path.startswith(('.github/ci/', '.github/workflows/')))
                 self.assertTrue(all(it['why'] for it in result['jobs'].values()))
 
     def test_one_file_among_many_counts(self):
@@ -448,7 +449,7 @@ class Workflows(unittest.TestCase):
     def test_a_job_is_left_out_only_by_the_plan(self):
         for name, text in self.jobs('checks.yml').items():
             found = re.findall(r'^    if: (.*)$', text, re.M)
-            planned = {'mac': 'mac'}
+            planned = {'mac': 'mac', 'tests': 'tests'}
             if name in planned:
                 self.assertEqual(found, [f"needs.plan.outputs.{planned[name]} == 'true'"])
             elif name in ('quick', 'antt'):
