@@ -1,0 +1,396 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The number of each register and operation in its field, and the way back.
+
+from Rattle.arm64.types use
+    Access, AddOp, AtomicOp, Cond, Extend, FieldOp, Float, FloatOneOp, FloatTwoOp, FusedOp, JumpOp,
+    LogicOp, LongOp, MaskOp, MoveOp, MulOp, Near, OneOp, PairOp, Reg, Rounding, SelectOp, Shift,
+    Size, TwoOp, VectorAccess, Width
+from RattleGenerated.Prelude use Bool, cond, eqb, false, ltb, true, ℕ
+
+abbrev pub reg : Reg → ℕ
+reg (Reg.X n) = n
+reg Reg.Sp = 31
+reg Reg.Zr = 31
+
+abbrev pub or_zero : ℕ → Reg
+or_zero n = cond (eqb n 31) Reg.Zr (Reg.X n)
+
+abbrev pub or_sp : ℕ → Reg
+or_sp n = cond (eqb n 31) Reg.Sp (Reg.X n)
+
+-- A register or zero.
+abbrev pub zero_ok : Reg → Bool
+zero_ok (Reg.X n) = ltb n 31
+zero_ok Reg.Sp = false
+zero_ok Reg.Zr = true
+
+-- A register or the stack pointer.
+abbrev pub sp_ok : Reg → Bool
+sp_ok (Reg.X n) = ltb n 31
+sp_ok Reg.Sp = true
+sp_ok Reg.Zr = false
+
+abbrev pub bit : Bool → ℕ
+bit false = 0
+bit true = 1
+
+abbrev pub width_bits : Width → ℕ
+width_bits Width.W32 = 0
+width_bits Width.W64 = 1
+
+abbrev pub to_width : ℕ → Width
+to_width n = cond (eqb n 0) Width.W32 Width.W64
+
+abbrev pub cond_bits : Cond → ℕ
+cond_bits Cond.Eq = 0
+cond_bits Cond.Ne = 1
+cond_bits Cond.Cs = 2
+cond_bits Cond.Cc = 3
+cond_bits Cond.Mi = 4
+cond_bits Cond.Pl = 5
+cond_bits Cond.Vs = 6
+cond_bits Cond.Vc = 7
+cond_bits Cond.Hi = 8
+cond_bits Cond.Ls = 9
+cond_bits Cond.Ge = 10
+cond_bits Cond.Lt = 11
+cond_bits Cond.Gt = 12
+cond_bits Cond.Le = 13
+
+abbrev pub to_cond : ℕ → Cond
+to_cond n = cond (eqb n 0) Cond.Eq (
+    cond (eqb n 1) Cond.Ne (
+      cond (eqb n 2) Cond.Cs (
+        cond (eqb n 3) Cond.Cc (
+          cond (eqb n 4) Cond.Mi (
+            cond (eqb n 5) Cond.Pl (
+              cond (eqb n 6) Cond.Vs (
+                cond (eqb n 7) Cond.Vc (
+                  cond (eqb n 8) Cond.Hi (
+                    cond (eqb n 9) Cond.Ls (
+                      cond (eqb n 10) Cond.Ge
+                        (cond (eqb n 11) Cond.Lt (cond (eqb n 12) Cond.Gt Cond.Le))))))))))))
+
+abbrev pub shift_bits : Shift → ℕ
+shift_bits Shift.Lsl = 0
+shift_bits Shift.Lsr = 1
+shift_bits Shift.Asr = 2
+shift_bits Shift.Ror = 3
+
+abbrev pub to_shift : ℕ → Shift
+to_shift n =
+    cond (eqb n 0) Shift.Lsl (cond (eqb n 1) Shift.Lsr (cond (eqb n 2) Shift.Asr Shift.Ror))
+
+abbrev pub extend_bits : Extend → ℕ
+extend_bits Extend.Uxtb = 0
+extend_bits Extend.Uxth = 1
+extend_bits Extend.Uxtw = 2
+extend_bits Extend.Uxtx = 3
+extend_bits Extend.Sxtb = 4
+extend_bits Extend.Sxth = 5
+extend_bits Extend.Sxtw = 6
+extend_bits Extend.Sxtx = 7
+
+abbrev pub to_extend : ℕ → Extend
+to_extend n = cond (eqb n 0) Extend.Uxtb (
+    cond (eqb n 1) Extend.Uxth (
+      cond (eqb n 2) Extend.Uxtw (
+        cond (eqb n 3) Extend.Uxtx (
+          cond (eqb n 4) Extend.Sxtb
+            (cond (eqb n 5) Extend.Sxth (cond (eqb n 6) Extend.Sxtw Extend.Sxtx))))))
+
+abbrev pub move_bits : MoveOp → ℕ
+move_bits MoveOp.Movn = 0
+move_bits MoveOp.Movz = 2
+move_bits MoveOp.Movk = 3
+
+abbrev pub to_move_op : ℕ → MoveOp
+to_move_op n = cond (eqb n 0) MoveOp.Movn (cond (eqb n 2) MoveOp.Movz MoveOp.Movk)
+
+abbrev pub add_bits : AddOp → ℕ
+add_bits AddOp.Add = 0
+add_bits AddOp.Adds = 1
+add_bits AddOp.Sub = 2
+add_bits AddOp.Subs = 3
+
+abbrev pub to_add_op : ℕ → AddOp
+to_add_op n =
+    cond (eqb n 0) AddOp.Add (cond (eqb n 1) AddOp.Adds (cond (eqb n 2) AddOp.Sub AddOp.Subs))
+
+abbrev pub mask_bits : MaskOp → ℕ
+mask_bits MaskOp.And = 0
+mask_bits MaskOp.Orr = 1
+mask_bits MaskOp.Eor = 2
+mask_bits MaskOp.Ands = 3
+
+abbrev pub to_mask_op : ℕ → MaskOp
+to_mask_op n =
+    cond (eqb n 0) MaskOp.And (cond (eqb n 1) MaskOp.Orr (cond (eqb n 2) MaskOp.Eor MaskOp.Ands))
+
+abbrev pub logic_bits : LogicOp → ℕ
+logic_bits LogicOp.And = 0
+logic_bits LogicOp.Bic = 1
+logic_bits LogicOp.Orr = 2
+logic_bits LogicOp.Orn = 3
+logic_bits LogicOp.Eor = 4
+logic_bits LogicOp.Eon = 5
+logic_bits LogicOp.Ands = 6
+logic_bits LogicOp.Bics = 7
+
+abbrev pub to_logic_op : ℕ → LogicOp
+to_logic_op n = cond (eqb n 0) LogicOp.And (
+    cond (eqb n 1) LogicOp.Bic (
+      cond (eqb n 2) LogicOp.Orr (
+        cond (eqb n 3) LogicOp.Orn (
+          cond (eqb n 4) LogicOp.Eor
+            (cond (eqb n 5) LogicOp.Eon (cond (eqb n 6) LogicOp.Ands LogicOp.Bics))))))
+
+abbrev pub field_bits : FieldOp → ℕ
+field_bits FieldOp.Sbfm = 0
+field_bits FieldOp.Bfm = 1
+field_bits FieldOp.Ubfm = 2
+
+abbrev pub to_field_op : ℕ → FieldOp
+to_field_op n = cond (eqb n 0) FieldOp.Sbfm (cond (eqb n 1) FieldOp.Bfm FieldOp.Ubfm)
+
+abbrev pub two_bits : TwoOp → ℕ
+two_bits TwoOp.Udiv = 2
+two_bits TwoOp.Sdiv = 3
+two_bits TwoOp.Lsl = 8
+two_bits TwoOp.Lsr = 9
+two_bits TwoOp.Asr = 10
+two_bits TwoOp.Ror = 11
+
+abbrev pub to_two_op : ℕ → TwoOp
+to_two_op n = cond (eqb n 2) TwoOp.Udiv (
+    cond (eqb n 3) TwoOp.Sdiv
+      (cond (eqb n 8) TwoOp.Lsl (cond (eqb n 9) TwoOp.Lsr (cond (eqb n 10) TwoOp.Asr TwoOp.Ror))))
+
+abbrev pub one_bits : OneOp → ℕ
+one_bits OneOp.Rbit = 0
+one_bits OneOp.Rev16 = 1
+one_bits OneOp.Rev32 = 2
+one_bits OneOp.Rev64 = 3
+one_bits OneOp.Clz = 4
+one_bits OneOp.Cls = 5
+
+abbrev pub to_one_op : ℕ → OneOp
+to_one_op n = cond (eqb n 0) OneOp.Rbit (
+    cond (eqb n 1) OneOp.Rev16 (
+      cond (eqb n 2) OneOp.Rev32 (cond (eqb n 3) OneOp.Rev64 (cond (eqb n 4) OneOp.Clz OneOp.Cls))))
+
+abbrev pub mul_bits : MulOp → ℕ
+mul_bits MulOp.Madd = 0
+mul_bits MulOp.Msub = 1
+
+abbrev pub to_mul_op : ℕ → MulOp
+to_mul_op n = cond (eqb n 0) MulOp.Madd MulOp.Msub
+
+abbrev pub long_bits : LongOp → ℕ
+long_bits LongOp.Smaddl = 2
+long_bits LongOp.Smsubl = 3
+long_bits LongOp.Umaddl = 10
+long_bits LongOp.Umsubl = 11
+
+abbrev pub to_long_op : ℕ → LongOp
+to_long_op n =
+    cond (eqb n 2) LongOp.Smaddl
+      (cond (eqb n 3) LongOp.Smsubl (cond (eqb n 10) LongOp.Umaddl LongOp.Umsubl))
+
+abbrev pub select_bits : SelectOp → ℕ
+select_bits SelectOp.Csel = 0
+select_bits SelectOp.Csinc = 1
+select_bits SelectOp.Csinv = 2
+select_bits SelectOp.Csneg = 3
+
+abbrev pub to_select_op : ℕ → SelectOp
+to_select_op n =
+    cond (eqb n 0) SelectOp.Csel
+      (cond (eqb n 1) SelectOp.Csinc (cond (eqb n 2) SelectOp.Csinv SelectOp.Csneg))
+
+abbrev pub access_bits : Access → ℕ
+access_bits Access.Store8 = 0
+access_bits Access.Load8 = 1
+access_bits Access.Signed8To64 = 2
+access_bits Access.Signed8To32 = 3
+access_bits Access.Store16 = 4
+access_bits Access.Load16 = 5
+access_bits Access.Signed16To64 = 6
+access_bits Access.Signed16To32 = 7
+access_bits Access.Store32 = 8
+access_bits Access.Load32 = 9
+access_bits Access.Signed32To64 = 10
+access_bits Access.Store64 = 12
+access_bits Access.Load64 = 13
+
+abbrev pub to_access : ℕ → Access
+to_access n = cond (eqb n 0) Access.Store8 (
+    cond (eqb n 1) Access.Load8 (
+      cond (eqb n 2) Access.Signed8To64 (
+        cond (eqb n 3) Access.Signed8To32 (
+          cond (eqb n 4) Access.Store16 (
+            cond (eqb n 5) Access.Load16 (
+              cond (eqb n 6) Access.Signed16To64 (
+                cond (eqb n 7) Access.Signed16To32 (
+                  cond (eqb n 8) Access.Store32 (
+                    cond (eqb n 9) Access.Load32 (
+                      cond (eqb n 10) Access.Signed32To64
+                        (cond (eqb n 12) Access.Store64 Access.Load64)))))))))))
+
+abbrev pub near_bits : Near → ℕ
+near_bits Near.Offset = 0
+near_bits Near.Post = 1
+near_bits Near.Pre = 3
+
+abbrev pub to_near : ℕ → Near
+to_near n = cond (eqb n 0) Near.Offset (cond (eqb n 1) Near.Post Near.Pre)
+
+abbrev pub pair_bits : PairOp → ℕ
+pair_bits PairOp.Store32 = 0
+pair_bits PairOp.Load32 = 1
+pair_bits PairOp.Signed32To64 = 3
+pair_bits PairOp.Store64 = 4
+pair_bits PairOp.Load64 = 5
+
+abbrev pub to_pair_op : ℕ → PairOp
+to_pair_op n = cond (eqb n 0) PairOp.Store32 (
+    cond (eqb n 1) PairOp.Load32
+      (cond (eqb n 3) PairOp.Signed32To64 (cond (eqb n 4) PairOp.Store64 PairOp.Load64)))
+
+abbrev pub jump_bits : JumpOp → ℕ
+jump_bits JumpOp.Br = 0
+jump_bits JumpOp.Blr = 1
+jump_bits JumpOp.Ret = 2
+
+abbrev pub to_jump_op : ℕ → JumpOp
+to_jump_op n = cond (eqb n 0) JumpOp.Br (cond (eqb n 1) JumpOp.Blr JumpOp.Ret)
+
+abbrev pub size_bits : Size → ℕ
+size_bits Size.B1 = 0
+size_bits Size.B2 = 1
+size_bits Size.B4 = 2
+size_bits Size.B8 = 3
+
+abbrev pub to_size : ℕ → Size
+to_size n = cond (eqb n 0) Size.B1 (cond (eqb n 1) Size.B2 (cond (eqb n 2) Size.B4 Size.B8))
+
+abbrev pub atomic_bits : AtomicOp → ℕ
+atomic_bits AtomicOp.Add = 0
+atomic_bits AtomicOp.Clear = 1
+atomic_bits AtomicOp.Xor = 2
+atomic_bits AtomicOp.Set = 3
+atomic_bits AtomicOp.SignedMax = 4
+atomic_bits AtomicOp.SignedMin = 5
+atomic_bits AtomicOp.UnsignedMax = 6
+atomic_bits AtomicOp.UnsignedMin = 7
+atomic_bits AtomicOp.Swap = 8
+
+abbrev pub to_atomic_op : ℕ → AtomicOp
+to_atomic_op n = cond (eqb n 0) AtomicOp.Add (
+    cond (eqb n 1) AtomicOp.Clear (
+      cond (eqb n 2) AtomicOp.Xor (
+        cond (eqb n 3) AtomicOp.Set (
+          cond (eqb n 4) AtomicOp.SignedMax (
+            cond (eqb n 5) AtomicOp.SignedMin (
+              cond (eqb n 6) AtomicOp.UnsignedMax
+                (cond (eqb n 7) AtomicOp.UnsignedMin AtomicOp.Swap)))))))
+
+abbrev pub float_bits : Float → ℕ
+float_bits Float.F32 = 0
+float_bits Float.F64 = 1
+
+abbrev pub to_float : ℕ → Float
+to_float n = cond (eqb n 0) Float.F32 Float.F64
+
+abbrev pub float_two_bits : FloatTwoOp → ℕ
+float_two_bits FloatTwoOp.Fmul = 0
+float_two_bits FloatTwoOp.Fdiv = 1
+float_two_bits FloatTwoOp.Fadd = 2
+float_two_bits FloatTwoOp.Fsub = 3
+float_two_bits FloatTwoOp.Fmax = 4
+float_two_bits FloatTwoOp.Fmin = 5
+float_two_bits FloatTwoOp.Fmaxnm = 6
+float_two_bits FloatTwoOp.Fminnm = 7
+float_two_bits FloatTwoOp.Fnmul = 8
+
+abbrev pub to_float_two_op : ℕ → FloatTwoOp
+to_float_two_op n = cond (eqb n 0) FloatTwoOp.Fmul (
+    cond (eqb n 1) FloatTwoOp.Fdiv (
+      cond (eqb n 2) FloatTwoOp.Fadd (
+        cond (eqb n 3) FloatTwoOp.Fsub (
+          cond (eqb n 4) FloatTwoOp.Fmax (
+            cond (eqb n 5) FloatTwoOp.Fmin (
+              cond (eqb n 6) FloatTwoOp.Fmaxnm
+                (cond (eqb n 7) FloatTwoOp.Fminnm FloatTwoOp.Fnmul)))))))
+
+abbrev pub float_one_bits : FloatOneOp → ℕ
+float_one_bits FloatOneOp.Fmov = 0
+float_one_bits FloatOneOp.Fabs = 1
+float_one_bits FloatOneOp.Fneg = 2
+float_one_bits FloatOneOp.Fsqrt = 3
+float_one_bits FloatOneOp.Frintn = 8
+float_one_bits FloatOneOp.Frintp = 9
+float_one_bits FloatOneOp.Frintm = 10
+float_one_bits FloatOneOp.Frintz = 11
+float_one_bits FloatOneOp.Frinta = 12
+float_one_bits FloatOneOp.Frintx = 14
+float_one_bits FloatOneOp.Frinti = 15
+
+abbrev pub to_float_one_op : ℕ → FloatOneOp
+to_float_one_op n = cond (eqb n 0) FloatOneOp.Fmov (
+    cond (eqb n 1) FloatOneOp.Fabs (
+      cond (eqb n 2) FloatOneOp.Fneg (
+        cond (eqb n 3) FloatOneOp.Fsqrt (
+          cond (eqb n 8) FloatOneOp.Frintn (
+            cond (eqb n 9) FloatOneOp.Frintp (
+              cond (eqb n 10) FloatOneOp.Frintm (
+                cond (eqb n 11) FloatOneOp.Frintz (
+                  cond (eqb n 12) FloatOneOp.Frinta
+                    (cond (eqb n 14) FloatOneOp.Frintx FloatOneOp.Frinti)))))))))
+
+abbrev pub fused_bits : FusedOp → ℕ
+fused_bits FusedOp.Fmadd = 0
+fused_bits FusedOp.Fmsub = 1
+fused_bits FusedOp.Fnmadd = 2
+fused_bits FusedOp.Fnmsub = 3
+
+abbrev pub to_fused_op : ℕ → FusedOp
+to_fused_op n =
+    cond (eqb n 0) FusedOp.Fmadd
+      (cond (eqb n 1) FusedOp.Fmsub (cond (eqb n 2) FusedOp.Fnmadd FusedOp.Fnmsub))
+
+abbrev pub rounding_bits : Rounding → ℕ
+rounding_bits Rounding.Nearest = 0
+rounding_bits Rounding.Up = 1
+rounding_bits Rounding.Down = 2
+rounding_bits Rounding.Zero = 3
+
+abbrev pub to_rounding : ℕ → Rounding
+to_rounding n =
+    cond (eqb n 0) Rounding.Nearest
+      (cond (eqb n 1) Rounding.Up (cond (eqb n 2) Rounding.Down Rounding.Zero))
+
+abbrev pub vector_bits : VectorAccess → ℕ
+vector_bits VectorAccess.Store8 = 0
+vector_bits VectorAccess.Load8 = 1
+vector_bits VectorAccess.Store128 = 2
+vector_bits VectorAccess.Load128 = 3
+vector_bits VectorAccess.Store16 = 4
+vector_bits VectorAccess.Load16 = 5
+vector_bits VectorAccess.Store32 = 8
+vector_bits VectorAccess.Load32 = 9
+vector_bits VectorAccess.Store64 = 12
+vector_bits VectorAccess.Load64 = 13
+
+abbrev pub to_vector_access : ℕ → VectorAccess
+to_vector_access n = cond (eqb n 0) VectorAccess.Store8 (
+    cond (eqb n 1) VectorAccess.Load8 (
+      cond (eqb n 2) VectorAccess.Store128 (
+        cond (eqb n 3) VectorAccess.Load128 (
+          cond (eqb n 4) VectorAccess.Store16 (
+            cond (eqb n 5) VectorAccess.Load16 (
+              cond (eqb n 8) VectorAccess.Store32 (
+                cond (eqb n 9) VectorAccess.Load32
+                  (cond (eqb n 12) VectorAccess.Store64 VectorAccess.Load64))))))))

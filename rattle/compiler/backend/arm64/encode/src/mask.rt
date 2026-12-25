@@ -1,0 +1,100 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Masks of logical immediates: some ones and some zeros, turned right, and repeated to fill the register.
+
+use crate::data::{mask_ok, period};
+use crate::fields::width_bits;
+use crate::{Mask, Width};
+
+/// The number that the mask stands for, if it stands for one at this width.
+pub fn value(mask: Mask, width: Width) -> Option<u64>
+    ensures { result ≡ specs.mask_value mask width }
+{
+    if !mask_ok(width, mask) {
+        return None;
+    }
+    let bits = period(mask);
+    let ones = low(mask.size % bits + 1);
+    let part = if mask.turn == 0 {
+        ones
+    } else {
+        ones >> mask.turn | ones << (bits - mask.turn) & low(bits)
+    };
+    let all = repeat(part, bits);
+    Some(if width_bits(width) == 0 {
+        all & low(32)
+    } else {
+        all
+    })
+}
+
+/// The mask of a number, or `None` if a logical immediate can't hold it.
+pub fn of(number: u64, width: Width) -> Option<Mask>
+    ensures found { (mask : types.Mask) → result ≡ Some mask → specs.mask_value mask width ≡ Some number }
+{
+    if width_bits(width) == 0 && number > low(32) {
+        return None;
+    }
+    let whole = if width_bits(width) == 0 {
+        number << 32 | number
+    } else {
+        number
+    };
+    let mut bits = 64;
+    while bits > 2 && whole == repeat(whole & low(bits / 2), bits / 2) {
+        bits /= 2;
+    }
+    let size = size_of(bits, (whole & low(bits)).count_ones());
+    let mut turn = 0;
+    while turn < bits {
+        let mask = Mask {
+            wide: bits == 64,
+            turn,
+            size,
+        };
+        if let Some(found) = value(mask, width) {
+            if found == number {
+                return Some(mask);
+            }
+        }
+        turn += 1;
+    }
+    None
+}
+
+/// The field `size` of `ones` ones in every `bits` bits.
+fn size_of(bits: u32, ones: u32) -> u32 {
+    let last = ones.wrapping_sub(1) % 64;
+    if bits == 16 {
+        32 + last
+    } else if bits == 8 {
+        48 + last
+    } else if bits == 4 {
+        56 + last
+    } else if bits == 2 {
+        60 + last
+    } else {
+        last
+    }
+}
+
+/// The lowest `bits` bits, up to 64.
+fn low(bits: u32) -> u64
+    requires { (0 < bits) × (bits ≤ 64) }
+    ensures { result ≡ specs.low_bits bits }
+{
+    if bits == 64 {
+        u64::MAX
+    } else {
+        (1 << bits) - 1
+    }
+}
+
+/// `part` in every `bits` bits.
+fn repeat(part: u64, bits: u32) -> u64
+    requires { (0 < bits) × (bits ≤ 64) }
+    ensures { result ≡ specs.repeat part bits }
+{
+    part.wrapping_mul(u64::MAX / low(bits))
+}

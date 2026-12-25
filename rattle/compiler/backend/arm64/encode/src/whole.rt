@@ -1,0 +1,579 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The form of an instruction, and of a word.
+
+use crate::Inst;
+use crate::data::*;
+use crate::fields::zero_ok;
+use crate::float::*;
+use crate::flow::*;
+use crate::memory::*;
+use crate::ordered::*;
+
+/// Whether `encode` has a word for the instruction.
+pub fn valid(inst: &Inst) -> bool
+    ensures { result ≡ specs.valid inst.now }
+{
+    match *inst {
+        Inst::Move {
+            width,
+            rd,
+            value,
+            shift,
+            ..
+        } => move_ok(width, rd, value, shift),
+        Inst::AddImm {
+            op,
+            rd,
+            rn,
+            value,
+            ..
+        } => add_imm_ok(op, rd, rn, value),
+        Inst::AddReg {
+            width,
+            rd,
+            rn,
+            rm,
+            shift,
+            amount,
+            ..
+        } => add_reg_ok(width, rd, rn, rm, shift, amount),
+        Inst::AddExtended {
+            op,
+            rd,
+            rn,
+            rm,
+            amount,
+            ..
+        } => add_extended_ok(op, rd, rn, rm, amount),
+        Inst::LogicImm {
+            op,
+            width,
+            rd,
+            rn,
+            mask,
+        } => logic_imm_ok(op, width, rd, rn, mask),
+        Inst::LogicReg {
+            width,
+            rd,
+            rn,
+            rm,
+            amount,
+            ..
+        } => logic_reg_ok(width, rd, rn, rm, amount),
+        Inst::Field {
+            width,
+            rd,
+            rn,
+            turn,
+            last,
+            ..
+        } => field_ok(width, rd, rn, turn, last),
+        Inst::Extract {
+            width,
+            rd,
+            rn,
+            rm,
+            low,
+        } => extract_ok(width, rd, rn, rm, low),
+        Inst::Two { rd, rn, rm, .. } => two_ok(rd, rn, rm),
+        Inst::One { op, width, rd, rn } => one_ok(op, width, rd, rn),
+        Inst::Multiply { rd, rn, rm, ra, .. } => multiply_ok(rd, rn, rm, ra),
+        Inst::MultiplyLong { rd, rn, rm, ra, .. } => multiply_ok(rd, rn, rm, ra),
+        Inst::MultiplyHigh { rd, rn, rm, .. } => two_ok(rd, rn, rm),
+        Inst::Select { rd, rn, rm, .. } => two_ok(rd, rn, rm),
+        Inst::Memory {
+            access,
+            rt,
+            rn,
+            offset,
+        } => memory_ok(access, rt, rn, offset),
+        Inst::MemoryNear {
+            near,
+            rt,
+            rn,
+            offset,
+            ..
+        } => near_ok(near, rt, rn, offset),
+        Inst::MemoryIndexed {
+            rt,
+            rn,
+            rm,
+            extend,
+            ..
+        } => indexed_ok(rt, rn, rm, extend),
+        Inst::Pair {
+            op,
+            near,
+            rt,
+            other,
+            rn,
+            offset,
+        } => pair_ok(op, near, rt, other, rn, offset),
+        Inst::Branch { offset, .. } => reaches(offset, 268435456),
+        Inst::BranchIf { offset, .. } => reaches(offset, 2097152),
+        Inst::BranchZero { rt, offset, .. } => zero_ok(rt) && reaches(offset, 2097152),
+        Inst::BranchBit {
+            rt,
+            bit,
+            offset,
+            ..
+        } => zero_ok(rt) && bit < 64 && reaches(offset, 65536),
+        Inst::BranchReg { rn, .. } => zero_ok(rn),
+        Inst::Address { rd, offset } => zero_ok(rd) && fits(offset, 2097152),
+        Inst::AddressPage { rd, pages } => zero_ok(rd) && fits(pages, 2097152),
+        Inst::Break { code } | Inst::SystemCall { code } => code < 65536,
+        Inst::Nop | Inst::Barrier => true,
+        Inst::LoadAcquire { rt, rn, .. } => ordered_ok(rt, rn),
+        Inst::StoreRelease { rt, rn, .. } => ordered_ok(rt, rn),
+        Inst::StoreExclusive { status, rt, rn, .. } => status_ok(status, rt, rn),
+        Inst::Atomic { rs, rt, rn, .. } => atomic_ok(rs, rt, rn),
+        Inst::CompareSwap { rs, rt, rn, .. } => atomic_ok(rs, rt, rn),
+        Inst::ThreadPointer { rd } => zero_ok(rd),
+        Inst::FloatTwo { rd, rn, rm, .. } => three_vregs_ok(rd, rn, rm),
+        Inst::FloatOne { rd, rn, .. } => two_vregs_ok(rd, rn),
+        Inst::FloatConvert { rd, rn, .. } => two_vregs_ok(rd, rn),
+        Inst::FloatCompare { rn, rm, .. } => two_vregs_ok(rn, rm),
+        Inst::FloatSelect { rd, rn, rm, .. } => three_vregs_ok(rd, rn, rm),
+        Inst::FloatFused { rd, rn, rm, ra, .. } => float_fused_ok(rd, rn, rm, ra),
+        Inst::FloatToInt { rd, rn, .. } => mixed_ok(rd, rn),
+        Inst::IntToFloat { rd, rn, .. } => mixed_ok(rn, rd),
+        Inst::FloatToBits { rd, rn, .. } => mixed_ok(rd, rn),
+        Inst::BitsToFloat { rd, rn, .. } => mixed_ok(rn, rd),
+        Inst::CountOnes { rd, rn } => two_vregs_ok(rd, rn),
+        Inst::SumBytes { rd, rn } => two_vregs_ok(rd, rn),
+        Inst::VectorMemory {
+            access,
+            rt,
+            rn,
+            offset,
+        } => vector_memory_ok(access, rt, rn, offset),
+        Inst::VectorMemoryNear { rt, rn, offset, .. } => vector_near_ok(rt, rn, offset),
+    }
+}
+
+/// The word of a valid instruction.
+pub(crate) fn word(inst: &Inst) -> u32
+    requires { specs.valid inst.now ≡ true }
+    ensures { result ≡ specs.word_of inst.now }
+{
+    match *inst {
+        Inst::Move {
+            op,
+            width,
+            rd,
+            value,
+            shift,
+        } => move_word(op, width, rd, value, shift),
+        Inst::AddImm {
+            op,
+            width,
+            rd,
+            rn,
+            value,
+            high,
+        } => add_imm_word(op, width, rd, rn, value, high),
+        Inst::AddReg {
+            op,
+            width,
+            rd,
+            rn,
+            rm,
+            shift,
+            amount,
+        } => add_reg_word(op, width, rd, rn, rm, shift, amount),
+        Inst::AddExtended {
+            op,
+            width,
+            rd,
+            rn,
+            rm,
+            extend,
+            amount,
+        } => add_extended_word(op, width, rd, rn, rm, extend, amount),
+        Inst::LogicImm {
+            op,
+            width,
+            rd,
+            rn,
+            mask,
+        } => logic_imm_word(op, width, rd, rn, mask),
+        Inst::LogicReg {
+            op,
+            width,
+            rd,
+            rn,
+            rm,
+            shift,
+            amount,
+        } => logic_reg_word(op, width, rd, rn, rm, shift, amount),
+        Inst::Field {
+            op,
+            width,
+            rd,
+            rn,
+            turn,
+            last,
+        } => field_word(op, width, rd, rn, turn, last),
+        Inst::Extract {
+            width,
+            rd,
+            rn,
+            rm,
+            low,
+        } => extract_word(width, rd, rn, rm, low),
+        Inst::Two {
+            op,
+            width,
+            rd,
+            rn,
+            rm,
+        } => two_word(op, width, rd, rn, rm),
+        Inst::One { op, width, rd, rn } => one_word(op, width, rd, rn),
+        Inst::Multiply {
+            op,
+            width,
+            rd,
+            rn,
+            rm,
+            ra,
+        } => multiply_word(op, width, rd, rn, rm, ra),
+        Inst::MultiplyLong { op, rd, rn, rm, ra } => multiply_long_word(op, rd, rn, rm, ra),
+        Inst::MultiplyHigh { signed, rd, rn, rm } => multiply_high_word(signed, rd, rn, rm),
+        Inst::Select {
+            op,
+            width,
+            rd,
+            rn,
+            rm,
+            cond,
+        } => select_word(op, width, rd, rn, rm, cond),
+        Inst::Memory {
+            access,
+            rt,
+            rn,
+            offset,
+        } => memory_word(access, rt, rn, offset),
+        Inst::MemoryNear {
+            near,
+            access,
+            rt,
+            rn,
+            offset,
+        } => near_word(near, access, rt, rn, offset),
+        Inst::MemoryIndexed {
+            access,
+            rt,
+            rn,
+            rm,
+            extend,
+            scaled,
+        } => indexed_word(access, rt, rn, rm, extend, scaled),
+        Inst::Pair {
+            op,
+            near,
+            rt,
+            other,
+            rn,
+            offset,
+        } => pair_word(op, near, rt, other, rn, offset),
+        Inst::Branch { link, offset } => branch_word(link, offset),
+        Inst::BranchIf { cond, offset } => branch_if_word(cond, offset),
+        Inst::BranchZero {
+            nonzero,
+            width,
+            rt,
+            offset,
+        } => branch_zero_word(nonzero, width, rt, offset),
+        Inst::BranchBit {
+            nonzero,
+            rt,
+            bit,
+            offset,
+        } => branch_bit_word(nonzero, rt, bit, offset),
+        Inst::BranchReg { op, rn } => branch_reg_word(op, rn),
+        Inst::Address { rd, offset } => address_word(false, rd, offset),
+        Inst::AddressPage { rd, pages } => address_word(true, rd, pages),
+        Inst::Break { code } => break_word(code),
+        Inst::SystemCall { code } => system_call_word(code),
+        Inst::Nop => 0xD503_201F,
+        Inst::LoadAcquire {
+            size,
+            exclusive,
+            rt,
+            rn,
+        } => load_acquire_word(size, exclusive, rt, rn),
+        Inst::StoreRelease { size, rt, rn } => store_release_word(size, rt, rn),
+        Inst::StoreExclusive {
+            size,
+            status,
+            rt,
+            rn,
+        } => store_exclusive_word(size, status, rt, rn),
+        Inst::Atomic {
+            op,
+            size,
+            rs,
+            rt,
+            rn,
+        } => atomic_word(op, size, rs, rt, rn),
+        Inst::CompareSwap { size, rs, rt, rn } => compare_swap_word(size, rs, rt, rn),
+        Inst::Barrier => 0xD503_3BBF,
+        Inst::ThreadPointer { rd } => thread_pointer_word(rd),
+        Inst::FloatTwo {
+            op,
+            float,
+            rd,
+            rn,
+            rm,
+        } => float_two_word(op, float, rd, rn, rm),
+        Inst::FloatOne { op, float, rd, rn } => float_one_word(op, float, rd, rn),
+        Inst::FloatConvert { from, rd, rn } => float_convert_word(from, rd, rn),
+        Inst::FloatCompare { float, rn, rm } => float_compare_word(float, rn, rm),
+        Inst::FloatSelect {
+            float,
+            rd,
+            rn,
+            rm,
+            cond,
+        } => float_select_word(float, rd, rn, rm, cond),
+        Inst::FloatFused {
+            op,
+            float,
+            rd,
+            rn,
+            rm,
+            ra,
+        } => float_fused_word(op, float, rd, rn, rm, ra),
+        Inst::FloatToInt {
+            rounding,
+            signed,
+            width,
+            float,
+            rd,
+            rn,
+        } => float_to_int_word(rounding, signed, width, float, rd, rn),
+        Inst::IntToFloat {
+            signed,
+            width,
+            float,
+            rd,
+            rn,
+        } => int_to_float_word(signed, width, float, rd, rn),
+        Inst::FloatToBits { width, rd, rn } => float_to_bits_word(width, rd, rn),
+        Inst::BitsToFloat { width, rd, rn } => bits_to_float_word(width, rd, rn),
+        Inst::CountOnes { rd, rn } => count_ones_word(rd, rn),
+        Inst::SumBytes { rd, rn } => sum_bytes_word(rd, rn),
+        Inst::VectorMemory {
+            access,
+            rt,
+            rn,
+            offset,
+        } => vector_memory_word(access, rt, rn, offset),
+        Inst::VectorMemoryNear {
+            near,
+            access,
+            rt,
+            rn,
+            offset,
+        } => vector_memory_near_word(near, access, rt, rn, offset),
+    }
+}
+
+/// The only instruction whose word this can be. Bits 24 to 28 tell most forms apart.
+pub(crate) fn to_inst(word: u32) -> Inst
+    ensures { result ≡ specs.to_inst word }
+{
+    let group = (word >> 24) % 32;
+    if group < 16 {
+        to_low(word)
+    } else if group < 20 {
+        to_constant(word)
+    } else if group < 24 {
+        to_flow(word)
+    } else if group < 26 {
+        to_single(word)
+    } else if group < 28 {
+        to_register(word)
+    } else {
+        to_floating(word)
+    }
+}
+
+/// Pairs, accesses that order others, and operations on registers of which one is shifted or extended.
+fn to_low(word: u32) -> Inst
+    ensures { result ≡ specs.to_low word }
+{
+    let group = (word >> 24) % 32;
+    if group == 10 {
+        to_logic_reg(word)
+    } else if group == 11 {
+        if (word >> 21) % 2 == 0 {
+            to_add_reg(word)
+        } else {
+            to_add_extended(word)
+        }
+    } else if group == 14 {
+        to_bytes(word)
+    } else if (word >> 29) % 2 == 1 {
+        to_pair(word)
+    } else {
+        to_ordered(word)
+    }
+}
+
+/// Accesses that order others, but for `Atomic`.
+fn to_ordered(word: u32) -> Inst
+    ensures { result ≡ specs.to_ordered word }
+{
+    let kind = (word >> 21) % 8;
+    if kind == 0 {
+        to_store_exclusive(word)
+    } else if kind == 4 {
+        to_store_release(word)
+    } else if kind == 7 {
+        to_compare_swap(word)
+    } else {
+        to_load_acquire(word)
+    }
+}
+
+/// Operations with a constant.
+fn to_constant(word: u32) -> Inst
+    ensures { result ≡ specs.to_constant word }
+{
+    let group = (word >> 23) % 64;
+    if group < 34 {
+        to_address(word)
+    } else if group < 36 {
+        to_add_imm(word)
+    } else if group == 36 {
+        to_logic_imm(word)
+    } else if group == 37 {
+        to_move(word)
+    } else if group == 38 {
+        to_field(word)
+    } else {
+        to_extract(word)
+    }
+}
+
+/// Bits 29 and 30 tell most of these apart, then 25 and 26.
+fn to_flow(word: u32) -> Inst
+    ensures { result ≡ specs.to_flow word }
+{
+    let kind = (word >> 29) % 4;
+    if kind == 0 {
+        to_branch(word)
+    } else if kind == 1 {
+        if (word >> 25) % 2 == 0 {
+            to_branch_zero(word)
+        } else {
+            to_branch_bit(word)
+        }
+    } else if word >> 31 == 0 {
+        to_branch_if(word)
+    } else if (word >> 25) % 2 == 1 {
+        to_branch_reg(word)
+    } else if (word >> 24) % 2 == 0 {
+        to_trap(word)
+    } else {
+        to_system(word)
+    }
+}
+
+fn to_system(word: u32) -> Inst
+    ensures { result ≡ specs.to_system word }
+{
+    if (word >> 21) % 2 == 1 {
+        to_thread_pointer(word)
+    } else if (word >> 12) % 16 == 3 {
+        Inst::Barrier
+    } else {
+        Inst::Nop
+    }
+}
+
+/// Loads and stores of one register.
+fn to_single(word: u32) -> Inst
+    ensures { result ≡ specs.to_single word }
+{
+    if (word >> 24) % 2 == 1 {
+        to_memory(word)
+    } else if (word >> 21) % 2 == 0 {
+        to_memory_near(word)
+    } else if (word >> 10) % 4 == 0 {
+        to_atomic(word)
+    } else {
+        to_memory_indexed(word)
+    }
+}
+
+/// Operations on registers alone.
+fn to_register(word: u32) -> Inst
+    ensures { result ≡ specs.to_register word }
+{
+    let kind = (word >> 21) % 16;
+    if kind == 4 {
+        to_select(word)
+    } else if kind == 6 {
+        if (word >> 30) % 2 == 0 {
+            to_two(word)
+        } else {
+            to_one(word)
+        }
+    } else if kind == 8 {
+        to_multiply(word)
+    } else if kind % 4 == 2 {
+        to_multiply_high(word)
+    } else {
+        to_multiply_long(word)
+    }
+}
+
+/// Accesses of vector registers, and floating point.
+fn to_floating(word: u32) -> Inst
+    ensures { result ≡ specs.to_floating word }
+{
+    let group = (word >> 24) % 4;
+    if group == 0 {
+        to_vector_memory_near(word)
+    } else if group == 1 {
+        to_vector_memory(word)
+    } else if group == 3 {
+        to_float_fused(word)
+    } else if (word >> 10) % 4 == 2 {
+        to_float_two(word)
+    } else if (word >> 10) % 4 == 3 {
+        to_float_select(word)
+    } else {
+        to_float_other(word)
+    }
+}
+
+/// Bits 10 to 15 tell these apart, and then the operation's number.
+fn to_float_other(word: u32) -> Inst
+    ensures { result ≡ specs.to_float_other word }
+{
+    if (word >> 10) % 32 == 16 {
+        if (word >> 16) % 32 == 2 {
+            to_float_convert(word)
+        } else {
+            to_float_one(word)
+        }
+    } else if (word >> 10) % 64 == 8 {
+        to_float_compare(word)
+    } else {
+        let kind = (word >> 16) % 8;
+        if kind < 2 {
+            to_float_to_int(word)
+        } else if kind < 4 {
+            to_int_to_float(word)
+        } else if kind == 6 {
+            to_float_to_bits(word)
+        } else {
+            to_bits_to_float(word)
+        }
+    }
+}

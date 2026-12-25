@@ -1,0 +1,723 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The number of each register and operation in its field, and the way back. A number that means
+//! nothing may come back as anything: `decode` compares the words.
+
+use crate::{
+    Access, AddOp, AtomicOp, Cond, Extend, FieldOp, Float, FloatOneOp, FloatTwoOp, FusedOp, JumpOp,
+    LogicOp, LongOp, MaskOp, MoveOp, MulOp, Near, OneOp, PairOp, Reg, Rounding, SelectOp, Shift,
+    Size, TwoOp, VectorAccess, Width,
+};
+
+/// `Sp` and `Zr` are both 31.
+pub(crate) fn reg(r: Reg) -> u32
+    ensures { result ≡ specs.reg r }
+{
+    match r {
+        Reg::X { n } => n,
+        Reg::Sp | Reg::Zr => 31,
+    }
+}
+
+pub(crate) fn or_zero(n: u32) -> Reg
+    ensures { result ≡ specs.or_zero n }
+{
+    if n == 31 { Reg::Zr } else { Reg::X { n } }
+}
+
+pub(crate) fn or_sp(n: u32) -> Reg
+    ensures { result ≡ specs.or_sp n }
+{
+    if n == 31 { Reg::Sp } else { Reg::X { n } }
+}
+
+/// A register or zero.
+pub(crate) fn zero_ok(r: Reg) -> bool
+    ensures { result ≡ specs.zero_ok r }
+{
+    match r {
+        Reg::X { n } => n < 31,
+        Reg::Sp => false,
+        Reg::Zr => true,
+    }
+}
+
+/// A register or the stack pointer.
+pub(crate) fn sp_ok(r: Reg) -> bool
+    ensures { result ≡ specs.sp_ok r }
+{
+    match r {
+        Reg::X { n } => n < 31,
+        Reg::Sp => true,
+        Reg::Zr => false,
+    }
+}
+
+pub(crate) fn bit(b: bool) -> u32
+    ensures { result ≡ specs.bit b }
+{
+    if b { 1 } else { 0 }
+}
+
+pub(crate) fn width_bits(op: Width) -> u32
+    ensures { result ≡ specs.width_bits op }
+{
+    match op {
+        Width::W32 => 0,
+        Width::W64 => 1,
+    }
+}
+
+pub(crate) fn to_width(n: u32) -> Width
+    ensures { result ≡ specs.to_width n }
+{
+    match n {
+        0 => Width::W32,
+        _ => Width::W64,
+    }
+}
+
+pub(crate) fn cond_bits(op: Cond) -> u32
+    ensures { result ≡ specs.cond_bits op }
+{
+    match op {
+        Cond::Eq => 0,
+        Cond::Ne => 1,
+        Cond::Cs => 2,
+        Cond::Cc => 3,
+        Cond::Mi => 4,
+        Cond::Pl => 5,
+        Cond::Vs => 6,
+        Cond::Vc => 7,
+        Cond::Hi => 8,
+        Cond::Ls => 9,
+        Cond::Ge => 10,
+        Cond::Lt => 11,
+        Cond::Gt => 12,
+        Cond::Le => 13,
+    }
+}
+
+pub(crate) fn to_cond(n: u32) -> Cond
+    ensures { result ≡ specs.to_cond n }
+{
+    match n {
+        0 => Cond::Eq,
+        1 => Cond::Ne,
+        2 => Cond::Cs,
+        3 => Cond::Cc,
+        4 => Cond::Mi,
+        5 => Cond::Pl,
+        6 => Cond::Vs,
+        7 => Cond::Vc,
+        8 => Cond::Hi,
+        9 => Cond::Ls,
+        10 => Cond::Ge,
+        11 => Cond::Lt,
+        12 => Cond::Gt,
+        _ => Cond::Le,
+    }
+}
+
+pub(crate) fn shift_bits(op: Shift) -> u32
+    ensures { result ≡ specs.shift_bits op }
+{
+    match op {
+        Shift::Lsl => 0,
+        Shift::Lsr => 1,
+        Shift::Asr => 2,
+        Shift::Ror => 3,
+    }
+}
+
+pub(crate) fn to_shift(n: u32) -> Shift
+    ensures { result ≡ specs.to_shift n }
+{
+    match n {
+        0 => Shift::Lsl,
+        1 => Shift::Lsr,
+        2 => Shift::Asr,
+        _ => Shift::Ror,
+    }
+}
+
+pub(crate) fn extend_bits(op: Extend) -> u32
+    ensures { result ≡ specs.extend_bits op }
+{
+    match op {
+        Extend::Uxtb => 0,
+        Extend::Uxth => 1,
+        Extend::Uxtw => 2,
+        Extend::Uxtx => 3,
+        Extend::Sxtb => 4,
+        Extend::Sxth => 5,
+        Extend::Sxtw => 6,
+        Extend::Sxtx => 7,
+    }
+}
+
+pub(crate) fn to_extend(n: u32) -> Extend
+    ensures { result ≡ specs.to_extend n }
+{
+    match n {
+        0 => Extend::Uxtb,
+        1 => Extend::Uxth,
+        2 => Extend::Uxtw,
+        3 => Extend::Uxtx,
+        4 => Extend::Sxtb,
+        5 => Extend::Sxth,
+        6 => Extend::Sxtw,
+        _ => Extend::Sxtx,
+    }
+}
+
+pub(crate) fn move_bits(op: MoveOp) -> u32
+    ensures { result ≡ specs.move_bits op }
+{
+    match op {
+        MoveOp::Movn => 0,
+        MoveOp::Movz => 2,
+        MoveOp::Movk => 3,
+    }
+}
+
+pub(crate) fn to_move_op(n: u32) -> MoveOp
+    ensures { result ≡ specs.to_move_op n }
+{
+    match n {
+        0 => MoveOp::Movn,
+        2 => MoveOp::Movz,
+        _ => MoveOp::Movk,
+    }
+}
+
+pub(crate) fn add_bits(op: AddOp) -> u32
+    ensures { result ≡ specs.add_bits op }
+{
+    match op {
+        AddOp::Add => 0,
+        AddOp::Adds => 1,
+        AddOp::Sub => 2,
+        AddOp::Subs => 3,
+    }
+}
+
+pub(crate) fn to_add_op(n: u32) -> AddOp
+    ensures { result ≡ specs.to_add_op n }
+{
+    match n {
+        0 => AddOp::Add,
+        1 => AddOp::Adds,
+        2 => AddOp::Sub,
+        _ => AddOp::Subs,
+    }
+}
+
+pub(crate) fn mask_bits(op: MaskOp) -> u32
+    ensures { result ≡ specs.mask_bits op }
+{
+    match op {
+        MaskOp::And => 0,
+        MaskOp::Orr => 1,
+        MaskOp::Eor => 2,
+        MaskOp::Ands => 3,
+    }
+}
+
+pub(crate) fn to_mask_op(n: u32) -> MaskOp
+    ensures { result ≡ specs.to_mask_op n }
+{
+    match n {
+        0 => MaskOp::And,
+        1 => MaskOp::Orr,
+        2 => MaskOp::Eor,
+        _ => MaskOp::Ands,
+    }
+}
+
+pub(crate) fn logic_bits(op: LogicOp) -> u32
+    ensures { result ≡ specs.logic_bits op }
+{
+    match op {
+        LogicOp::And => 0,
+        LogicOp::Bic => 1,
+        LogicOp::Orr => 2,
+        LogicOp::Orn => 3,
+        LogicOp::Eor => 4,
+        LogicOp::Eon => 5,
+        LogicOp::Ands => 6,
+        LogicOp::Bics => 7,
+    }
+}
+
+pub(crate) fn to_logic_op(n: u32) -> LogicOp
+    ensures { result ≡ specs.to_logic_op n }
+{
+    match n {
+        0 => LogicOp::And,
+        1 => LogicOp::Bic,
+        2 => LogicOp::Orr,
+        3 => LogicOp::Orn,
+        4 => LogicOp::Eor,
+        5 => LogicOp::Eon,
+        6 => LogicOp::Ands,
+        _ => LogicOp::Bics,
+    }
+}
+
+pub(crate) fn field_bits(op: FieldOp) -> u32
+    ensures { result ≡ specs.field_bits op }
+{
+    match op {
+        FieldOp::Sbfm => 0,
+        FieldOp::Bfm => 1,
+        FieldOp::Ubfm => 2,
+    }
+}
+
+pub(crate) fn to_field_op(n: u32) -> FieldOp
+    ensures { result ≡ specs.to_field_op n }
+{
+    match n {
+        0 => FieldOp::Sbfm,
+        1 => FieldOp::Bfm,
+        _ => FieldOp::Ubfm,
+    }
+}
+
+pub(crate) fn two_bits(op: TwoOp) -> u32
+    ensures { result ≡ specs.two_bits op }
+{
+    match op {
+        TwoOp::Udiv => 2,
+        TwoOp::Sdiv => 3,
+        TwoOp::Lsl => 8,
+        TwoOp::Lsr => 9,
+        TwoOp::Asr => 10,
+        TwoOp::Ror => 11,
+    }
+}
+
+pub(crate) fn to_two_op(n: u32) -> TwoOp
+    ensures { result ≡ specs.to_two_op n }
+{
+    match n {
+        2 => TwoOp::Udiv,
+        3 => TwoOp::Sdiv,
+        8 => TwoOp::Lsl,
+        9 => TwoOp::Lsr,
+        10 => TwoOp::Asr,
+        _ => TwoOp::Ror,
+    }
+}
+
+pub(crate) fn one_bits(op: OneOp) -> u32
+    ensures { result ≡ specs.one_bits op }
+{
+    match op {
+        OneOp::Rbit => 0,
+        OneOp::Rev16 => 1,
+        OneOp::Rev32 => 2,
+        OneOp::Rev64 => 3,
+        OneOp::Clz => 4,
+        OneOp::Cls => 5,
+    }
+}
+
+pub(crate) fn to_one_op(n: u32) -> OneOp
+    ensures { result ≡ specs.to_one_op n }
+{
+    match n {
+        0 => OneOp::Rbit,
+        1 => OneOp::Rev16,
+        2 => OneOp::Rev32,
+        3 => OneOp::Rev64,
+        4 => OneOp::Clz,
+        _ => OneOp::Cls,
+    }
+}
+
+pub(crate) fn mul_bits(op: MulOp) -> u32
+    ensures { result ≡ specs.mul_bits op }
+{
+    match op {
+        MulOp::Madd => 0,
+        MulOp::Msub => 1,
+    }
+}
+
+pub(crate) fn to_mul_op(n: u32) -> MulOp
+    ensures { result ≡ specs.to_mul_op n }
+{
+    match n {
+        0 => MulOp::Madd,
+        _ => MulOp::Msub,
+    }
+}
+
+pub(crate) fn long_bits(op: LongOp) -> u32
+    ensures { result ≡ specs.long_bits op }
+{
+    match op {
+        LongOp::Smaddl => 2,
+        LongOp::Smsubl => 3,
+        LongOp::Umaddl => 10,
+        LongOp::Umsubl => 11,
+    }
+}
+
+pub(crate) fn to_long_op(n: u32) -> LongOp
+    ensures { result ≡ specs.to_long_op n }
+{
+    match n {
+        2 => LongOp::Smaddl,
+        3 => LongOp::Smsubl,
+        10 => LongOp::Umaddl,
+        _ => LongOp::Umsubl,
+    }
+}
+
+pub(crate) fn select_bits(op: SelectOp) -> u32
+    ensures { result ≡ specs.select_bits op }
+{
+    match op {
+        SelectOp::Csel => 0,
+        SelectOp::Csinc => 1,
+        SelectOp::Csinv => 2,
+        SelectOp::Csneg => 3,
+    }
+}
+
+pub(crate) fn to_select_op(n: u32) -> SelectOp
+    ensures { result ≡ specs.to_select_op n }
+{
+    match n {
+        0 => SelectOp::Csel,
+        1 => SelectOp::Csinc,
+        2 => SelectOp::Csinv,
+        _ => SelectOp::Csneg,
+    }
+}
+
+pub(crate) fn access_bits(op: Access) -> u32
+    ensures { result ≡ specs.access_bits op }
+{
+    match op {
+        Access::Store8 => 0,
+        Access::Load8 => 1,
+        Access::Signed8To64 => 2,
+        Access::Signed8To32 => 3,
+        Access::Store16 => 4,
+        Access::Load16 => 5,
+        Access::Signed16To64 => 6,
+        Access::Signed16To32 => 7,
+        Access::Store32 => 8,
+        Access::Load32 => 9,
+        Access::Signed32To64 => 10,
+        Access::Store64 => 12,
+        Access::Load64 => 13,
+    }
+}
+
+pub(crate) fn to_access(n: u32) -> Access
+    ensures { result ≡ specs.to_access n }
+{
+    match n {
+        0 => Access::Store8,
+        1 => Access::Load8,
+        2 => Access::Signed8To64,
+        3 => Access::Signed8To32,
+        4 => Access::Store16,
+        5 => Access::Load16,
+        6 => Access::Signed16To64,
+        7 => Access::Signed16To32,
+        8 => Access::Store32,
+        9 => Access::Load32,
+        10 => Access::Signed32To64,
+        12 => Access::Store64,
+        _ => Access::Load64,
+    }
+}
+
+pub(crate) fn near_bits(op: Near) -> u32
+    ensures { result ≡ specs.near_bits op }
+{
+    match op {
+        Near::Offset => 0,
+        Near::Post => 1,
+        Near::Pre => 3,
+    }
+}
+
+pub(crate) fn to_near(n: u32) -> Near
+    ensures { result ≡ specs.to_near n }
+{
+    match n {
+        0 => Near::Offset,
+        1 => Near::Post,
+        _ => Near::Pre,
+    }
+}
+
+pub(crate) fn pair_bits(op: PairOp) -> u32
+    ensures { result ≡ specs.pair_bits op }
+{
+    match op {
+        PairOp::Store32 => 0,
+        PairOp::Load32 => 1,
+        PairOp::Signed32To64 => 3,
+        PairOp::Store64 => 4,
+        PairOp::Load64 => 5,
+    }
+}
+
+pub(crate) fn to_pair_op(n: u32) -> PairOp
+    ensures { result ≡ specs.to_pair_op n }
+{
+    match n {
+        0 => PairOp::Store32,
+        1 => PairOp::Load32,
+        3 => PairOp::Signed32To64,
+        4 => PairOp::Store64,
+        _ => PairOp::Load64,
+    }
+}
+
+pub(crate) fn jump_bits(op: JumpOp) -> u32
+    ensures { result ≡ specs.jump_bits op }
+{
+    match op {
+        JumpOp::Br => 0,
+        JumpOp::Blr => 1,
+        JumpOp::Ret => 2,
+    }
+}
+
+pub(crate) fn to_jump_op(n: u32) -> JumpOp
+    ensures { result ≡ specs.to_jump_op n }
+{
+    match n {
+        0 => JumpOp::Br,
+        1 => JumpOp::Blr,
+        _ => JumpOp::Ret,
+    }
+}
+
+pub(crate) fn size_bits(op: Size) -> u32
+    ensures { result ≡ specs.size_bits op }
+{
+    match op {
+        Size::B1 => 0,
+        Size::B2 => 1,
+        Size::B4 => 2,
+        Size::B8 => 3,
+    }
+}
+
+pub(crate) fn to_size(n: u32) -> Size
+    ensures { result ≡ specs.to_size n }
+{
+    match n {
+        0 => Size::B1,
+        1 => Size::B2,
+        2 => Size::B4,
+        _ => Size::B8,
+    }
+}
+
+pub(crate) fn atomic_bits(op: AtomicOp) -> u32
+    ensures { result ≡ specs.atomic_bits op }
+{
+    match op {
+        AtomicOp::Add => 0,
+        AtomicOp::Clear => 1,
+        AtomicOp::Xor => 2,
+        AtomicOp::Set => 3,
+        AtomicOp::SignedMax => 4,
+        AtomicOp::SignedMin => 5,
+        AtomicOp::UnsignedMax => 6,
+        AtomicOp::UnsignedMin => 7,
+        AtomicOp::Swap => 8,
+    }
+}
+
+pub(crate) fn to_atomic_op(n: u32) -> AtomicOp
+    ensures { result ≡ specs.to_atomic_op n }
+{
+    match n {
+        0 => AtomicOp::Add,
+        1 => AtomicOp::Clear,
+        2 => AtomicOp::Xor,
+        3 => AtomicOp::Set,
+        4 => AtomicOp::SignedMax,
+        5 => AtomicOp::SignedMin,
+        6 => AtomicOp::UnsignedMax,
+        7 => AtomicOp::UnsignedMin,
+        _ => AtomicOp::Swap,
+    }
+}
+
+pub(crate) fn float_bits(op: Float) -> u32
+    ensures { result ≡ specs.float_bits op }
+{
+    match op {
+        Float::F32 => 0,
+        Float::F64 => 1,
+    }
+}
+
+pub(crate) fn to_float(n: u32) -> Float
+    ensures { result ≡ specs.to_float n }
+{
+    match n {
+        0 => Float::F32,
+        _ => Float::F64,
+    }
+}
+
+pub(crate) fn float_two_bits(op: FloatTwoOp) -> u32
+    ensures { result ≡ specs.float_two_bits op }
+{
+    match op {
+        FloatTwoOp::Fmul => 0,
+        FloatTwoOp::Fdiv => 1,
+        FloatTwoOp::Fadd => 2,
+        FloatTwoOp::Fsub => 3,
+        FloatTwoOp::Fmax => 4,
+        FloatTwoOp::Fmin => 5,
+        FloatTwoOp::Fmaxnm => 6,
+        FloatTwoOp::Fminnm => 7,
+        FloatTwoOp::Fnmul => 8,
+    }
+}
+
+pub(crate) fn to_float_two_op(n: u32) -> FloatTwoOp
+    ensures { result ≡ specs.to_float_two_op n }
+{
+    match n {
+        0 => FloatTwoOp::Fmul,
+        1 => FloatTwoOp::Fdiv,
+        2 => FloatTwoOp::Fadd,
+        3 => FloatTwoOp::Fsub,
+        4 => FloatTwoOp::Fmax,
+        5 => FloatTwoOp::Fmin,
+        6 => FloatTwoOp::Fmaxnm,
+        7 => FloatTwoOp::Fminnm,
+        _ => FloatTwoOp::Fnmul,
+    }
+}
+
+pub(crate) fn float_one_bits(op: FloatOneOp) -> u32
+    ensures { result ≡ specs.float_one_bits op }
+{
+    match op {
+        FloatOneOp::Fmov => 0,
+        FloatOneOp::Fabs => 1,
+        FloatOneOp::Fneg => 2,
+        FloatOneOp::Fsqrt => 3,
+        FloatOneOp::Frintn => 8,
+        FloatOneOp::Frintp => 9,
+        FloatOneOp::Frintm => 10,
+        FloatOneOp::Frintz => 11,
+        FloatOneOp::Frinta => 12,
+        FloatOneOp::Frintx => 14,
+        FloatOneOp::Frinti => 15,
+    }
+}
+
+pub(crate) fn to_float_one_op(n: u32) -> FloatOneOp
+    ensures { result ≡ specs.to_float_one_op n }
+{
+    match n {
+        0 => FloatOneOp::Fmov,
+        1 => FloatOneOp::Fabs,
+        2 => FloatOneOp::Fneg,
+        3 => FloatOneOp::Fsqrt,
+        8 => FloatOneOp::Frintn,
+        9 => FloatOneOp::Frintp,
+        10 => FloatOneOp::Frintm,
+        11 => FloatOneOp::Frintz,
+        12 => FloatOneOp::Frinta,
+        14 => FloatOneOp::Frintx,
+        _ => FloatOneOp::Frinti,
+    }
+}
+
+pub(crate) fn fused_bits(op: FusedOp) -> u32
+    ensures { result ≡ specs.fused_bits op }
+{
+    match op {
+        FusedOp::Fmadd => 0,
+        FusedOp::Fmsub => 1,
+        FusedOp::Fnmadd => 2,
+        FusedOp::Fnmsub => 3,
+    }
+}
+
+pub(crate) fn to_fused_op(n: u32) -> FusedOp
+    ensures { result ≡ specs.to_fused_op n }
+{
+    match n {
+        0 => FusedOp::Fmadd,
+        1 => FusedOp::Fmsub,
+        2 => FusedOp::Fnmadd,
+        _ => FusedOp::Fnmsub,
+    }
+}
+
+pub(crate) fn rounding_bits(op: Rounding) -> u32
+    ensures { result ≡ specs.rounding_bits op }
+{
+    match op {
+        Rounding::Nearest => 0,
+        Rounding::Up => 1,
+        Rounding::Down => 2,
+        Rounding::Zero => 3,
+    }
+}
+
+pub(crate) fn to_rounding(n: u32) -> Rounding
+    ensures { result ≡ specs.to_rounding n }
+{
+    match n {
+        0 => Rounding::Nearest,
+        1 => Rounding::Up,
+        2 => Rounding::Down,
+        _ => Rounding::Zero,
+    }
+}
+
+pub(crate) fn vector_bits(op: VectorAccess) -> u32
+    ensures { result ≡ specs.vector_bits op }
+{
+    match op {
+        VectorAccess::Store8 => 0,
+        VectorAccess::Load8 => 1,
+        VectorAccess::Store128 => 2,
+        VectorAccess::Load128 => 3,
+        VectorAccess::Store16 => 4,
+        VectorAccess::Load16 => 5,
+        VectorAccess::Store32 => 8,
+        VectorAccess::Load32 => 9,
+        VectorAccess::Store64 => 12,
+        VectorAccess::Load64 => 13,
+    }
+}
+
+pub(crate) fn to_vector_access(n: u32) -> VectorAccess
+    ensures { result ≡ specs.to_vector_access n }
+{
+    match n {
+        0 => VectorAccess::Store8,
+        1 => VectorAccess::Load8,
+        2 => VectorAccess::Store128,
+        3 => VectorAccess::Load128,
+        4 => VectorAccess::Store16,
+        5 => VectorAccess::Load16,
+        8 => VectorAccess::Store32,
+        9 => VectorAccess::Load32,
+        12 => VectorAccess::Store64,
+        _ => VectorAccess::Load64,
+    }
+}
