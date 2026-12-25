@@ -35,6 +35,12 @@ fn place(v: &Value) -> Result<usize, String> {
     Ok(v.as_u64().ok_or("not an index")? as usize)
 }
 
+/// A number of 32 bits.
+fn short(v: &Value, what: &str) -> Result<u32, String> {
+    let n = v.as_u64().ok_or(what)?;
+    u32::try_from(n).map_err(|_| format!("{what}: {n} is too large"))
+}
+
 fn mark(row: &Value, key: &str) -> Result<bool, String> {
     (row[key].as_bool()).ok_or_else(|| format!("a row without `{key}`"))
 }
@@ -102,7 +108,7 @@ impl Fixity {
             Some("right") => Assoc::Right,
             _ => Assoc::Non,
         };
-        let level = level.as_u64().ok_or("fixity level")? as u32;
+        let level = short(level, "fixity level")?;
         Ok(Some(Fixity { assoc, level }))
     }
 }
@@ -222,7 +228,7 @@ impl Kind {
             },
             Value::Object(o) if o.contains_key("field") => Kind::Field {
                 record: place(&o["field"])?,
-                index: (v["index"].as_u64()).ok_or("a field without its index")? as u32,
+                index: short(&v["index"], "a field without its index")?,
                 fixity: Fixity::of_json(&v["fixity"])?,
                 public: v["pub"].as_bool().ok_or("a field without its mark")?,
                 opened: v["opened"].as_bool(),
@@ -268,7 +274,7 @@ impl StandsFor {
     }
 
     fn of_json(v: &Value) -> Result<StandsFor, String> {
-        let number = |key: &'static str| Ok::<_, String>(v[key].as_u64().ok_or(key)? as u32);
+        let number = |key: &'static str| short(&v[key], key);
         Ok(if let Some(name) = v.get("def") {
             StandsFor::Def(string(name)?)
         } else if let Some(name) = v.get("sealed") {
@@ -430,7 +436,7 @@ impl Global {
         };
         let block = |it: &Value| {
             let it = it.as_array().filter(|it| it.len() == 3).ok_or("block")?;
-            let number = |k: usize| it[k].as_u64().map(|n| n as u32).ok_or(["b", "l", "p"][k]);
+            let number = |k: usize| short(&it[k], ["b", "l", "p"][k]);
             Ok::<_, String>([number(0)?, number(1)?, number(2)?])
         };
         let at_least = |it: &Value| {
@@ -611,7 +617,7 @@ impl Derived {
 
     pub fn of_json(row: &Value) -> Result<Derived, String> {
         let ap = |it: &Value| {
-            let con = it[0].as_u64().ok_or("ap constructor")? as u32;
+            let con = short(&it[0], "ap constructor")?;
             Ok::<_, String>((con, string(&it[1])?))
         };
         let tail = |it: &Value| match it.as_array().map(Vec::as_slice) {
@@ -619,7 +625,7 @@ impl Derived {
             _ => Err("tail".to_string()),
         };
         let tails = |it: &Value| {
-            let con = it[0].as_u64().ok_or("tails constructor")? as u32;
+            let con = short(&it[0], "tails constructor")?;
             let all = it[1].as_array().ok_or("tails")?.iter().map(tail);
             Ok::<_, String>((con, all.collect::<Result<_, _>>()?))
         };
@@ -631,7 +637,7 @@ impl Derived {
         }
         Ok(Derived {
             data: string(&row["data"])?,
-            sort: row["sort"].as_u64().ok_or("sort")? as u32,
+            sort: short(&row["sort"], "sort")?,
             ap: list(row, "ap")?.iter().map(ap).collect::<Result<_, _>>()?,
             tails: (list(row, "tails")?.iter().map(tails)).collect::<Result<_, _>>()?,
             named,
@@ -682,7 +688,7 @@ impl Interface {
             beside_a_child: Object(v).beside_a_child()?,
             taken_at: (taken_at.map(|(spelling, it)| Ok((spelling.clone(), string(it)?))))
                 .collect::<Result<_, String>>()?,
-            takes: Object(v).takes(),
+            takes: Object(v).takes()?,
             blocks: Object(v).blocks()?,
         })
     }
@@ -740,7 +746,7 @@ pub struct Rows {
     /// each with [`Object::taken_at`]
     pub modules: Read<Vec<Read<(Module, Read<Option<String>>)>>>,
     pub beside_a_child: Read<Vec<String>>,
-    pub takes: u32,
+    pub takes: Read<u32>,
     pub blocks: Read<Vec<Block>>,
     pub lines_named: Vec<String>,
     /// whether a row names another by its stable name
@@ -802,8 +808,8 @@ impl<'v> Object<'v> {
         passes(self.0[TAKEN_AT].get(spelling))
     }
 
-    pub fn takes(self) -> u32 {
-        self.0[TAKES].as_u64().unwrap_or(0) as u32
+    pub fn takes(self) -> Result<u32, String> {
+        (self.0.get(TAKES)).map_or(Ok(0), |it| short(it, TAKES))
     }
 
     /// Each after those to which it has rows.
@@ -831,5 +837,59 @@ impl<'v> Object<'v> {
         };
         (any(&self.0["globals"]).flat_map(of_a_row))
             .chain(any(&self.0["derived"]).filter_map(|it| it.get("data")?.as_str()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Fixity, Global, Interface, Kind, Rows, StandsFor};
+    use serde_json::{Value, json};
+
+    /// The places where a row holds a number of 32 bits and `n` is read.
+    fn read_with(n: u64) -> Vec<&'static str> {
+        let takes = json!({"globals": [], "exports": [], "uses": [], "modules": [], "derived": [], "takes": n});
+        let derived = |key: &str, it: Value| {
+            let mut row = json!({"data": "M.D", "sort": 0, "ap": [], "tails": [], "levels": [], "kappa": "k"});
+            row[key] = it;
+            super::Derived::of_json(&row).is_ok()
+        };
+        let block = |k: usize| {
+            let mut at = [0; 3];
+            at[k] = n;
+            let row = json!({
+                "name": "M.x", "kernel": {"def": "M.x"}, "axiom": false, "levels": [], "telescope": [], "determined": [],
+                "set": [], "module": [at], "unfoldable": false, "private": false, "pattern": false,
+            });
+            Global::of_json(&row).is_ok()
+        };
+        let field = json!({"field": 0, "index": n, "fixity": null, "pub": true});
+        let all = [
+            ("a level", Fixity::of_json(&json!(["left", n])).is_ok()),
+            ("a field", Kind::of_json(&field).is_ok()),
+            (
+                "a sort",
+                StandsFor::of_json(&json!({"sort": n, "data": "M.D"})).is_ok(),
+            ),
+            (
+                "a constructor",
+                StandsFor::of_json(&json!({"con": n, "data": "M.D"})).is_ok(),
+            ),
+            ("a block", block(0)),
+            ("its levels", block(1)),
+            ("its parameters", block(2)),
+            ("derived: sort", derived("sort", json!(n))),
+            ("derived: ap", derived("ap", json!([[n, "a"]]))),
+            ("derived: tails", derived("tails", json!([[n, []]]))),
+            ("takes", Interface::of_json(&takes).is_ok()),
+            ("takes, of rows", Rows::from(&takes).takes.is_ok()),
+        ];
+        all.into_iter().filter(|it| it.1).map(|it| it.0).collect()
+    }
+
+    /// 2^32 was read as 0.
+    #[test]
+    fn a_number_past_u32_max_is_refused() {
+        assert_eq!(read_with(u32::MAX.into()).len(), 12);
+        assert_eq!(read_with(1 << 32), <[&str; 0]>::default());
     }
 }

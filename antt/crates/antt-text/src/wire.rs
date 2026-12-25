@@ -173,6 +173,10 @@ impl Wire for u64 {
 
     fn take(from: &mut In<'_>) -> Option<u64> {
         let last = from.bytes.iter().take(10).position(|byte| *byte < 0x80)?;
+        // (the tenth byte holds bit 63 alone)
+        if last == 9 && from.bytes[last] > 1 {
+            return None;
+        }
         let (its, rest) = from.bytes.split_at(last + 1);
         from.bytes = rest;
         Some((its.iter().rev()).fold(0, |n, byte| n << 7 | u64::from(byte & 0x7f)))
@@ -506,5 +510,16 @@ mod tests {
         assert!(bytes_of(&deep(DEEPEST - 1)).is_some() && bytes_of(&deep(DEEPEST)).is_none());
         // (a list that claims more than the bytes hold takes no more room than they could fill)
         assert!(value_of::<Vec<u64>>(&bytes_of(&(u64::MAX >> 1)).expect("a number")).is_none());
+    }
+
+    /// A tenth byte holds bit 63 alone. 2^64 was read as 0.
+    #[test]
+    fn a_number_past_u64_max_is_refused() {
+        let bytes = |first: u8, last: u8| [&[first; 9][..], &[last]].concat();
+        assert_eq!(value_of(&bytes(0xff, 1)), Some(u64::MAX));
+        for past in [bytes(0x80, 2), bytes(0xff, 0x7f)] {
+            assert_eq!(value_of::<u64>(&past), None);
+            assert_eq!(value_of::<u32>(&past), None);
+        }
     }
 }

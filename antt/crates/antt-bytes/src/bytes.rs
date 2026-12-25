@@ -58,7 +58,8 @@ impl<'a> Reader<'a> {
         let mut shift = 0;
         loop {
             let b = self.take(1)?[0];
-            if shift >= 64 {
+            // (the tenth byte holds bit 63 alone)
+            if shift >= 64 || (shift == 63 && b > 1) {
                 return Err(format!("an integer too long at byte {}", self.pos));
             }
             v |= u64::from(b & 0x7f) << shift;
@@ -94,5 +95,22 @@ pub fn fit<T>(list: &mut Vec<T>) {
         let mut fitted = Vec::with_capacity(list.len());
         fitted.append(list);
         *list = fitted;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Reader;
+
+    /// A tenth byte holds bit 63 alone. 2^64 was read as 0.
+    #[test]
+    fn a_number_past_u64_max_is_refused() {
+        let read = |first: u8, last: u8| {
+            let bytes = &[&[first][..], &[first | 0x80; 8], &[last]].concat();
+            Reader { bytes, pos: 0 }.uint()
+        };
+        assert_eq!(read(0xff, 1), Ok(u64::MAX));
+        assert!(read(0x80, 2).is_err() && read(0x85, 2).is_err());
+        assert!(read(0xff, 0x7f).is_err() && read(0x80, 0x81).is_err());
     }
 }

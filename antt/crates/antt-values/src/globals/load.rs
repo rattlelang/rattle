@@ -44,6 +44,10 @@ impl<'a> Reader<'a> {
         let mut v = 0;
         for shift in (0..128).step_by(7) {
             let b = self.u8()?;
+            // (the nineteenth byte holds bits 126 and 127 alone)
+            if shift == 126 && b > 3 {
+                return Err(CUT);
+            }
             v |= u128::from(b & 127) << shift;
             if b < 128 {
                 return Ok(v);
@@ -599,4 +603,19 @@ fn literal(b: &mut Builder, x: Extension, payload: &[u8]) -> Option<Tm> {
             b.mk(Node::Str(s))
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CUT, Reader};
+
+    /// A nineteenth byte holds bits 126 and 127 alone, as in the judge's reader. 2^128 was read as 0.
+    #[test]
+    fn a_number_past_u128_max_is_refused() {
+        let bytes = |first: u8, last: u8| [&[first; 18][..], &[last]].concat();
+        assert_eq!(Reader(&bytes(0xff, 3)).wide(), Ok(u128::MAX));
+        assert_eq!(Reader(&bytes(0x80, 4)).wide(), Err(CUT));
+        assert_eq!(Reader(&bytes(0x80, 4)).uint(), Err(CUT));
+        assert_eq!(Reader(&bytes(0xff, 0x7f)).wide(), Err(CUT));
+    }
 }
