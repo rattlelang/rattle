@@ -148,6 +148,7 @@ jobs:
     env:
       KIND: proofs
       SWAP: 12 # the outputs of one shard can take 77 GB of the disk that the swap file is on
+      MEMORY_MAX: 12G # for the shards of proof tests, so the runner keeps the rest of its 16 GB
     steps: *shard
 
   record:

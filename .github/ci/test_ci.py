@@ -244,6 +244,24 @@ class Shards(Folder):
                     got = shards.run({'verb': verb, 'labels': ['//a:a', '//b:b', '//c:c']}, self.dir, str(bazel), self.dir)
                     self.assertEqual((got[0], len(got[1])), (good, wrong))
 
+    def test_memory_limit_is_for_proof_tests_only(self):
+        bazel = self.write('bazel', FAKE_BAZEL, 0o755)
+        self.write('sudo', '#!/bin/sh\necho "$@" >> "$(dirname "$0")/asked"\nwhile [ "$1" != env ]; do shift; done\nexec "$@"\n', 0o755)
+        path = os.environ['PATH']
+        self.addCleanup(os.environ.__setitem__, 'PATH', path)
+        os.environ['PATH'] = f'{self.dir}{os.pathsep}{path}'
+        self.addCleanup(os.environ.pop, 'MEMORY_MAX', None)
+        self.addCleanup(os.environ.pop, 'MODE', None)
+        os.environ['MEMORY_MAX'] = '12G'
+        for verb, limited in (('build', False), ('test', True)):
+            for mode, good in (('good', 3), ('silent', 2)):
+                os.environ['MODE'] = mode
+                (self.dir / 'asked').unlink(missing_ok=True)
+                got = shards.run({'verb': verb, 'labels': ['//a:a', '//b:b', '//c:c']}, self.dir, str(bazel), self.dir)
+                self.assertEqual(got[0], good)
+                self.assertEqual((self.dir / 'asked').is_file(), limited)
+        self.assertIn('-p MemoryMax=12G -p OOMPolicy=continue env PATH=', (self.dir / 'asked').read_text())
+
     def test_results_of_an_earlier_run_do_not_count(self):
         self.write('events.json', '{"id": {"testSummary": {"label": "//a:a"}}, "testSummary": {"overallStatus": "PASSED"}}\n')
         self.assertEqual(shards.run({'verb': 'test', 'labels': ['//a:a']}, self.dir, 'true', self.dir), (0, ['no good result: //a:a']))

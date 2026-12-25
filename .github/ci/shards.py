@@ -103,7 +103,12 @@ def run(shard, temp, bazel='bazel', cwd=RATTLE):
     targets, events = Path(temp, 'targets'), Path(temp, 'events.json')
     targets.write_text('\n'.join(shard['labels']) + '\n')
     events.unlink(missing_ok=True)
-    status = subprocess.call([bazel, shard['verb'], '--define', 'checked=off', '--jobs=4', '--local_resources=memory=13000',
+    # A runner that runs short of memory is lost with its log and results. MEMORY_MAX keeps the proof tests, and the
+    # Bazel server that this starts, in a control group with that much; antt takes less when it stands in one.
+    most = os.environ.get('MEMORY_MAX') if shard['verb'] == 'test' else None
+    limit = ['sudo', '-E', 'systemd-run', '--scope', '--quiet', f'--uid={os.getuid()}', f'--gid={os.getgid()}',
+             '-p', f'MemoryMax={most}', '-p', 'OOMPolicy=continue', 'env', f'PATH={os.environ["PATH"]}'] if most else []
+    status = subprocess.call(limit + [bazel, shard['verb'], '--define', 'checked=off', '--jobs=4', '--local_resources=memory=13000',
                               '--noshow_progress', '--color=no', '--curses=no', '--lockfile_mode=error',
                               f'--build_event_json_file={events}', f'--target_pattern_file={targets}'], cwd=cwd)
     good = answered(events.read_text() if events.is_file() else '', shard['verb'])
