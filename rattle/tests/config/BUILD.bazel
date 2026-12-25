@@ -255,3 +255,13 @@ sh_test(
     srcs = ["checked.sh"],
     data = ["//bazel:checked.sh"],
 )
+
+# For checked_compiler.sh: the same file as the usual compiler, under another label.
+genrule(
+    name = "another_compiler",
+    srcs = ["//:bootstrapped"],
+    outs = ["another_rattle"],
+    cmd = "cp $< $@",
+    executable = True,
+    tags = ["manual"],
+)
