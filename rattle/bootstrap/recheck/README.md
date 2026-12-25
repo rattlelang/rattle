@@ -2,6 +2,8 @@
 
 A verdict is normally checked by the compiler's own binary. `recheck.sh` checks it again with only AnTT, and then has the small backend compile the MIR that was proved. So the executable meets its claim even if the compiler that made the proofs was wrong. If you don't trust the proofs' author, or the compiler that made their caches, set `KERNEL=both`. A hostile compiler also must not be able to change this tree or AnTT, so run it in a sandbox, or recheck in a fresh checkout that is given only its caches.
 
+If someone gave you an executable and its proof, [`verify.sh`](DOWNLOADS.md) makes the same check and compares the result with what you have. It has its own copy of the steps that decide, in one file, and also runs on a Mac.
+
 1. AnTT checks the claim, from `claims/` and the crates' `specs/`.
 2. The verdict's MIR is written out as modules, with search trees for the backend.
 3. AnTT checks the logic, the model of x86, the backend's proof, those modules and `Result.antt`, whose `Wanted` is the statement.

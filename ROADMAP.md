@@ -61,10 +61,11 @@ A signature tells you who published a program. We want you to be able to check w
 
 **Done when** someone on a clean machine can check that the exact file they downloaded keeps a promise they chose, without trusting the publisher's compiler or build machine.
 
-- [ ] Start with one small x86-64 Linux program and the existing [recheck tool](rattle/bootstrap/recheck/README.md)
-- [ ] Check the proof, regenerate the program from what was proved and compare it with the download byte for byte
-- [ ] Refuse a changed program, a proof of a different program and a proof of a weaker promise
-- [ ] Publish the time, memory and proof size this takes, and what the recipient still has to trust
+- [x] Start with one small x86-64 Linux program and the existing [recheck tool](rattle/bootstrap/recheck/README.md): [`cat`](rattle/bootstrap/recheck/DOWNLOADS.md)
+- [x] [Check the proof](rattle/bootstrap/recheck/verify.sh), regenerate the program from what was proved and compare it with the download byte for byte
+- [x] [Refuse](rattle/bootstrap/recheck/verify_test.sh) a changed program, a proof of a different program and a proof of a weaker promise
+- [x] Publish [the time, memory and proof size](rattle/bootstrap/recheck/DOWNLOADS.md#what-it-takes) this takes, and [what the recipient still has to trust](rattle/bootstrap/recheck/DOWNLOADS.md#what-you-still-trust)
+- [ ] Put a program and its proof up for download, and have someone else check them on their own machine
 
 ### 5. Repairs you can trust
 
