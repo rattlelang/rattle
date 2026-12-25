@@ -8,6 +8,7 @@ These run on GitHub's free machines, in public. `main` accepts a change only whe
 |---|---|---|---|
 | [Checks](../.github/workflows/checks.yml) | Every pull request, forks included | Builds AnTT and runs its quick tests, checks the [broken programs](../rattle/tests/repairs/README.md) and the bootstrap script with simulated builds, and tests these checks | About 13 minutes |
 | | If AnTT or the course changes | The AnTT checks again on a Mac | 16 to 21 minutes, once GitHub has a Mac free |
+| [Bootstrap](../.github/workflows/bootstrap.yml) | Weekly, or by hand | Builds the compiler from nothing, for `main` and for Anthropic's original source | 4 to 6 hours |
 | [Roadmap](../.github/workflows/roadmap.yml) | Every pull request | `scope`: the description names one goal and says how to check the change | Seconds |
 | [Weakened contracts](../.github/workflows/weakened.yml) | Every pull request | Lists changes that can make a proof or a test say less, [below](#weakened-contracts) | Under a minute expected |
 
@@ -20,6 +21,7 @@ A first pull request from a new contributor waits until a maintainer lets it run
 ## What it doesn't mean
 
 - **Anything about the compiler.** No pull request builds it yet or runs its tests and proofs.
+- **That the compiler is correct.** It checks its own proofs, and [no theorem covers the program that this builds](../rattle/bootstrap/README.md#what-is-trusted). [Checking them again](../rattle/bootstrap/recheck/README.md) with AnTT alone isn't automatic yet.
 - **That all of AnTT's tests pass.** The Checks workflow runs a selection of them, some soundness regression tests among these, and the cache tests. `antt/devloop.sh` has the rest.
 - **Anything about the processor model's own Lean proofs, `x86-model/x86-run`, `rattle/tests/outside` or a Mac compiler.** No job builds these.
 - **That the checks weren't weakened.** A pull request runs its own copy of the workflow. If it changes `.github/`, the summary says so, and a reviewer has to read those files.
@@ -50,6 +52,10 @@ It misses:
 
 Run its tests with `python3 .github/ci/test_weakened.py`, and the report itself with `python3 .github/ci/weakened.py origin/main HEAD`.
 
+## Same compiler, different builders
+
+Each Bootstrap run writes the SHA-256 of its compilers to its summary. The original source, `3237c1496`, has to give `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`, which [other people's builds](https://github.com/cfigueiroa/guizo/actions/runs/50671801586) gave. If it doesn't, the run fails. A match shows that this build can be repeated, not that the compiler is correct.
+
 ## If a check is red
 
 - **`mac` was cancelled.** GitHub had no Mac within 15 minutes. Choose **Re-run failed jobs**.
@@ -57,6 +63,17 @@ Run its tests with `python3 .github/ci/test_weakened.py`, and the report itself 
 
 Run the tests of these checks with `python3 .github/ci/test_ci.py`. It takes seconds and needs no compiler.
 
+## Why it fits
+
+A free Linux machine has 4 processors, 16 GB of memory and about 85 GB of free disk, and stops a job after 6 hours. These are times of other projects on such machines, until we have our own:
+
+| Job | Limit | Measured elsewhere |
+|---|---|---|
+| Stages 0 and 1 | 5 h 45 min | [3 h 18 min](https://github.com/openrattleorg/rattle/actions/runs/51219582501), 3 h 18 min and, on a slow machine, [4 h 49 min](https://github.com/cfigueiroa/guizo/blob/main/guizo/measurements/bootstrap-run-50706143396.json) |
+| Stages 2 to 5 | 3 h | 47 to 52 min |
+
+One step of stage 1 takes 17 GB, so that job adds swap.
+
 ## Where the ideas come from
 
-We read how others do this, and wrote our own. Choosing jobs by what changed, and one job that checks the plan, are from [rattle-foundation/rattle](https://github.com/rattle-foundation/rattle). The idea of reporting weakened contracts on a pull request is theirs too.
+We read how others do this, and wrote our own. Cutting the build before stage 2 is from [openrattleorg/rattle](https://github.com/openrattleorg/rattle) (Dr Alex Mitre). Choosing jobs by what changed, and one job that checks the plan, are from [rattle-foundation/rattle](https://github.com/rattle-foundation/rattle). The swap, and most of the times above, are from [cfigueiroa/guizo](https://github.com/cfigueiroa/guizo) (Caio Figueirôa). The idea of reporting weakened contracts on a pull request is rattle-foundation's too.
