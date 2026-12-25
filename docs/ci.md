@@ -9,6 +9,7 @@ These run on GitHub's free machines, in public. `main` accepts a change only whe
 | [Checks](../.github/workflows/checks.yml) | Every pull request, forks included | Builds AnTT and runs its quick tests, checks the [broken programs](../rattle/tests/repairs/README.md) and the bootstrap script with simulated builds, and tests these checks | About 13 minutes |
 | | If AnTT or the course changes | The AnTT checks again on a Mac | 16 to 21 minutes, once GitHub has a Mac free |
 | [Bootstrap](../.github/workflows/bootstrap.yml) | Weekly, or by hand | Builds the compiler from nothing, for `main` and for Anthropic's original source | 4 to 6 hours |
+| [Nightly](../.github/workflows/nightly.yml) | Each night, or by hand | Builds the compiler with Bootstrap's last one, then runs the tests and compiler proofs, and records the commit and totals | 3 to 5 hours, estimated |
 | [Roadmap](../.github/workflows/roadmap.yml) | Every pull request | `scope`: the description names one goal and says how to check the change | Seconds |
 | [Weakened contracts](../.github/workflows/weakened.yml) | Every pull request | Lists changes that can make a proof or a test say less, [below](#weakened-contracts) | Under a minute expected |
 
@@ -20,7 +21,7 @@ A first pull request from a new contributor waits until a maintainer lets it run
 
 ## What it doesn't mean
 
-- **Anything about the compiler.** No pull request builds it yet or runs its tests and proofs.
+- **Anything about the compiler.** No pull request builds it yet or runs its tests and proofs. [Nightly](#the-nightly-record) does, after the merge.
 - **That the compiler is correct.** It checks its own proofs, and [no theorem covers the program that this builds](../rattle/bootstrap/README.md#what-is-trusted). [Checking them again](../rattle/bootstrap/recheck/README.md) with AnTT alone isn't automatic yet.
 - **That all of AnTT's tests pass.** The Checks workflow runs a selection of them, some soundness regression tests among these, and the cache tests. `antt/devloop.sh` has the rest.
 - **Anything about the processor model's own Lean proofs, `x86-model/x86-run`, `rattle/tests/outside` or a Mac compiler.** No job builds these.
@@ -56,6 +57,19 @@ Run its tests with `python3 .github/ci/test_weakened.py`, and the report itself 
 
 Each Bootstrap run writes the SHA-256 of its compilers to its summary. The original source, `3237c1496`, has to give `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`, which [other people's builds](https://github.com/cfigueiroa/guizo/actions/runs/50671801586) gave. If it doesn't, the run fails. A match shows that this build can be repeated, not that the compiler is correct.
 
+## The nightly record
+
+`record` ends each Nightly run. Its summary and the file in the artifact `record-COMMIT` give the commit, the SHA-256 of the compiler, and how many tests, compiler proofs and programs built with a proof passed, out of how many Bazel listed. The run is green only if all did. A target counts only if its own part of this run reported a good result for it, so a flaky test, a skipped part and a missing report count against the run. GitHub keeps the file for 90 days.
+
+A green night says this about that commit only:
+
+- **It starts from a compiler.** The last Bootstrap run on `main` built one from nothing. That one builds the commit, which then builds itself, and the tests and proofs use the result. Nothing else comes from an earlier run.
+- **It doesn't run tests marked `manual`,** which need hardware, a network or a setup of their own. The record lists them.
+- **It doesn't show that the compiler is correct.** The compiler checks its own proofs, and some programs' proofs [rest on assumptions](../rattle/bootstrap/records/2026-12-23-x86-64-linux.md#results).
+- **It doesn't run** AnTT's test suite, the [second check of the backend's proofs](../rattle/bootstrap/recheck/README.md) with AnTT alone, or the processor model's Lean proofs.
+
+If it finds no compiler to start from, a maintainer starts Bootstrap on `main`. If the compiler that it finds can't build the commit, merge support for what is new first, run Bootstrap, then use it.
+
 ## If a check is red
 
 - **`mac` was cancelled.** GitHub had no Mac within 15 minutes. Choose **Re-run failed jobs**.
@@ -74,6 +88,8 @@ A free Linux machine has 4 processors, 16 GB of memory and about 85 GB of free d
 
 One step of stage 1 takes 17 GB, so that job adds swap.
 
+Nightly cuts the tests into parts of about 40 minutes, by the times that guizo measured, and the proofs into parts by times from rattle-foundation. The five verdicts that need the proofs of most of the compiler share one part. [rattle-foundation's part with three of them](https://github.com/rattle-foundation/rattle/actions/runs/51550354488) took 150 minutes and wrote 77 GB on a free machine, on its own source and a newer Ubuntu, so the job first deletes tools that it doesn't need. No run of ours has measured these parts.
+
 ## Where the ideas come from
 
-We read how others do this, and wrote our own. Cutting the build before stage 2 is from [openrattleorg/rattle](https://github.com/openrattleorg/rattle) (Dr Alex Mitre). Choosing jobs by what changed, and one job that checks the plan, are from [rattle-foundation/rattle](https://github.com/rattle-foundation/rattle). The swap, and most of the times above, are from [cfigueiroa/guizo](https://github.com/cfigueiroa/guizo) (Caio Figueirôa). The idea of reporting weakened contracts on a pull request is rattle-foundation's too.
+We read how others do this, and wrote our own. Cutting the build before stage 2 is from [openrattleorg/rattle](https://github.com/openrattleorg/rattle) (Dr Alex Mitre). Choosing jobs by what changed, and one job that checks the plan, are from [rattle-foundation/rattle](https://github.com/rattle-foundation/rattle). The swap, and most of the times above, are from [cfigueiroa/guizo](https://github.com/cfigueiroa/guizo) (Caio Figueirôa). The idea of reporting weakened contracts on a pull request is rattle-foundation's too. For the nightly run, asking Bazel for the targets and cutting them into parts by measured time are from rattle-foundation, the times of the tests are from guizo, and a last job that counts what is missing is from [punnerud/rattle-mpe](https://github.com/punnerud/rattle-mpe).

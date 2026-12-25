@@ -1,0 +1,185 @@
+# Copyright 2026 Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Every test and compiler proof that isn't marked `manual`, for one commit, on free runners. It starts from the
+# compiler that bootstrap.yml last built from nothing on main, and builds this commit with it. No proof or test
+# result comes from an earlier run. The job `record` writes down the commit and the totals, and fails unless each
+# selected target has a good result. docs/ci.md says what a green run means.
+name: Nightly
+on:
+  schedule:
+    - cron: "43 1 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash # with pipefail, which it lacks unless it is named
+
+# A night that is running is never cancelled.
+concurrency:
+  group: nightly-${{ github.ref }}
+
+jobs:
+  compiler:
+    if: github.repository == 'rattlelang/rattle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: read # for the compiler that an earlier run built
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
+      seed: ${{ steps.seed.outputs.run }}
+      seed_commit: ${{ steps.seed.outputs.commit }}
+      tests: ${{ steps.select.outputs.tests }}
+      proofs: ${{ steps.select.outputs.proofs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find the compiler to start from
+        id: seed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/ci/seed.py
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rattle-this
+          run-id: ${{ steps.seed.outputs.run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/seed
+      - run: .github/ci/runner.sh rust
+      - run: .github/ci/runner.sh bazel
+      # Before the build, so that a query that fails costs minutes. A query only needs the file to exist.
+      - name: Choose every test and proof
+        id: select
+        run: |
+          mkdir -p rattle/build "$RUNNER_TEMP/compiler"
+          touch rattle/build/rattle
+          python3 .github/ci/shards.py select "$RUNNER_TEMP/compiler/shards.json"
+          (cd rattle && bazel shutdown)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: night-shards
+          path: ${{ runner.temp }}/compiler/shards.json
+          if-no-files-found: error
+          overwrite: true # when someone runs it again
+          retention-days: 90
+      - name: Build the compiler, and again with itself
+        id: build
+        run: |
+          chmod +x "$RUNNER_TEMP/seed/rattle"
+          sha256sum "$RUNNER_TEMP/seed/rattle"
+          rattle/bootstrap.sh "$RUNNER_TEMP/seed/rattle"
+          cp rattle/build/rattle "$RUNNER_TEMP/compiler/"
+          sum=$(sha256sum < rattle/build/rattle | cut -d ' ' -f 1)
+          echo "sha256=$sum" >> "$GITHUB_OUTPUT"
+          echo "Stages 4 and 5 are equal. SHA-256 of the compiler: \`$sum\`" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compiler
+          path: ${{ runner.temp }}/compiler
+          if-no-files-found: error
+          overwrite: true # when someone runs it again
+          retention-days: 3
+
+  tests:
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 6 # with the proofs, half of the 20 jobs that may run at once, so pull requests aren't held up
+      matrix:
+        shard: ${{ fromJSON(needs.compiler.outputs.tests) }}
+    env:
+      KIND: tests
+      SWAP: 16
+    steps: &shard
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiler
+          path: ${{ runner.temp }}/compiler
+      - run: .github/ci/runner.sh disk
+      - run: .github/ci/runner.sh swap "$SWAP"
+      - run: .github/ci/runner.sh bazel
+      - name: Run this shard
+        env:
+          SUM: ${{ needs.compiler.outputs.sha256 }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          echo "$SUM  $RUNNER_TEMP/compiler/rattle" | sha256sum -c -
+          install -D -m 755 "$RUNNER_TEMP/compiler/rattle" rattle/build/rattle
+          python3 .github/ci/shards.py run "$RUNNER_TEMP/compiler/shards.json" "$KIND" "$SHARD"
+      - name: Keep what Bazel reported
+        if: always()
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          df -h /
+          [ ! -f "$RUNNER_TEMP/events.json" ] || cp "$RUNNER_TEMP/events.json" "$RUNNER_TEMP/$KIND-$SHARD.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: night-${{ env.KIND }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/${{ env.KIND }}-${{ matrix.shard }}.json
+          if-no-files-found: ignore # `record` counts what is missing as not passed
+          overwrite: true
+          retention-days: 90
+
+  proofs:
+    needs: compiler
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: ${{ fromJSON(needs.compiler.outputs.proofs) }}
+    env:
+      KIND: proofs
+      SWAP: 12 # the outputs of one shard can take 77 GB of the disk that the swap file is on
+    steps: *shard
+
+  record:
+    needs: [compiler, tests, proofs]
+    if: github.repository == 'rattlelang/rattle' && always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      # With a pattern, a run that lacks some of them gets this far and says which.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: night-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/night
+      - name: Write down the commit and the totals
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          SHA256: ${{ needs.compiler.outputs.sha256 }}
+          SEED: ${{ needs.compiler.outputs.seed }}
+          SEED_COMMIT: ${{ needs.compiler.outputs.seed_commit }}
+        run: python3 .github/ci/record.py "$RUNNER_TEMP/night" "$RUNNER_TEMP/record.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: record-${{ github.sha }}
+          path: ${{ runner.temp }}/record.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90

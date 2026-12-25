@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
-import bootstrap_part, gate, plan
+import bootstrap_part, gate, plan, record, seed, shards
 
 JOBS = ['quick', 'antt', 'mac']
 
@@ -170,6 +170,184 @@ class Plan(Folder):
             self.assertIn('all', json.loads(self.run_script(*words)['plan'])['needs'], words)
 
 
+FAKE_BAZEL = r'''#!/usr/bin/env python3
+import json, os, sys
+word = {it.split('=')[0]: it.split('=', 1)[1] for it in sys.argv if it.startswith('--') and '=' in it}
+labels, mode = open(word['--target_pattern_file']).read().split(), os.environ['MODE']
+with open(word['--build_event_json_file'], 'w') as out:
+    for label in labels[:-1] if mode == 'silent' else [] if mode == 'nothing' else labels:
+        good = not (mode == 'fails' and label == labels[0])
+        if sys.argv[1] == 'test':
+            event = {'id': {'testSummary': {'label': label}}, 'testSummary': {'overallStatus': 'PASSED' if good else 'FLAKY'}}
+        else:
+            event = {'id': {'targetCompleted': {'label': '@@' + label}}, 'completed': {'success': True} if good else {}}
+        out.write(json.dumps(event) + '\n')
+    out.write('{"cut')
+sys.exit(37 if mode == 'crash' else 0)
+'''
+
+
+class Shards(Folder):
+    labels = [f'//tests/language/a{i:03}:a_test' for i in range(578)] + [f'//tests/programs/b{i:03}:b_test' for i in range(368)]
+
+    def test_each_target_is_in_one_shard(self):
+        for most in (1, 7, 40, 1000):
+            cut = shards.cut(self.labels[::-1], shards.minutes, most)
+            self.assertEqual(sum(cut, []), sorted(self.labels))
+            self.assertLessEqual(max(sum(map(shards.minutes, it)) for it in cut), most + 1)
+        self.assertEqual(shards.cut([], shards.minutes), [])
+        self.assertEqual(shards.cut(['//a:b'], lambda _: 500), [['//a:b']])
+
+    def test_the_longest_prefix_counts(self):
+        self.assertEqual(shards.minutes('//tests/programs/cat:cat_test'), 102 / 368)
+        self.assertEqual(shards.minutes('//logic/sep:sep_test'), 28 / 67)
+
+    def ask(self, text):
+        """Stands for `bazel query`. One proof is in `//...` too."""
+        return {shards.TESTS: ['//tests/a:a', '//tests/b:b', '//compiler/x:p'], shards.PROOFS: ['//compiler/x:p', '//compiler/y:q'],
+                shards.VERDICTS: ['//compiler/cli/c:c', '//compiler/proving/d:d'] + [f'//tests/v{i}:v' for i in range(13)],
+                shards.MANUAL: ['//tests/a:a', '//tests/m:m']}[text]
+
+    def test_select(self):
+        chosen = shards.select(self.ask)
+        self.assertEqual(sum((it['labels'] for it in chosen['tests']), []), ['//tests/a:a', '//tests/b:b'])
+        proofs = [(it['verb'], label) for it in chosen['proofs'] for label in it['labels']]
+        self.assertEqual(len(proofs), len(set(proofs)))
+        self.assertEqual(len(proofs), 17)
+        self.assertEqual(chosen['proofs'][0], {'verb': 'build', 'labels': ['//compiler/cli/c:c', '//compiler/proving/d:d']})
+        self.assertEqual([len(it['labels']) for it in chosen['proofs'][1:]], [6, 6, 1, 2])
+        self.assertEqual(chosen['manual'], ['//tests/m:m'])
+
+    def test_an_empty_answer_is_an_error(self):
+        for empty in (shards.TESTS, shards.PROOFS, shards.VERDICTS):
+            with self.assertRaises(SystemExit):
+                shards.select(lambda text: [] if text == empty else self.ask(text))
+
+    def test_a_check_beside_a_target_that_failed(self):
+        def completed(success, **more):
+            return json.dumps({'id': {'targetCompleted': {'label': '//v:v', **more}}, 'completed': {'success': success} if success else {}}) + '\n'
+        self.assertEqual(shards.answered(completed(True) + completed(True, aspect='Check'), 'build'), {'//v:v'})
+        for events in (completed(True) + completed(False, aspect='Check'), completed(False, aspect='Check') + completed(True),
+                       completed(True, aspect='Check'), completed(False)):
+            self.assertEqual(shards.answered(events, 'build'), set())
+        passed = json.dumps({'id': {'testSummary': {'label': '//v:v'}}, 'testSummary': {'overallStatus': 'PASSED'}}) + '\n'
+        self.assertEqual(shards.answered(passed + completed(False, aspect='Check'), 'test'), set())
+
+    def test_run(self):
+        bazel = self.write('bazel', FAKE_BAZEL, 0o755)
+        self.addCleanup(os.environ.pop, 'MODE', None)
+        for verb in ('test', 'build'):
+            for mode, good, wrong in (('good', 3, 0), ('fails', 2, 1), ('silent', 2, 1), ('nothing', 0, 3), ('crash', 3, 1)):
+                os.environ['MODE'] = mode
+                with self.subTest(verb=verb, mode=mode):
+                    got = shards.run({'verb': verb, 'labels': ['//a:a', '//b:b', '//c:c']}, self.dir, str(bazel), self.dir)
+                    self.assertEqual((got[0], len(got[1])), (good, wrong))
+
+    def test_results_of_an_earlier_run_do_not_count(self):
+        self.write('events.json', '{"id": {"testSummary": {"label": "//a:a"}}, "testSummary": {"overallStatus": "PASSED"}}\n')
+        self.assertEqual(shards.run({'verb': 'test', 'labels': ['//a:a']}, self.dir, 'true', self.dir), (0, ['no good result: //a:a']))
+
+    def test_the_command_line(self):
+        file = self.write('shards.json', json.dumps({'tests': [], 'proofs': [{'verb': 'test', 'labels': ['//a:a']}]}))
+        for words in (['tests', '1'], ['proofs', '2'], ['proofs', '0']):
+            done = subprocess.run([sys.executable, str(HERE / 'shards.py'), 'run', str(file), *words], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(done.returncode, 1, words)
+
+    def test_the_names_exist(self):
+        text = (ROOT / 'rattle/compiler/BUILD.bazel').read_text()
+        self.assertIn('name = "proved"', text)
+        self.assertIn('name = "verdicts"', text)
+        self.assertGreater(len(re.findall(r'^        "//', text.split('name = "verdicts"')[1].split(']')[0], re.M)), 10)
+
+
+class Seed(unittest.TestCase):
+    good = {'path': '.github/workflows/bootstrap.yml', 'head_branch': 'main', 'event': 'schedule', 'head_repository': {'full_name': 'a/b'}}
+
+    def pick(self, *runs):
+        made = [{'name': 'rattle-this', 'expired': run.get('expired', False), 'created_at': f'2026-01-0{i + 1}', 'workflow_run': {'id': i}} for i, run in enumerate(runs)]
+        found = seed.pick(made, lambda number: runs[number], 'a/b')
+        return found and found[0]['workflow_run']['id']
+
+    def test_the_newest_that_counts(self):
+        self.assertEqual(self.pick(self.good, {**self.good, 'event': 'workflow_dispatch'}), 1)
+        self.assertEqual(self.pick(self.good, {**self.good, 'expired': True}), 0)
+        self.assertIsNone(self.pick())
+
+    def test_what_a_pull_request_could_upload(self):
+        for change in ({'event': 'pull_request'}, {'event': 'push'}, {'head_branch': 'other'}, {'path': '.github/workflows/checks.yml'},
+                       {'head_repository': {'full_name': 'evil/b'}}, {'head_repository': None}):
+            with self.subTest(change=change):
+                self.assertIsNone(self.pick({**self.good, **change}))
+                self.assertEqual(self.pick(self.good, {**self.good, **change}), 0)
+
+
+class SeedRun(Folder):
+    """The script as the workflow runs it, with a `gh` that answers from a file."""
+    def run_seed(self, event):
+        artifact = {'name': 'rattle-this', 'expired': False, 'created_at': '2026-01-01', 'workflow_run': {'id': 7}}
+        run = {**Seed.good, 'event': event, 'id': 7, 'head_sha': 'c' * 40, 'html_url': 'https://x'}
+        self.write('gh', f'#!{sys.executable}\nimport sys\nprint({json.dumps({"artifacts": [artifact]})!r} if "artifacts" in sys.argv[2] else {json.dumps(run)!r})\n', 0o755)
+        env = {**os.environ, 'PATH': f'{self.dir}:{os.environ["PATH"]}', 'GITHUB_REPOSITORY': 'a/b', 'GITHUB_OUTPUT': str(self.dir / 'out')}
+        return subprocess.run([sys.executable, str(HERE / 'seed.py')], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env).returncode
+
+    def test_it_names_the_run_and_its_commit(self):
+        self.assertEqual(self.run_seed('schedule'), 0)
+        self.assertEqual((self.dir / 'out').read_text(), f'run=7\ncommit={"c" * 40}\n')
+
+    def test_without_a_compiler_it_fails(self):
+        self.assertEqual(self.run_seed('pull_request'), 1)
+        self.assertFalse((self.dir / 'out').exists())
+
+
+class Record(Folder):
+    """What the nightly run writes down."""
+    chosen = {'tests': [{'verb': 'test', 'labels': ['//a:a', '//b:b']}],
+              'proofs': [{'verb': 'test', 'labels': ['//p:p']}, {'verb': 'build', 'labels': ['//v:v']}]}
+    ran = {job: {'result': 'success'} for job in ('compiler', 'tests', 'proofs')}
+
+    def reports(self, status='PASSED'):
+        def test(label, status):
+            return json.dumps({'id': {'testSummary': {'label': label}}, 'testSummary': {'overallStatus': status}}) + '\n'
+        self.write('tests-1.json', test('//a:a', 'PASSED') + test('//b:b', status))
+        self.write('proofs-1.json', test('//p:p', 'PASSED'))
+        self.write('proofs-2.json', json.dumps({'id': {'targetCompleted': {'label': '//v:v'}}, 'completed': {'success': True}}) + '\n')
+
+    def test_all_passed(self):
+        self.reports()
+        totals, missing, wrong = record.judge(self.chosen, self.dir, self.ran)
+        self.assertEqual([(it['passed'], it['selected']) for it in totals.values()], [(2, 2), (1, 1), (1, 1)])
+        self.assertEqual((missing, wrong), ([], []))
+
+    def test_what_does_not_count(self):
+        for status in ('FLAKY', 'FAILED', 'TIMEOUT'):
+            self.reports(status)
+            totals, missing, _ = record.judge(self.chosen, self.dir, self.ran)
+            self.assertEqual((totals['tests']['passed'], missing), (1, ['//b:b']), status)
+        self.reports()
+        (self.dir / 'proofs-2.json').unlink()
+        self.assertEqual(record.judge(self.chosen, self.dir, self.ran)[1], ['//v:v'])
+        self.reports()
+        for result in ('failure', 'cancelled', 'skipped'):
+            self.assertTrue(record.judge(self.chosen, self.dir, {**self.ran, 'tests': {'result': result}})[2], result)
+        self.assertTrue(record.judge(self.chosen, self.dir, {})[2])
+        self.assertTrue(record.judge({}, self.dir, self.ran)[2], 'nothing selected is not a pass')
+
+    def test_the_command_line(self):
+        env = {**os.environ, 'NEEDS': json.dumps(self.ran), 'GITHUB_SERVER_URL': 'https://x', 'GITHUB_REPOSITORY': 'a/b',
+               'GITHUB_RUN_ID': '1', 'GITHUB_SHA': 'f' * 40, 'GITHUB_REF': 'refs/heads/main', 'GITHUB_STEP_SUMMARY': str(self.dir / 'summary')}
+        for status, listed in ((0, True), (1, False)):
+            self.reports()
+            if listed:
+                self.write('shards.json', json.dumps({**self.chosen, 'manual': ['//m:m']}))
+            else:
+                (self.dir / 'shards.json').unlink()
+            done = subprocess.run([sys.executable, str(HERE / 'record.py'), str(self.dir), str(self.dir / 'out')], stdout=subprocess.PIPE, env=env)
+            self.assertEqual(done.returncode, status, done.stdout)
+            written = json.loads((self.dir / 'out').read_text())
+            self.assertEqual((written['commit'], written['complete']), ('f' * 40, listed))
+            self.assertEqual(written['not_run_since_marked_manual'], ['//m:m'] if listed else [])
+
+
 STEPS = '''image=dummy
 build_antt() { mkdir -p build/cargo; echo antt > build/cargo/antt; }
 generate_sources() { :; }
@@ -292,9 +470,18 @@ class Workflows(unittest.TestCase):
 
     def test_a_failure_inside_a_pipe_counts(self):
         """GitHub gives Bash `-o pipefail` only where a workflow names the shell."""
-        for name in ('checks.yml', 'bootstrap.yml'):
+        for name in ('checks.yml', 'bootstrap.yml', 'nightly.yml'):
             self.assertRegex(self.files[name], r'\ndefaults:\n  run:\n    shell: bash\b')
             self.assertNotRegex(self.files[name].split('\njobs:\n')[1], r' shell:')
+
+    def test_the_record_waits_for_every_job(self):
+        jobs = self.jobs('nightly.yml')
+        self.assertEqual(sorted(jobs), ['compiler', 'proofs', 'record', 'tests'])
+        self.assertIn('needs: [compiler, tests, proofs]\n', jobs['record'])
+        self.assertIn("if: github.repository == 'rattlelang/rattle' && always()\n", jobs['record'])
+        for name in ('tests', 'proofs'):
+            self.assertNotRegex(jobs[name], r'(?m)^    if:')
+            self.assertIn('fail-fast: false\n', jobs[name])
 
     def test_no_expression_inside_a_script(self):
         """A title or a branch name could be a command there. They go through `env`."""
