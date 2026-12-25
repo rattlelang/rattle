@@ -1,0 +1,14 @@
+# Copyright 2026 Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Cuts a proof down to what a recipient needs. See ../DOWNLOADS.md.
+[package]
+name = "pack"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+antt-bytes = { path = "../../../../antt/crates/antt-bytes" }
+
+[workspace]

@@ -47,15 +47,15 @@ END
 if ! command -v tac > /dev/null; then
   make_command "$tmp/bin/tac" <<< 'exec tail -r "$@"'
   make_command "$tmp/bin/paste" <<< '[ "$2" ] && exec /usr/bin/paste "$@" -; tr -d "\n"; echo'
-  make_command "$tmp/bin/realpath" <<< '[ "$1" != -- ] || shift; [ -e "$1" ] || { echo "$PWD/$1"; exit; }; exec /bin/realpath "$@"'
+  make_command "$tmp/bin/realpath" <<< '[ "$1" != -- ] || shift; [ -e "$1" ] || { case $1 in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; exit; }; exec /bin/realpath "$@"'
 fi
 export PATH=$tmp/bin:$PATH
 
-# recheck: runs it, and leaves its status and all that it says.
+# recheck [OUTPUT]: runs it, and leaves its status and all that it says.
 recheck() {
   status=0
   TEST=$tmp WORK=$tmp/work ANTT=$tmp/bin/antt ANTT_CORE=$tmp/bin/antt-core \
-    "$BASH" "$root/bootstrap/recheck/recheck.sh" small - "$tmp/caches" > "$tmp/said" 2>&1 || status=$?
+    "$BASH" "$root/bootstrap/recheck/recheck.sh" small "${1:--}" "$tmp/caches" > "$tmp/said" 2>&1 || status=$?
 }
 failed=0
 fail() { echo "FAILED: $1" >&2; sed 's/^/  /' "$tmp/said" | cat -v >&2; failed=1; }
@@ -67,6 +67,18 @@ recheck
 echo weaker > "$tmp/theirs"
 recheck
 [ $status != 0 ] && grep -q "specs differ" "$tmp/said" || fail "a proof with other specs is accepted"
+
+# A stand-in for the tool that cuts a proof down. Only the argument may ask for that, and not a variable that is still set.
+mkdir "$root/bootstrap/recheck/pack"
+make_command "$tmp/bin/cargo" << 'END'
+mkdir -p "$CARGO_TARGET_DIR/release"
+printf '#!/bin/bash\nmkdir "$1"\n' > "$CARGO_TARGET_DIR/release/pack"
+chmod +x "$CARGO_TARGET_DIR/release/pack"
+END
+PACK=$tmp/packed recheck
+[ $status != 0 ] && grep -q '^PACK is ignored' "$tmp/said" || fail "with PACK set, a proof with other specs is accepted, or nothing is said"
+recheck "--pack=$tmp/packed"
+[ $status = 10 ] && [ -d "$tmp/packed" ] && grep -q '^NOT CHECKED: ' "$tmp/said" || fail "it doesn't cut a proof down, or doesn't say that it checked nothing"
 
 # The first list is made, and sort fails for the later ones. Two empty lists are the same, but nothing was compared.
 real=$(command -v sort)
