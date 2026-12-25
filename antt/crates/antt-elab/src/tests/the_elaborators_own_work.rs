@@ -749,7 +749,12 @@ fn a_limit_refuses_dear_work_for_a_blank_as_a_limit() {
     };
     let g2 = "abbrev g2 : ℕ → ℕ → ℕ\ng2 zero b = b\ng2 (suc a) b = g2 a (suc (g2 a b))\n\n";
     let blank = |b: char| format!("take (F (g 14 {b})) _");
-    let deep = 200_000;
+    // (a release build takes more stack a level, and refuses 200,000 for the stack)
+    let deep = if cfg!(debug_assertions) {
+        200_000
+    } else {
+        100_000
+    };
     for (text, want) in [
         (universe(14, "take ℕ (keep (idf y) zero)"), Status::Admitted),
         (universe(2, "take ℕ (keep y zero)"), Status::Admitted),

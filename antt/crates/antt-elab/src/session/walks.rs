@@ -823,7 +823,7 @@ pub(super) fn make(
             let none_refused = || admit.decls.iter().all(|d| d.errors.is_empty());
             let whole = |read: &&ByNamesAlone| read.whole && (!read.passed_over || none_refused());
             if let Some(read) = (read_ahead.as_ref()).filter(|_| read_all).filter(whole) {
-                #[cfg(test)]
+                #[cfg(all(test, debug_assertions))]
                 COMPARED.with_borrow_mut(|log| log.push(text.name.clone()));
                 let by_names_alone = (&read.led_into, &read.asked_for);
                 let really = (&by_name(walked.clone()), &asked_for);
