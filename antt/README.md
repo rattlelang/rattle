@@ -64,6 +64,17 @@ cargo build --release -p antt -p antt-core
 
 Start with [the primer](docs/primer.md). See [the index](docs/README.md) for the rest of the documentation. [The standard library](lib/README.md) is in `lib/`, `editors/` has grammars for AnTT, and `antt lsp` provides a language server. Files ported from other projects are under `third_party/` and symlinked into the correct locations, so copy folders such as `lib/` with `cp -rL`.
 
+### The same bytes from two folders on macOS
+
+A plain release build holds the time it was made, and an ID that depends on the folder. [`tools/repro/build.sh`](tools/repro/build.sh) builds without both, in `target/repro/release`. [`tools/repro/check.sh`](tools/repro/check.sh) builds two copies of `antt` that way and compares the programs, which takes two full builds:
+
+```sh
+tools/repro/check.sh /tmp/antt-repro          # exit 0: the same
+tools/repro/check.sh --plain /tmp/antt-plain  # without the two settings: exit 1, they differ
+```
+
+This is about one Mac, with one Rust, Xcode and `CARGO_HOME`. It doesn't cover two Macs: the programs hold the path of `CARGO_HOME`, which has the user's name by default, and the versions of Apple's SDK and linker.
+
 ### Reading proof reports on Linux and Apple Silicon
 
 Run this quick check from the `antt` directory. It uses the [primer](docs/primer.md), bypasses the cache and needs no Rattle compiler.
