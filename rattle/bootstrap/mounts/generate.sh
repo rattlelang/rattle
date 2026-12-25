@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # generate.sh: writes build/mounts, which lets plain antt load the crates' specs that the backend and its proof use.
+# It needs Bash 4.4 or later. It also runs on a Mac, with the tools that macOS has, and writes the same files there.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -16,6 +17,14 @@ replace() {
   if diff --recursive --brief --no-dereference "$1" "$2" &> /dev/null; then rm -rf "$1"; else rm -rf "$2"; mv "$1" "$2"; fi
 }
 
+# relative FILE FOLDER: the way from FOLDER to FILE, both under this folder. A Mac's realpath can't say it.
+relative() {
+  local file=$1 from=$2/ up=
+  while [[ $from && ${file%%/*} = "${from%%/*}" ]]; do file=${file#*/} from=${from#*/}; done
+  while [[ $from ]]; do up+=../ from=${from#*/}; done
+  printf '%s' "$up$file"
+}
+
 # ---- The model of x86, and its table of system calls
 
 # The lock's sums leave out the license headers, so those are kept where antt doesn't read them, in HEADERS.
@@ -27,7 +36,8 @@ write_model() {
     { echo "${to#"$1"/}:"; model_header "$file"; echo; } >> "$1/HEADERS"
     model_body "$file" > "$to"
     echo "$sum  $to"
-  done < compiler/backend/refinement/model/source/model.lock | sha256sum --check --strict --quiet
+  done < compiler/backend/refinement/model/source/model.lock | check_sums ||
+    { echo "a file in the model of x86 differs from compiler/backend/refinement/model/source/model.lock" >&2; exit 1; }
 }
 
 mkdir -p build
@@ -48,7 +58,9 @@ constants() {
     ((${!name} >= 0)) || { echo "$2: $name needs over 63 bits" >&2; exit 1; }
     printf '\nabbrev pub %s : ℕ\n%s = %d\n' "$1$name" "$1$name" "${!name}"
   done < <(sed -En 's/ as [a-z0-9]+//g; s/u32::MAX/((1<<32)-1)/; s/i32::MAX/((1<<31)-1)/; s/i64::MAX/((1<<62)-1+(1<<62))/
-    :digits; s/\b((0x)?[0-9a-f]+)_([0-9a-f])/\1\3/; t digits
+    :digits
+    s/(^|[^0-9a-zA-Z_])((0x)?[0-9a-f]+)_([0-9a-f])/\1\2\4/
+    t digits
     s/^(pub )?const ([A-Z0-9_]+): u[a-z0-9]+ = (.*);$/\2 \3/p' "$2")
 }
 
@@ -113,7 +125,7 @@ follow() {
     it=${it#Rattle.}
     add ${it%%.*} $(tr . ' ' <<< "${it#*.specs}")
   done
-  for it in $(sed -En 's/^(pub )?mod (\w+)( +--.*)?$/\2/p' $3); do add $1 ${2//\// } $it; done
+  for it in $(sed -En 's/^(pub )?mod ([A-Za-z0-9_]+)( +--.*)?$/\2/p' $3); do add $1 ${2//\// } $it; done
 }
 
 for module in $(grep -v '^#' $here/modules); do
@@ -125,7 +137,7 @@ for module in "${!seen[@]}"; do
   crate=${module%%/*} path=specs/${module#*/}
   src=$out.new/$crate/src
   mkdir -p "$(dirname $src/$path)"
-  ln -s "$(realpath --relative-to="$(dirname $out/$crate/src/$path)" -m ${seen[$module]})" $src/$path.antt
+  ln -s "$(relative ${seen[$module]} "$(dirname $out/$crate/src/$path)")" $src/$path.antt
   while [[ $path = */* ]]; do
     parent=${path%/*}
     [ "${seen[$crate/${parent#specs/}]:-}" ] || echo "$src/$parent.antt pub mod ${path##*/}"
@@ -137,11 +149,12 @@ for crate in "${!folder[@]}"; do
   src=$out.new/$crate/src
   mkdir -p $src
   if grep -q "^$crate \(types\|constants\) " $here/sources; then write_types $crate > $src/types.antt; fi
-  find $src -maxdepth 1 -name '*.antt' -printf 'pub mod %f\n' | sed 's/\.antt$//' | sort > $out.new/Lib.antt
+  find $src -maxdepth 1 -name '*.antt' | sed 's|.*/|pub mod |; s|\.antt$||' | sort > $out.new/Lib.antt
   mv $out.new/Lib.antt $src/Lib.antt
   {
     printf '{\n  "name": "Mounted_%s",\n  "mounts": {\n    "Rattle.%s": "."' $crate $crate
-    { grep -RhoE '\bRattle\.[a-z0-9_]+\.|\b(Rattle[A-Za-z0-9]+|X86|X86User|std|native|text|reals|mathlib|seplogic)\.[A-Z]' $src || true; } |
+    # (most are links, which a Mac's grep -R doesn't follow)
+    { find -L $src -type f -exec grep -hoE '\bRattle\.[a-z0-9_]+\.|\b(Rattle[A-Za-z0-9]+|X86|X86User|std|native|text|reals|mathlib|seplogic)\.[A-Z]' {} + || true; } |
       sed -E 's/\.[A-Z]?$//' | sort -u | while read -r name; do
       if [[ $name = Rattle.* ]]; then
         [ $name = Rattle.$crate ] || printf ',\n    "%s": "../%s"' $name ${name#Rattle.}
@@ -159,7 +172,8 @@ src=$out.new/listing/src
 mkdir -p $src
 ln -s ../../../../$here/listing/Listing.antt $src
 for module in Inputs Launch Routines Vdso; do
-  sed 's/Rattle\.assembler\.specs\.Assembler\b/RattleListing.Listing/; s/Rattle\.runtime\.specs\./RattleListing./' \
+  sed 's/Rattle\.assembler\.specs\.Assembler$/RattleListing.Listing/; s/Rattle\.assembler\.specs\.Assembler\([^A-Za-z0-9_]\)/RattleListing.Listing\1/g
+    s/Rattle\.runtime\.specs\./RattleListing./' \
     ${folder[runtime]}/specs/$module.antt > $src/$module.antt
 done
 printf 'pub mod %s\n' Inputs Launch Listing Routines Vdso > $src/Lib.antt

@@ -19,7 +19,7 @@ function emit(name,    count, fields, i, words, n, j, line, used) {
   n = split(body[name], words, /[^A-Za-z0-9_]+/)
   for (j = 1; j <= n; j++) if (words[j] in uses && uses[words[j]] ~ (" " name " ")) emit(words[j])
 
-  print "\npub", kind[name] == "enum" ? "data" : "record", named[name] parameter[name], ": Type 0 where"
+  print "\npub", (kind[name] == "enum" ? "data" : "record"), named[name] parameter[name], ": Type 0 where"
   count = split(body[name], fields, "\n")
   for (i = 1; i < count; i++) {
     n = split(fields[i], words, " ")
