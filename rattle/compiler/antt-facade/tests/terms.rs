@@ -361,6 +361,35 @@ fn a_macros_variable_is_refused_in_a_pattern() {
 }
 
 #[test]
+fn a_macros_variable_is_refused_where_a_tuple_or_a_record_is_taken_apart() {
+    let checked = |text: &str| {
+        let mut module = Module::default();
+        module.use_module(path("Prim.Native.Nat"));
+        let body = let_number("$n", 1, snippet(text));
+        module.define("it", natural(), body, false, 0);
+        check(module, "")
+    };
+
+    // A use beside a pattern, one in a pattern's type, and a plain binder of the name stay.
+    checked("let (m , k) : ℕ × ℕ = ($n , 3) in m").unwrap();
+    checked("let f : ℕ × ℕ → ℕ = λ ((m , k) : ℕ × (λ (j : ℕ). ℕ) $n). m in f ($n , 3)").unwrap();
+    checked("let $n : ℕ = 2 in $n").unwrap();
+
+    for text in [
+        "let ($n , k) : ℕ × ℕ = (2 , 3) in $n",
+        "let (m , ($n , k)) : ℕ × (ℕ × ℕ) = (2 , (3 , 4)) in $n",
+        "let f : ℕ × ℕ → ℕ = λ ($n , k). $n in f (2 , 3)",
+        "let f : ℕ × ℕ → ℕ = λ (($n , k) : ℕ × ℕ). $n in f (2 , 3)",
+        "let record { a = $n; b = k } : record { a : ℕ; b : ℕ } = record { a = 2; b = 3 } in $n",
+        "let f : record { a : ℕ; b : ℕ } → ℕ = λ record { a = $n; b = k }. $n in f (record { a = 2; b = 3 })",
+        "let f : record { a : ℕ; b : ℕ } → ℕ = λ (record { a = $n; b = k } : record { a : ℕ; b : ℕ }). $n in f (record { a = 2; b = 3 })",
+        "let m : ℕ = do\n  let ($n , k) : ℕ × ℕ = (2 , 3)\n  $n\nin m",
+    ] {
+        assert_refused(checked(text), SNIPPET, "match anything");
+    }
+}
+
+#[test]
 fn a_snippets_lines_line_up_with_its_column() {
     for column in [0, 8] {
         // The second statement is below the first, in the author's file.

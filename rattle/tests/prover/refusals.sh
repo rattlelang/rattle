@@ -142,6 +142,10 @@ echo "${rules/'result ≡ $n'/'elim (Some result) [ Some $n ↦ ⊤ | _ ↦ ⊥ 
 fails step contracts
 grep -q "match anything" "$work/errors"
 
+echo "${rules/'result ≡ $n'/'let ($n , rest) : ℕ × ℕ = (7 , 0) in result ≡ $n'} m!(3);" > "$work/main.rt"
+fails step contracts
+grep -q "match anything" "$work/errors"
+
 # Erasing a doc comment leaves each argument with its contract.
 echo "${rules/'$n:literal) => {'/'#[$doc:meta] $n:literal) => { #[$doc]'} m!(/** Seven. */ 7);" > "$work/main.rt"
 step expand
