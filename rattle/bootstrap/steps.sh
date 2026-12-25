@@ -92,6 +92,14 @@ model_body() {
   tail -n +$(($(model_header "$1" | wc -l) + 1)) "${X86_MODEL:-../x86-model}/$1"
 }
 
+# check_sums: checks the lines "SUM  FILE" on the standard input. A Mac's own sha256sum can't read them from there.
+check_sums() {
+  case $OSTYPE in
+    darwin*) shasum -a 256 --check --strict --status ;;
+    *) sha256sum --check --strict --status ;;
+  esac
+}
+
 # write_call_table FOLDER. It has to write the same modules as logic/linux/table/call_table.bzl,
 # so it keeps their license headers beside that folder, in HEADERS.
 write_call_table() {
@@ -101,9 +109,11 @@ write_call_table() {
     mkdir -p "$(dirname "$1/$module")"
     { echo "$module:"; model_header "$file"; echo; } >> "$1/../HEADERS"
     model_body "$file" > "$1/$module"
-    echo "$sum  $1/$module" | sha256sum --check --status ||
+    echo "$sum  $1/$module" | check_sums ||
       { echo "$file in the model of x86 differs from logic/linux/table/model.lock" >&2; exit 1; }
-    sed -Ei 's/\bX86(User)?\.([A-Z])/RattleCallTable.\2/g' "$1/$module"
+    # (a Mac's sed has no -i without a suffix, and no \b)
+    sed -E 's/(^|[^A-Za-z0-9_])X86(User)?\.([A-Z])/\1RattleCallTable.\3/g' "$1/$module" > "$1/$module.new"
+    mv "$1/$module.new" "$1/$module"
   done < logic/linux/table/model.lock
 
   for module in $(cut -d / -f 4- logic/linux/table/model.lock); do
