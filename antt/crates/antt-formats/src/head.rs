@@ -102,6 +102,21 @@ pub struct Stated {
     pub body_start: usize,
 }
 
+/// `said` with each character that a terminal obeys or doesn't show in the form `\u{1b}`. A message about a file repeats words of it, and those may
+/// come from anybody.
+pub fn plain(said: &str) -> String {
+    let mut out = String::with_capacity(said.len());
+    for c in said.chars() {
+        // (it also gives quotes and the backslash another form, of two characters)
+        let escaped = c.escape_debug();
+        match c.is_control() || escaped.len() > 2 {
+            true => out.extend(escaped),
+            false => out.push(c),
+        }
+    }
+    out
+}
+
 /// The reader of a writer's own lines.
 pub trait OwnLines {
     /// `line` is the whole line, `val` what stands behind its `key`.
@@ -137,6 +152,19 @@ impl Stated {
 
     /// [`Stated::parse`] from byte `pos` of `bytes` on: from 0, or from just behind the `head` line. `self` and `version`: what the lines before that gave.
     pub fn parsed_on(
+        self,
+        version: Option<String>,
+        bytes: &[u8],
+        pos: usize,
+        how: (bool, bool),
+        own: &mut dyn OwnLines,
+    ) -> Result<Stated, String> {
+        self.lines_on(version, bytes, pos, how, own)
+            .map_err(|e| plain(&e))
+    }
+
+    /// [`Stated::parsed_on`], whose messages may hold any character of the file.
+    fn lines_on(
         self,
         mut version: Option<String>,
         bytes: &[u8],
@@ -970,7 +998,7 @@ pub struct ReportJson(pub serde_json::Value);
 
 #[cfg(test)]
 mod tests {
-    use super::Stated;
+    use super::{FORMAT, Stated};
 
     const LINES: &str = "antt-checked 98\nmodule M\nlibrary l\nsource s\nimport N - -\ncontent sha256:aa\nexports a b\nshows 0\n\
         limits steps 1 bytes 2 nodes 3\nnatives \nholes []\naxioms []\nrests-on []\nreads incomplete\nitems 0\ndirectory 0\n\
@@ -1011,5 +1039,30 @@ mod tests {
         assert_eq!(said.err().as_deref(), Some("two digest lines"));
         let other = LINES.replace("module M", "module Other\nmodule M");
         assert_eq!(read(&other).err().as_deref(), Some("two module lines"));
+    }
+
+    /// What a message repeats of a file can't clear a terminal, go back over a line, hide what follows or turn its direction.
+    #[test]
+    fn a_message_about_a_file_shows_its_codes_and_does_not_obey_them() {
+        let codes = "\u{1b}[2J\rVERIFIED\u{1b}[8m\u{9b}\u{202e}\u{200b}\u{7f}\0";
+        let shown = r"\u{1b}[2J\rVERIFIED\u{1b}[8m\u{9b}\u{202e}\u{200b}\u{7f}\0";
+        let said = |lines: String| Stated::parse(lines.as_bytes()).unwrap_err();
+        assert_eq!(
+            said(format!("--@ antt-checked {codes}\n--@ body 0\n")),
+            format!("format {shown}, this build reads {FORMAT}")
+        );
+        assert_eq!(
+            said(format!("--@ antt-checked {FORMAT}\n--@ {codes} x\n")),
+            format!("unknown header key {shown}")
+        );
+        assert_eq!(
+            said(format!("--@ antt-checked {FORMAT}\n--@ exports {codes}\n")),
+            format!("bad exports line: --@ exports {shown}")
+        );
+        // (names and quotes stay as they are)
+        assert_eq!(
+            said("--@ antt-checked ◌≡◌ é \"x\" \\\n".into()),
+            format!("format ◌≡◌ é \"x\" \\, this build reads {FORMAT}")
+        );
     }
 }
