@@ -4,6 +4,9 @@
 //! What both test programs use.
 
 use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
 
 /// An empty folder that goes when this is dropped.
 pub struct Scratch(pub PathBuf);
@@ -35,13 +38,31 @@ impl Drop for Scratch {
     }
 }
 
+/// Runs `antt-core`, and kills it if it isn't done in 300 seconds. Not GNU
+/// `timeout`, which macOS doesn't have.
+fn within_300_seconds(args: &[&str]) -> Output {
+    let child = Command::new(env!("CARGO_BIN_EXE_antt-core"))
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("it runs");
+    let id = child.id().to_string();
+    let (done, wait) = mpsc::channel();
+    std::thread::spawn(move || done.send(child.wait_with_output()));
+    match wait.recv_timeout(Duration::from_secs(300)) {
+        Ok(run) => run.expect("it runs"),
+        Err(_) => {
+            _ = Command::new("kill").args(["-KILL", &id]).status();
+            panic!("{args:?}: not done in 300 seconds");
+        }
+    }
+}
+
 /// The exit status, and what was printed: standard output, then standard error.
 pub fn core(args: &[&str]) -> (i32, String) {
-    let run = std::process::Command::new("timeout")
-        .args(["300", env!("CARGO_BIN_EXE_antt-core")])
-        .args(args)
-        .output()
-        .expect("it runs");
+    let run = within_300_seconds(args);
     let said = String::from_utf8([run.stdout, run.stderr].concat()).expect("text");
     (run.status.code().expect("an exit status"), said)
 }
