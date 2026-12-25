@@ -30,6 +30,22 @@ pub(crate) fn may_begin_one(all: &[Operator], name: &str) -> bool {
     (all.iter()).any(|it| atoms::atoms(&it.0).next() == Some(name))
 }
 
+/// The dotted name at `t`, spelled as [`brought`] spells the first part of an operator that stands behind a module. [`Tokens::text`] gives the
+/// keyword `package` and a block or module named `«package»` one spelling, and here they have two.
+pub(crate) fn spelled_as_a_part<'s>(
+    src: &'s str,
+    toks: &'s Tokens,
+    t: TokIx,
+) -> std::borrow::Cow<'s, str> {
+    let name = toks.text(src, t);
+    let first = crate::token::segments(src, toks.span(t)).next();
+    let rooted = first.is_some_and(|it| it.kind == TokKind::Rw(Rw::Package));
+    match name.split_once('.').filter(|_| rooted) {
+        Some((_, path)) => crate::names::written_behind_package(path).into(),
+        None => crate::names::shown(name),
+    }
+}
+
 /// What a fixity line states that begins with these two tokens.
 pub(crate) fn fixity(word: TokKind, level: TokKind) -> Option<Fixity> {
     let assoc = match word {
