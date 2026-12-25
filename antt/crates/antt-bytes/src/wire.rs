@@ -66,6 +66,10 @@ impl<'a> Bytes<'a> {
         let mut n = 0u128;
         for shift in (0..128).step_by(7) {
             let b = self.byte()?;
+            // (the nineteenth byte holds bits 126 and 127 alone)
+            if shift == 126 && b > 3 {
+                return None;
+            }
             n |= u128::from(b & 0x7f).checked_shl(shift)?;
             if b < 0x80 {
                 return T::try_from(n).ok();
@@ -148,4 +152,20 @@ pub fn skim(
         bound(None);
     }
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Bytes;
+
+    /// A nineteenth byte holds bits 126 and 127 alone. 2^128 was read as 0.
+    #[test]
+    fn a_number_past_u128_max_is_refused() {
+        let bytes = |first: u8, last: u8| [&[first; 18][..], &[last]].concat();
+        assert_eq!(Bytes(&bytes(0xff, 3)).number(), Some(u128::MAX));
+        for past in [bytes(0x80, 4), bytes(0xff, 0x7f)] {
+            assert_eq!(Bytes(&past).number::<u128>(), None);
+            assert_eq!(Bytes(&past).number::<u64>(), None);
+        }
+    }
 }

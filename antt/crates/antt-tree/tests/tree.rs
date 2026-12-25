@@ -226,3 +226,11 @@ fn a_use_shares_the_outermost_blocks_that_it_has_in_common_with_the_item() {
     assert_eq!(row.shared_with(&apart[1..]), None);
     assert_eq!(Row::take(&mut &bytes(&row)[..]), Some(row));
 }
+
+/// A tenth byte holds bit 63 alone. 2^64 was read as 0.
+#[test]
+fn a_number_past_u64_max_is_refused() {
+    let read = |first: u8, last: u8| u64::take(&mut &[&[first; 9][..], &[last]].concat()[..]);
+    assert_eq!(read(0xff, 1), Some(u64::MAX));
+    assert_eq!((read(0x80, 2), read(0xff, 0x7f)), (None, None));
+}

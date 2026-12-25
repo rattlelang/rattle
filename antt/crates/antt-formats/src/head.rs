@@ -124,6 +124,11 @@ impl OwnLines for () {
     }
 }
 
+/// The lines of which a header may have more than one, as in `antt-core`'s reader (`files.rs`, `head`).
+const REPEATED: [&str; 9] = [
+    "import", "saw", "stands", "written", "passes", "applies", "covers", "asked", "limits",
+];
+
 impl Stated {
     /// The lines at the top of `bytes`, a whole file. The writer's own lines aren't checked, so it takes files that antt refuses.
     pub fn parse(bytes: &[u8]) -> Result<Stated, String> {
@@ -141,7 +146,7 @@ impl Stated {
     ) -> Result<Stated, String> {
         let mut h = self;
         let mut body_len: Option<usize> = None;
-        let mut seen_reads = false;
+        let mut seen = Vec::new();
         while pos < bytes.len() && bytes[pos..].starts_with(b"--@ ") {
             let end = line_end(bytes, pos);
             // (by far the longest line: kept as it is, and read when somebody asks: [`Stated::interface`])
@@ -163,6 +168,12 @@ impl Stated {
                 return Err(format!(
                     "a {key} line after the head line, which does not seal it"
                 ));
+            }
+            if !REPEATED.contains(&key) {
+                if seen.contains(&key) {
+                    return Err(format!("two {key} lines"));
+                }
+                seen.push(key);
             }
             match key {
                 // (checked at once, so that an older format's lines below are not misreported as
@@ -220,9 +231,7 @@ impl Stated {
                     _ => return Err(format!("bad covers line: {line}")),
                 },
                 "over-parts" => h.over_parts = true,
-                "reads" if seen_reads => return Err("two reads lines".into()),
                 "reads" => {
-                    seen_reads = true;
                     let mut parts = val.split(' ');
                     h.reads = match (parts.next(), parts.next(), parts.next(), parts.next()) {
                         (Some("complete"), Some(n), Some(b), None) => {
@@ -340,6 +349,7 @@ impl Stated {
                         break;
                     }
                 }
+                // (`seen` is of this call alone, and a `digest` line may stand before the `head` line, which an earlier call read)
                 "digest" if h.digest.is_some() => return Err("two digest lines".into()),
                 "digest" => h.digest = Some(val.to_string()),
                 "why" => h.why = val.to_string(),
@@ -957,3 +967,49 @@ impl RestedOn {
 /// Reports of declarations, in the writer's own form but for these keys of each: `name`, `kind`, `span`, and of an axiom `rests_on`. A record of a refusal has another form.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ReportJson(pub serde_json::Value);
+
+#[cfg(test)]
+mod tests {
+    use super::Stated;
+
+    const LINES: &str = "antt-checked 98\nmodule M\nlibrary l\nsource s\nimport N - -\ncontent sha256:aa\nexports a b\nshows 0\n\
+        limits steps 1 bytes 2 nodes 3\nnatives \nholes []\naxioms []\nrests-on []\nreads incomplete\nitems 0\ndirectory 0\n\
+        head xxh64:00\ndigest xxh64:00\nbody 0\n";
+
+    fn read(lines: &str) -> Result<Stated, String> {
+        let lines = lines.lines().map(|it| format!("--@ {it}\n"));
+        Stated::parse(lines.collect::<String>().as_bytes())
+    }
+
+    /// A file could state its module twice, and the last one was taken. `antt-core` refuses such a file, and lets the same lines repeat.
+    #[test]
+    fn a_line_that_stands_once_is_refused_a_second_time() {
+        assert_eq!(read(LINES).err(), None);
+        for line in LINES.lines().filter(|it| !it.starts_with("body ")) {
+            let key = line.split(' ').next().expect("a key");
+            let said = read(&LINES.replace(line, &format!("{line}\n{line}"))).err();
+            match key {
+                "import" | "limits" => assert_eq!(said, None),
+                "head" => assert!(said.is_some()),
+                _ => assert_eq!(said, Some(format!("two {key} lines"))),
+            }
+        }
+        // (read in two calls, as of a head alone and then the rest)
+        let top: String = (LINES.lines())
+            .filter(|it| {
+                !["head ", "digest ", "body "]
+                    .iter()
+                    .any(|key| it.starts_with(key))
+            })
+            .chain(["digest a", "head b"])
+            .map(|it| format!("--@ {it}\n"))
+            .collect();
+        let whole = format!("{top}--@ digest c\n--@ body 0\n");
+        let to_head = Stated::default().parsed_on(None, top.as_bytes(), 0, (true, true), &mut ());
+        let (stated, version) = (to_head.expect("a head"), Some("98".into()));
+        let said = stated.parsed_on(version, whole.as_bytes(), top.len(), (false, true), &mut ());
+        assert_eq!(said.err().as_deref(), Some("two digest lines"));
+        let other = LINES.replace("module M", "module Other\nmodule M");
+        assert_eq!(read(&other).err().as_deref(), Some("two module lines"));
+    }
+}
