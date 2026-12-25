@@ -608,7 +608,9 @@ fn the_walks_over_the_operator_index_are_paid_for_by_what_is_read() {
                 _ => 4 * src.len() as u64,
             };
             let bound = OPS_CHECK_SHARE * src.len() as u64 + 2 * unpaid;
-            let walks = 3..=toks.len() as u64 / 32;
+            // (without debug assertions the walks run far less often, and one is enough for the import case)
+            let fewest = if cfg!(debug_assertions) { 3 } else { 1 };
+            let walks = fewest..=toks.len() as u64 / 32;
             assert!(
                 s.ops_walked_in_all <= bound && walks.contains(&s.ops_walks),
                 "{what}: {} walks were charged {} steps, over a text of {} tokens and {} bytes",
