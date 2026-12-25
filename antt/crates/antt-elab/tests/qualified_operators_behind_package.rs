@@ -108,3 +108,51 @@ fn session_operators_distinguishes_escaped_package_from_keyword() {
     assert!(names.contains(&"package.lib.X.+"), "{found:?}");
     assert!(!names.contains(&"package.+"), "{found:?}");
 }
+
+/// The formatter takes parentheses away around a name, but not behind an operator of which the name could be a part. It writes `x ∷ []` as a
+/// list, but not where an operator could stand in `x`. Of an operator behind a module `«package»` it knew neither, and
+/// `pick also also c` lacks an operand.
+#[test]
+fn the_formatter_knows_an_operator_behind_escaped_package() {
+    let part = "from lib.X use ℕ\n\ninfix 5 pick◌also◌\nabbrev pub pick◌also◌ : ℕ → ℕ → ℕ\npick a also b = a\n\ninfixl 4 ◌⊕◌\nabbrev pub ◌⊕◌ : ℕ → ℕ → ℕ\na ⊕ b = a\n";
+    let files = [
+        ("lib", "pub mod X\npub mod D\npub mod Use\n"),
+        ("lib.X", X),
+        ("lib.D", "pub mod «package»\npub mod plain\n"),
+        ("lib.D.package", part),
+        ("lib.D.plain", part),
+    ];
+    let laid_out = |text: &str| {
+        let map = files.iter().map(|(k, v)| (k.to_string(), v.to_string()));
+        let (text, mut modules) = (text.to_string(), MemoryModules(map.collect()));
+        antt_terms::with_large_stack(move |stack| {
+            let (natives, plugins) = Default::default();
+            let brought = antt_elab::session::operators::brought(
+                "lib.Use",
+                &text,
+                &mut modules,
+                natives,
+                stack,
+            );
+            let brought = brought.expect("each module can be read");
+            antt_elab::fmt::format_among(&text, stack, &plugins, &brought, 100)
+        })
+    };
+    let mut wrong = Vec::new();
+    for path in ["plain", "«package»"] {
+        for behind in ["", "package.lib.D."] {
+            let written = format!("{behind}{path}");
+            let header = format!("use lib.D.{path}\nfrom lib.X use ℕ\n\n");
+            let part = format!("{header}f : ℕ → ℕ → ℕ\nf also c = {written}.pick (also) also c\n");
+            let c = run_as(&files, "lib.Use", &part);
+            assert!(c.stopped.is_none(), "{written}: {:?}", c.stopped);
+            assert_eq!(c.decls[0].status, Status::Admitted, "{written}");
+            let list = format!(
+                "{header}data L : Type 0 where\n  infixr 5 ◌∷◌\n  [] : L\n  ◌∷◌ : ℕ → L → L\n\nx = a {written}.⊕ b ∷ []\n"
+            );
+            let changed = |text: &String| laid_out(text).as_ref() != Ok(text);
+            wrong.extend([part, list].into_iter().filter(changed));
+        }
+    }
+    assert!(wrong.is_empty(), "laid out otherwise: {wrong:#?}");
+}
