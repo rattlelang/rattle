@@ -89,7 +89,7 @@ A free Linux machine has 4 processors, 16 GB of memory and about 85 GB of free d
 
 One step of stage 1 takes 17 GB, so that job adds swap.
 
-Nightly cuts the tests into parts of about 40 minutes, by the times that guizo measured, and the proofs into parts by times from rattle-foundation. The five verdicts that need the proofs of most of the compiler share one part. [rattle-foundation's part with three of them](https://github.com/rattle-foundation/rattle/actions/runs/51550354488) took 150 minutes and wrote 77 GB on a free machine, on its own source and a newer Ubuntu, so the job first deletes tools that it doesn't need. No run of ours has measured these parts.
+Nightly cuts the tests into parts of about 40 minutes, by the times that guizo measured, and the proofs into parts by times from rattle-foundation. The five verdicts that need the proofs of most of the compiler share one part. [rattle-foundation's part with three of them](https://github.com/rattle-foundation/rattle/actions/runs/51550354488) took 150 minutes and wrote 77 GB on a free machine, on its own source and a newer Ubuntu, so the job first deletes tools that it doesn't need. In the parts of proof tests, Bazel may hold 12 GiB of memory and swaps beyond that.
 
 ## Where the ideas come from
 
