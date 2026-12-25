@@ -9,6 +9,10 @@
 #
 # That compiler must not have been able to change this tree, or antt.
 #
+# With --pack=FOLDER in place of OUTPUT, it checks nothing of the program. It cuts the caches down to what this check
+# needs of them, and leaves that in the new folder, which can then be given in their place. Then the exit status is 10,
+# since 0 would say that the program was checked.
+#
 # With MIR and LISTING set, to the whole paths of a file of the program's MIR and of compiler/cli/listing's
 # executable, it also checks that the proof is of that MIR. With OUTPUT set to -, it only checks.
 
@@ -21,10 +25,13 @@ shown=$!
 trap 'status=$?; exec 2>&-; wait "$shown" || :; exit "$status"' EXIT
 
 here=$(dirname "$(realpath "$0")") root=$(realpath "$here/../..")
-program=$1 output=$(realpath -- "$2") caches=()
+program=$1 pack='' caches=()
+[[ $2 != --pack=?* ]] || pack=yes
+output=$(realpath -- "${2#--pack=}")
+[ -z "${PACK:-}" ] || echo "PACK is ignored. To cut the caches down, give --pack=FOLDER in place of OUTPUT" >&2
 for cache in "${@:3}"; do caches+=("$(realpath "$cache")"); done
 verdict=${caches[-1]}
-[ "$2" = - ] || rm -f "$output"
+[ "$2" = - ] || [ "$pack" ] || rm -f "$output"
 [ -z "$(find "${caches[@]}" ! -type f ! -type d -print -quit)" ] || { echo "error: a cache has a link or a special file" >&2; exit 1; }
 [ -z "${MIR:-}" ] || : "${LISTING:?}" "${RUN_UNDER?names what runs LISTING, and may be empty only for a faithful build}"
 export LC_ALL=C ANTT=${ANTT:-$root/build/cargo/release/antt} JOBS=${JOBS:-8}
@@ -48,7 +55,7 @@ core() {
 # check CACHE FILE: starts from an empty cache, which then has all that the file imports.
 check() {
   mkdir "$1"
-  ANTT_CACHE_DIR=$PWD/$1 "$ANTT" check -j "$JOBS" "${limits[@]}" "$2" > "$1.log" 2>&1 || { cat "$1.log" >&2; exit 1; }
+  ANTT_CACHE_DIR=$PWD/$1 "$ANTT" check -j "$JOBS" "${limits[@]}" "$2" > "$1.log" 2>&1 || { cat "$1.log" >&2; echo "error: antt didn't accept $2" >&2; exit 1; }
 }
 
 # mention NAME LEVEL TYPE TERM: a listing has the definitions that a statement mentions, so this writes one.
@@ -81,7 +88,8 @@ core --show Listing.claim claim.cache claim.core.antt > claim.listing
 echo "the MIR, as modules" >&2
 # Names from the caches go into commands, so they may have only these characters.
 name="[-A-Za-z0-9_.']*"
-statement=$(for file in "$verdict"/Program*.oantt; do "$ANTT" print "$file"; done | grep -E "^sealed \"Program$name\.theorem\"")
+statement=$(for file in "$verdict"/Program*.oantt; do "$ANTT" print "$file"; done | grep -E "^sealed \"Program$name\.theorem\"" || :)
+[ "$(grep -c . <<< "$statement")" = 1 ] || { echo "error: the proof doesn't have one theorem of a whole program" >&2; exit 1; }
 theorem=$(cut -d'"' -f2 <<< "$statement")
 crates=$(grep -oE "Quoted$name" <<< "$statement" | paste -sd' ')
 number() { grep -oE "$1"' \(lit nat \[[0-9a-f ]*' <<< "$statement" | sed 's/.*\[//' | tr ' ' '\n' | tac | paste -sd '' | sed 's/^/0x0/'; }
@@ -156,7 +164,21 @@ cp claim.cache/Claim.Wanted.oantt claim.only.cache
   echo '"Final.is_proved" : "Prim.Unit" {0}'
   echo '"Final.is_proved" = let it : "Build.Result.Wanted" "Claim.Wanted.claim" = "Final.theorem" in record {}'
 } > final.core.antt
-core --show Listing.claim --show Final.is_proved build.cache "${caches[@]}" claim.only.cache {claim,final}.core.antt > final.listing
+if [ "$pack" ]; then
+  env -C "$here/pack" CARGO_TARGET_DIR="$root/build/pack" cargo build --release --locked
+  "$root/build/pack/release/pack" "$output" final.core.antt build.cache claim.only.cache -- "${caches[@]}"
+  echo "NOT CHECKED: $output has what a check of this program needs. To check it, give recheck.sh that folder in place of the caches"
+  exit 10
+fi
+core --show Listing.claim --show Final.is_proved build.cache "${caches[@]}" claim.only.cache {claim,final}.core.antt > final.listing 2> final.log || {
+  status=$?
+  cat final.log >&2
+  if [ $status != 1 ]; then echo "error: the check of the proof could not finish" >&2
+  elif grep -q '^antt-core: "final.core.antt": "Final.theorem": ' final.log; then echo "error: the proof doesn't show this claim" >&2
+  elif grep -q '^antt-core: these have no proof, ' final.log; then echo "error: the proof uses an axiom" >&2
+  else echo "error: the proof is damaged or incomplete" >&2; fi
+  exit $status
+}
 
 # The caches have their own copies of the crates' specs, which the claim now cites.
 items() {
@@ -166,7 +188,10 @@ items() {
 items claim.listing > ours
 items final.listing > theirs
 grep -q '^"Listing.claim" :' ours || { echo "error: the claim has no listing" >&2; exit 1; }
-! grep -qF 'its body is not printed' claim.listing || { echo "error: the claim is too large to compare" >&2; exit 1; }
+# Status 1 says that the text isn't there, and 2 that grep failed.
+status=0
+grep -qF 'its body is not printed' claim.listing || status=$?
+[ "$status" = 1 ] || { echo "error: the claim is too large to compare" >&2; exit 1; }
 diff ours theirs >&2 || { echo "error: the caches' specs differ from the source's" >&2; exit 1; }
 
 [ "$(grep -c "^-- it rests on .*; axioms: none$" final.listing)" = 2 ] || { echo "error: the proof uses an axiom" >&2; exit 1; }

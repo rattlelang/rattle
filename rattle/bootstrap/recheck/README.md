@@ -8,6 +8,8 @@ A verdict is normally checked by the compiler's own binary. `recheck.sh` checks 
 4. `antt-core` checks all of that and the compiler's files again, and then a term of that type. The compiler's copies of what the claim cites have to print as those of step 1 do.
 5. `../assemble.sh` runs the backend on the modules.
 
+With `--pack=FOLDER` in place of `OUTPUT`, it cuts the caches down to the items that step 4 needs, with [`pack/`](pack/src/main.rs), and stops without a check, with the exit status 10. That new folder can then stand in for all of them. `pack` isn't trusted.
+
 With `MIR` and `LISTING` set, step 2 takes the modules from a file of MIR. That shows that the proofs are of the MIR that a given front end makes, and leaves the proved part of the file in `cut.mir`.
 
 The proof has to be for the compiler's default type depth, unless `MAX_TYPE_DEPTH` names another.
