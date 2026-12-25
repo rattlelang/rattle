@@ -11,6 +11,8 @@ use antt_elab::cst::Decl;
 use antt_elab::cst::Expr;
 use antt_elab::cst::Item;
 use antt_elab::cst::LamBinder;
+use antt_elab::cst::LetLhs;
+use antt_elab::cst::Stmt;
 use antt_elab::layout::layout;
 use antt_elab::parse::parse;
 use antt_elab::token::TokIx;
@@ -58,10 +60,12 @@ fn outer_part(head: &str) -> Option<&str> {
     head.strip_prefix('.').or(head.strip_suffix('.'))
 }
 
-/// Whether the left side of one of the term's cases has a `$name`, which it would then bind afresh. A term
-/// that doesn't parse may have one.
+/// Whether one of the term's patterns has a `$name`, which it would then bind afresh: a case's left side,
+/// or what takes a tuple or a record apart in a `let`, a λ or a `do`. A term that doesn't parse may have
+/// one.
 pub(crate) fn has_dollar_pattern(snippet: &Snippet, stack: StackBudget) -> bool {
-    let may_have = snippet.text.contains('$') && snippet.text.contains('↦');
+    // This only saves parsing.
+    let may_have = snippet.text.contains('$');
     may_have && read_dollar_pattern(snippet, stack).unwrap_or(true)
 }
 
@@ -70,7 +74,8 @@ fn read_dollar_pattern(snippet: &Snippet, stack: StackBudget) -> Option<bool> {
     let tokens = layout(&file, lex(&file).ok()?).ok()?;
     let tree = parse(&file, &tokens, stack).ok()?;
 
-    let in_patterns = patterns_in(&tree).into_iter().flatten();
+    let patterns = patterns_in(&tree).into_iter().chain(parts_in(&tree));
+    let in_patterns = patterns.flatten();
     let mut words = in_patterns.map(|it| tokens.text(&file, TokIx(it)));
     Some(words.any(|word| word.len() > 1 && word.starts_with('$')))
 }
@@ -188,4 +193,49 @@ fn patterns_in(tree: &Cst) -> Vec<RangeInclusive<u32>> {
         }
     }
     found
+}
+
+/// The tokens of each part of a tuple's or a record's pattern in a `let`, a λ or a `do`. A binder that is
+/// only a name has none, and neither has a type.
+fn parts_in(tree: &Cst) -> Vec<RangeInclusive<u32>> {
+    let (mut binders, mut lets, mut parts) = (Vec::new(), Vec::new(), Vec::new());
+    for expr in tree.exprs() {
+        match expr {
+            Expr::Lam { binders: list, .. } => binders.extend(list),
+            Expr::Let { lhs, .. } => lets.push(lhs),
+            Expr::Do(block) => {
+                for statement in &block.items {
+                    match statement {
+                        Stmt::Bind { binder, .. } => binders.push(binder),
+                        Stmt::Let { lhs, .. } => lets.push(lhs),
+                        Stmt::Expr(_) => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Each kind is listed, so that a new one has to be placed.
+    for binder in binders {
+        match binder {
+            LamBinder::Tuple { elems, .. } => parts.extend(elems.iter().copied()),
+            LamBinder::Record { fields, .. } => parts.extend(fields.iter().map(|it| it.val)),
+            LamBinder::Annotated { pat, .. } => parts.extend(pat.parts()),
+            LamBinder::Name(_)
+            | LamBinder::Underscore(_)
+            | LamBinder::Implicit { .. }
+            | LamBinder::Typed(_) => {}
+        }
+    }
+    for lhs in lets {
+        match lhs {
+            LetLhs::Tuple { elems, .. } => parts.extend(elems.iter().copied()),
+            LetLhs::Record { fields, .. } => parts.extend(fields.iter().map(|it| it.val)),
+            LetLhs::Name(_) | LetLhs::Instance(_) => {}
+        }
+    }
+
+    let tokens = parts.into_iter().map(|it| tree.expr_toks(it));
+    tokens.map(|(first, last)| first.0..=last.0).collect()
 }
