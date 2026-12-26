@@ -84,8 +84,16 @@ What is here:
   runners' TSVs can be passed at once. Where that base never succeeded (it failed in every
   repetition, or has no rows) the cost reads `n/a`; `real.sh`'s rows are run without a base and
   give their whole wall time, as long as their label has no base rows of its own.
+  The script skips repeated headers after `cat`. It stops if the first header differs from
+  the runners' ten columns or another header runs into the exit status. A short row
+  missing either name or the tab after the case is left out. A missing or invalid
+  exit status, wall time or peak RSS counts as a failed run (`row cut short`). The script
+  reports these failures and omissions on stderr with the file and line. Rows ending just
+  after `exit` or `load1` still count. A damaged row that still has figures and a plausible
+  exit status in the right columns cannot be distinguished from a complete run.
 - `test-summarize.py` — checks the tables `summarize.py` prints for `test-summarize.tsv`, a
-  made-up run whose bases succeed, fail and are missing. It needs only Python 3.
+  made-up run whose bases succeed, fail and are missing. Also checks short rows, files joined
+  with `cat` and a blank header. It needs only Python 3.
 
 Why subtraction of whole processes rather than each system's profiler: it is the one measurement
 every system supports identically, it includes everything a user waits for when that definition

@@ -17,16 +17,31 @@ the median of the rest and counts the failures. A case whose base never succeede
 every repetition, or has no rows) says "n/a" in place of the difference and keeps its own range
 and counts; real.sh's cases ("real-…") are run without a base, and under a label that has no
 base rows (real.sh's default) they give their whole wall time.
+Missing exit status or unusable time or RSS figures count as a failed run ("row cut short").
+The script names the file and line on stderr. It leaves out a short row that lacks either
+name or the tab after the case. Missing load or detail is fine. Repeated headers are skipped.
 Output: a markdown table per quantity on stdout.
 """
 
 import csv
+import math
 import re
 import statistics
 import sys
 from collections import defaultdict
 
 ORDER = ["antt", "smalltt", "agda", "lean", "cctt"]
+COLUMNS = "system case rep wall_s user_s sys_s maxrss_kb exit load1 detail".split()
+EXIT_CODES = {str(i) for i in range(256)}
+
+
+def has_figures(r):
+    # Missing output from /usr/bin/time shifts the remaining fields to the left.
+    # Tabs in real.sh's detail can even put a zero in the exit column.
+    try:
+        return 0 <= float(r["wall_s"]) < math.inf and 0 <= int(r["maxrss_kb"]) <= sys.maxsize
+    except (KeyError, ValueError):
+        return False
 
 
 def load(paths):
@@ -35,7 +50,42 @@ def load(paths):
         # detail fields are free text cut at a byte count: tolerate a split multibyte character,
         # and never let a quote character in them start a quoted field
         with open(p, encoding="utf-8", errors="replace") as f:
-            for r in csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE):
+            reader = csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
+            names = next(reader, None)
+            if names is None:
+                continue
+            if names != COLUMNS:
+                raise SystemExit(f"{p}:1: expected the ten benchmark columns")
+            header = "\t".join(names)
+            for fields in reader:
+                if not fields or fields == names:
+                    continue
+                where = f"{p}:{reader.line_num}"
+                line = "\t".join(fields)
+                r = dict(zip(names, fields))
+                has_exit = r.get("exit") in EXIT_CODES
+                if not has_exit and line.endswith(header):
+                    # cat after a partial write. A row cut before the exit
+                    # column is already a failure. Never guess a partial status.
+                    fields = line[:-len(header)].split("\t")
+                    if (len(fields) == names.index("exit") + 1
+                            and fields[-1] in EXIT_CODES and has_figures(r)):
+                        raise SystemExit(f"{where}: missing newline before header")
+                    r = dict(zip(names, fields))
+                if len(fields) >= 3 and header.startswith("\t".join(fields)):
+                    print(f"{where}: incomplete header, left out", file=sys.stderr)
+                    continue
+                if len(fields) < len(names):
+                    where += f": row cut short ({len(fields)} of {len(names)} fields)"
+                else:
+                    where += ": incomplete benchmark row"
+                # Until the tab before rep, antt_nf_1000 could still be antt_nf_100000.
+                if not r.get("system") or not r.get("case") or "rep" not in r:
+                    print(f"{where}: left out, incomplete system or case", file=sys.stderr)
+                    continue
+                if not has_exit or not has_figures(r):
+                    print(f"{where}: counted as a failed run", file=sys.stderr)
+                    r["exit"] = None
                 rows.append(r)
     return rows
 
@@ -73,7 +123,10 @@ def main():
     def fail_text(st):
         kinds = set()
         for r in st["bad"]:
-            d = r["detail"]
+            if r["exit"] is None:
+                kinds.add("row cut short")
+                continue
+            d = r.get("detail", "")
             if r["exit"] == "124":
                 kinds.add("timeout")
             elif re.search(
@@ -95,7 +148,7 @@ def main():
     print(
         "### Wall time per test definition, seconds: median(case) − median(base); [min–max of case] over n runs\n"
     )
-    print("| case | " + " | ".join(systems) + " |")
+    print("| " + " | ".join(["case", *systems]) + " |")
     print("|---|" + "---|" * len(systems))
 
     # run.sh's cases subtract the case "base"; run_negpath.sh's ("<family>_<form>_<n>") subtract
@@ -132,7 +185,7 @@ def main():
     print(
         "\n### Peak resident memory of the whole process, MB (median over successful runs)\n"
     )
-    print("| case | " + " | ".join(systems) + " |")
+    print("| " + " | ".join(["case", *systems]) + " |")
     print("|---|" + "---|" * len(systems))
     for c in cases:
         cells = []
