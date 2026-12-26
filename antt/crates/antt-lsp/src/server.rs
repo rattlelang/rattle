@@ -523,10 +523,15 @@ impl<'f> Server<'f> {
             return Ok(Value::Null);
         };
         let idx = LineIndex::new(&doc.text);
-        // (plain text has no code fences)
+        // (plain text has no code fences. A line of backticks ends a fence that is no longer
+        // than it, and a name may be backticks, so the fence is longer than any run in the text.)
         let code = |text: &str| match plain {
             true => text.to_owned(),
-            false => format!("```antt\n{text}\n```"),
+            false => {
+                let run = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+                let fence = "`".repeat(run.max(2) + 1);
+                format!("{fence}antt\n{text}\n{fence}")
+            }
         };
         let (declared, instantiated) = h.shown();
         let mut value = code(&declared);

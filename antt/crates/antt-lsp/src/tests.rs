@@ -284,6 +284,12 @@ impl Analysis for StubAnalysis {
                 Some("x : Word".to_owned()),
                 Some("the doc".to_owned()),
             ),
+            // (the word `ticks` has lines that are runs of backticks, two columns in)
+            "ticks" => (
+                Some("  ````\n**y** : Word".to_owned()),
+                Some("  ```\n**x** : Word".to_owned()),
+                None,
+            ),
             _ => (None, None, None),
         };
         Some(Hover {
@@ -787,6 +793,27 @@ fn plain_text_hover_has_no_code_fences() {
         hover(json!({"contentFormat": ["markdown"]})),
         json!({"kind": "markdown", "value": fenced})
     );
+}
+
+/// A text with a line of backticks in it stays inside its code block: the fence is longer.
+#[test]
+fn hover_fence_is_longer_than_any_run_of_backticks() {
+    let (out, clean) = session(&[
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}),
+        json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+            "textDocument": {"uri": URI, "languageId": "antt", "version": 1, "text": "ticks"}}}),
+        hover_request(),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "shutdown"}),
+        json!({"jsonrpc": "2.0", "method": "exit"}),
+    ]);
+    assert!(clean);
+    let reply = out.iter().find(|msg| msg["id"] == 2).expect("hover");
+    let fenced = concat!(
+        "```antt\nticks : Word\n```",
+        "\n\nat this use:\n`````antt\n  ````\n**y** : Word\n`````",
+        "\n\ncontext:\n````antt\n  ```\n**x** : Word\n````",
+    );
+    assert_eq!(reply["result"]["contents"]["value"], json!(fenced));
 }
 
 fn save_notification() -> Value {
