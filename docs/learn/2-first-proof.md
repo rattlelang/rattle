@@ -101,11 +101,20 @@ A **clause** is one line of a function, like `three_steps red = refl`. The check
 [`antt/compass.antt`](antt/compass.antt) has four directions and a function that turns right. Replace each `?` in the file.
 
 1. Write `left`, which turns left: from north to west, from west to south, and so on. Use the four names from the top of the file.
-2. Prove that turning right and then left changes nothing. The proof has the same form as `three_steps`: one line for each case, and in each case the checker can work out both sides.
+2. Prove that turning right and then left changes nothing. The proof has the same form as `three_steps`: one line for each case, and in each case the checker can work out both sides. What you write after `=` is a proof, not a direction.
 
-Check your work with `antt check compass.antt`. A `?` that you haven't replaced yet is listed as a `goal`, with what has to go there after a `⊢`. For example, `⊢ Direction` asks for a direction. Until `left` is finished, the check also says that `right_then_left` wasn't checked (`DependsOnUnadmitted`) and counts one declaration as rejected. That's expected. You're done when the last line says `0 rejected, 0 with holes`. [One solution](solutions/compass.antt).
+Check your work with `antt check compass.antt`. A `?` that you haven't replaced yet is called a **hole**. The check lists it as a `goal`, with what has to go there after a `⊢`:
 
-If the checker refuses your proof with a `TypeMismatch`, read the lines under it. If they say that something "computes no further", one line is trying to cover several directions: write one line for each. Otherwise, look at `left`. The proof may be right, and the code wrong.
+- `⊢ Direction` asks for a direction.
+- `⊢ left (right north) ≡ north` asks for a proof that the two sides are equal. If `(computed: north ≡ north)` follows, the checker has already worked out both sides, and they're the same.
+
+The last line counts declarations, not question marks, so the four in `left` count as `1 with holes`. Until `left` is finished, the check also says that `right_then_left` wasn't checked (`DependsOnUnadmitted`) and counts one declaration as rejected. That's expected. You're done when the last line says `0 rejected, 0 with holes`. [One solution](solutions/compass.antt).
+
+If the checker refuses your proof with a `TypeMismatch`, find what it says:
+
+- **"is a point constructor of `Direction`"** or **"this has type `Direction`"**: you gave a direction where a proof belongs. Skip the advice about `λ`, and look at what `three_steps` has after its `=`.
+- **"computes no further"**: one line is trying to cover several directions. Write one line for each.
+- **Two different directions, such as `Path Direction east west`**: look at `left`. The proof may be right, and the code wrong. If the line for `west` is refused, the mistake is in `left north`, because `right west` is `north`.
 
 **What you learned:** a statement is a type, and a proof is a value of that type. You can prove something about every value of a small type by going through the cases.
 
