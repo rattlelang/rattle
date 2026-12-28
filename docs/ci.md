@@ -6,7 +6,7 @@ These run on GitHub's free machines, in public. `main` accepts a change only whe
 
 | Workflow | When | What | Time |
 |---|---|---|---|
-| [Checks](../.github/workflows/checks.yml) | Every pull request, forks included | Builds AnTT and runs its quick tests, checks the [broken programs](../rattle/tests/repairs/README.md) and the bootstrap script with simulated builds, and tests these checks | About 13 minutes |
+| [Checks](../.github/workflows/checks.yml) | Every pull request, forks included | Builds AnTT and runs its quick tests, checks the [broken programs](../rattle/tests/repairs/README.md) and the bootstrap script with simulated builds, asks Bazel whether its rules refuse [another compiler](../rattle/tests/config/checked_compiler.sh) and [a second `=`](../rattle/tests/rules/two_equals.sh), and tests these checks | About 13 minutes |
 | | If AnTT, the course or the checks change | [All of AnTT's test programs and doc-tests](../.github/ci/antt-tests.sh) on Linux, those of the kernels and the fixtures among them | About 65 minutes on four processors of a desktop; not yet measured here |
 | | If AnTT or the course changes | The AnTT checks again on a Mac | 16 to 21 minutes, once GitHub has a Mac free |
 | [Bootstrap](../.github/workflows/bootstrap.yml) | Weekly, or by hand | Builds the compiler from nothing, for `main` and for Anthropic's original source | 4 to 6 hours |

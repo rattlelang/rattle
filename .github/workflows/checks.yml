@@ -75,6 +75,10 @@ jobs:
         run: bash rattle/bootstrap/check-jobs-test.sh
       - name: Test the bootstrap driver with simulated stages
         run: bash rattle/bootstrap/check-stages-test.sh
+      - name: Test that a stage of the bootstrap can't get a file out of its folder
+        run: bash rattle/bootstrap/check-steps.sh
+      - name: Check that the reference has the library's intrinsics
+        run: bash rattle/reference/stage0/check-library.sh
       - name: Test how the recheck of a proof fails
         run: bash rattle/bootstrap/recheck/recheck_test.sh
       - name: Test that the check of a download never passes after a failed step
@@ -92,6 +96,15 @@ jobs:
           else
             test "$status" = 0
           fi
+      - run: .github/ci/runner.sh bazel
+      # Analysis only: it needs a compiler's file, but never runs it.
+      - name: Test what the Bazel rules refuse
+        run: |
+          mkdir -p rattle/build
+          touch rattle/build/rattle
+          cd rattle
+          tests/config/checked_compiler.sh
+          tests/rules/two_equals.sh
 
   antt:
     needs: plan

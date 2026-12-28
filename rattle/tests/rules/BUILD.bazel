@@ -81,3 +81,17 @@ proves_test(
     proves = BELOW + [":proved_library"],
     target = ":theorem",
 )
+
+# For two_equals.sh, which checks that the rules refuse it.
+genrule(
+    name = "two_equals_proof",
+    outs = ["proofs/two=equals.antt"],
+    cmd = "touch $@",
+    tags = ["manual"],
+)
+
+rattle_library(
+    name = "two_equals",
+    proofs = ["proofs/two=equals.antt"],
+    tags = ["manual"],
+)
