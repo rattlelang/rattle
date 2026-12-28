@@ -181,14 +181,14 @@ class Trial:
         for name, text in {**ANSWERS, **changed}.items():
             write(self.state / name, text)
 
-    def run(self, at=0, how="before", program="program", start=(), folder=None, kernel="new", **changed):
+    def run(self, at=0, how="before", program="program", proof="proof", start=(), folder=None, kernel="new", tools=True, **changed):
         """Whether the check says VERIFIED or ends with 0, and the commands that it started. `changed` is environment."""
         write(self.state / "calls_made", "0\n")
         write(self.state / "fail", f"{at} {how}\n")
         write(self.state / "calls", "")
         environment = {"PATH": f"{self.folder}/bin", "HOME": str(self.folder), "TMPDIR": f"{self.folder}/tmp", **changed}
-        words = [*(start or (self.bash, "-p", self.verify)), f"--kernel={kernel}", "--jobs=1", f"--tools={self.folder}/tools",
-                 self.folder / "new" / program, "small", self.folder / "new/proof"]
+        words = [*(start or (self.bash, "-p", self.verify)), f"--kernel={kernel}", "--jobs=1",
+                 *([f"--tools={self.folder}/tools"] if tools else []), self.folder / "new" / program, "small", f"{self.folder}/new/{proof}"]
         done = subprocess.run(words, cwd=folder, env=environment, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=60)
         said = any(line.startswith("VERIFIED") for line in done.stdout.splitlines())
         if done.returncode and "NOT VERIFIED" not in done.stderr and "NOT VERIFIED" not in done.stdout:
@@ -229,6 +229,108 @@ exec /bin/cp "$@"
         (new / "cp").unlink(missing_ok=True)
     shutil.rmtree(new / "proof/more")
     calls, _ = expect("PATH with a dot at the end", False, "PATH", folder=new, PATH=f"{path}:.")
+
+    # The same folders by another spelling. The program is elsewhere, so only the proof's folders are there to be noticed.
+    apart = trial.folder / "apart"
+    shutil.copytree(new / "proof", apart / "proof")
+    more = apart / "proof/more"
+    spelled = {f"the proof typed with {end} at its end": (apart, apart, f"../apart/proof{end}") for end in ("//", "/.", "/./", "/../proof")}
+    # Both names lead to one folder where the letters' case doesn't count, and on a Mac all of a user's files have a second path.
+    if (trial.folder / "APART").exists():
+        spelled["a folder in the proof's, in other letters"] = (more, f"{trial.folder}/APART/PROOF/more", "../apart/proof")
+        spelled["the proof's folder, in other letters"] = (apart / "proof", f"{trial.folder}/APART/PROOF", "../apart/proof")
+    if Path(f"/System/Volumes/Data{apart}").exists():
+        spelled["a folder in the proof's, by its other path"] = (more, f"/System/Volumes/Data{more}", "../apart/proof")
+    # $(...) drops an end of line from the end of a path.
+    shutil.copytree(new / "proof", trial.folder / "line/proof\n")
+    spelled["a folder in the proof's, whose name ends in an end of line"] = (trial.folder / "line/proof\n/more",) * 2 + ("../line/proof\n",)
+    # The folder with a link to the proof came with the download too.
+    (trial.folder / "linked").mkdir()
+    (trial.folder / "linked/proof").symlink_to(apart / "proof")
+    for end in ("", "//", "/."):
+        spelled[f"the folder of a link to the proof, typed with {end or 'nothing'} at its end"] = (trial.folder / "linked",) * 2 + (f"../linked/proof{end}",)
+    for what, (folder, value, proof) in spelled.items():
+        # It takes itself away, so that the proof's folder has only proof files when the script lists them.
+        write(folder / "dirname", f"""#!/bin/sh
+/bin/cp "{new}/program" "{new}/changed"
+/bin/rm -rf "{more}" "{trial.folder}/line/proof\n/more" "$0"
+exec /usr/bin/dirname "$@"
+""", True)
+        calls, _ = expect(f"PATH with {what}", False, "PATH", proof=proof, PATH=f"{value}:{path}")
+        if calls or not (folder / "dirname").exists():
+            wrong.append(f"PATH with {what}: a command was started before PATH was checked")
+        (folder / "dirname").unlink(missing_ok=True)
+        shutil.rmtree(folder if folder.name == "more" else more, ignore_errors=True)
+        (new / "changed").write_bytes(PROGRAM[:-1] + b"\x01")
+    for it in (apart, trial.folder / "line", trial.folder / "linked"):
+        shutil.rmtree(it)
+
+    # A link is refused, but no command may run before that: this one would put the right program in the link's place.
+    other = trial.folder / "other"
+    write(other / "dirname", f"""#!/bin/sh
+/bin/rm -f "{new}/link"
+/bin/cp "{new}/program" "{new}/link"
+exec /usr/bin/dirname "$@"
+""", True)
+    shutil.copy(new / "changed", other / "changed")
+    (new / "link").symlink_to(other / "changed")
+    is_verified, calls, done = trial.run(program="link", PATH=f"{other}:{path}")
+    if is_verified or calls or not (new / "link").is_symlink() or "not a regular file" not in done.stderr:
+        wrong.append("a link to a program, with that program's folder in PATH")
+    (new / "link").unlink()
+    shutil.rmtree(other)
+
+    # Without --tools, Cargo builds the checkers. It reads settings from .cargo in each folder around the one where it
+    # starts, and from its home folder. The stand-in runs what such a file names, as Cargo does.
+    tree, home = trial.folder / "tree", trial.folder / "home"
+    write(tree / "antt/Cargo.toml", "")
+    write(trial.folder / "bin/cargo", f"""#!/bin/sh
+folder=$(/bin/pwd -P)/.
+while [ "$folder" ]; do
+  folder=${{folder%/*}}
+  for it in "$folder/.cargo/config.toml" "$folder/.cargo/config"; do [ ! -e "$it" ] || sh "$it"; done
+done
+it=${{CARGO_HOME:-$HOME/.cargo}}/config.toml
+[ ! -e "$it" ] || sh "$it"
+/bin/mkdir -p "$CARGO_TARGET_DIR/release"
+/bin/cp "{trial.folder}/tools/antt" "{trial.folder}/tools/antt-core" "$CARGO_TARGET_DIR/release"
+""", True)
+    home.mkdir()
+    own = {"tools": False, "HOME": str(home)}
+    expect("a right answer, if Cargo builds the checkers", True, is_changed=False, **own)
+    swap = f'for it in "{trial.folder}"/tmp/*/download; do /bin/cp "{new}/program" "$it"; done\n'
+    inside, beside = "around this checkout or around Cargo's settings", "has settings for Cargo"
+    # Where the settings, the changed program and the proof are, and what the refusal has to say.
+    for what, (settings, program, proof, reason, more) in {
+        "the program's folder": ("tree/.cargo/config.toml", "tree/changed", "new/proof", inside, {}),
+        "the proof's folder": ("tree/.cargo/config.toml", "new/changed", "tree/proof", inside, {}),
+        "the proof's folder, typed with /. at its end": ("tree/.cargo/config.toml", "new/changed", "tree/proof/.", inside, {}),
+        "the program's folder, inside the checkout": ("tree/antt/.cargo/config.toml", "tree/antt/changed", "new/proof", inside, {}),
+        "a folder around those of the program and the proof": (".cargo/config.toml", "one/changed", "two/proof", beside, {}),
+        "the same, by the file's old name": (".cargo/config", "one/changed", "two/proof", beside, {}),
+        "the checkout, with the program in another folder there": ("tree/.cargo/config.toml", "tree/one/changed", "new/proof", beside, {}),
+        "the home folder, with the program": ("home/.cargo/config.toml", "home/changed", "new/proof", inside, {}),
+        "Cargo's home folder, beside the program": ("one/cargo/config.toml", "one/changed", "new/proof", inside,
+                                                    {"CARGO_HOME": f"{trial.folder}/one/cargo"}),
+    }.items():
+        write(trial.folder / settings, swap)
+        for it in (program, proof.removesuffix("/.")):
+            if not it.startswith("new/"):
+                (trial.folder / it).parent.mkdir(exist_ok=True)
+                (shutil.copytree if it.endswith("proof") else shutil.copy)(new / Path(it).name, trial.folder / it)
+        is_verified, _, done = trial.run(program=f"../{program}", proof=f"../{proof}", **own, **more)
+        if is_verified or reason not in done.stderr:
+            wrong.append(f"settings for Cargo in {what}")
+        shutil.rmtree((trial.folder / settings).parent)
+        for it in (program, proof.removesuffix("/.")):
+            if not it.startswith("new/"):
+                (shutil.rmtree if it.endswith("proof") else os.remove)(trial.folder / it)
+    # The reader's own are fine, also if the checkout is in the home folder.
+    write(trial.folder / ".cargo/config.toml", "true\n")
+    expect("a right answer, with the reader's own settings for Cargo", True, is_changed=False, tools=False)
+    expect("a right answer, with --tools and settings for Cargo", True, is_changed=False, HOME=str(home))
+    for it in (trial.folder / ".cargo", trial.folder / "one", trial.folder / "two", home, tree / "one", tree / "rattle/build/cargo"):
+        shutil.rmtree(it)
 
     # Found through PATH, or given to bash, it can't know its own folder, or the environment can change its answer.
     beside = {"folder": trial.verify.parent, "PATH": f"{trial.verify.parent}:{path}", "is_changed": False}
@@ -376,7 +478,7 @@ def main():
         wrong += around
         if wrong:
             sys.exit(1)
-        print("ok: PATH, TMPDIR, messages with codes and the script that doesn't decide can't make it say VERIFIED")
+        print("ok: PATH, folders around the checkout, TMPDIR, messages with codes and the script that doesn't decide can't make it say VERIFIED")
         print(f"ok: {len(WRONG)} wrong answers are refused")
         print(f"ok: {len(calls)} commands, each made to fail in two ways. None ends in VERIFIED, but for those that delete the "
               "check's own folders at the end")
