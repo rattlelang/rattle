@@ -36,6 +36,10 @@ ANTT = """#!/bin/sh
 [ ! -e {state}/message ] || { /bin/cat {state}/message >&2; exit 1; }
 case $1 in
   check)
+    # It checks known answers only if the promise's project names them.
+    if [ -e Claim/src/All.antt ] && /usr/bin/grep -qx 'use Rattle.small.specs.Examples' Claim/src/All.antt; then
+      read -r examples < {state}/examples; [ "$examples" = right ] || exit 1
+    fi
     for file in src/*.antt Claim/src/*.antt; do
       [ ! -e "$file" ] || { name=${file##*/}; echo checked > "$ANTT_CACHE_DIR/Build.${name%.antt}.oantt"; }
     done
@@ -80,6 +84,7 @@ ANSWERS = {
     "ours": LISTING,
     "theirs": LISTING,
     "axioms": "none\n",
+    "examples": "right\n",
     "more": "",
     "names": "Program.theorem\nmain-guarantee\n0\n0x0a\n",
     "Count": "3\n",
@@ -101,6 +106,8 @@ WRONG = {
         }.items()
     },
     "a proof with an axiom": {"axioms": "Prim.Axiom.lem\n"},
+    # The proof has the same definition, so nothing else differs.
+    "a definition of the reader's own that doesn't give a known answer": {"examples": "wrong\n"},
     "no names": {"names": ""},
     "a name that would change the statement": {"names": 'Program.theorem" "x\nmain-guarantee\n0\n0x0a\n'},
     "no count": {"Count": ""},
