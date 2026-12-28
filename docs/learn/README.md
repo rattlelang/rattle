@@ -64,8 +64,11 @@ This lasts until you close the terminal. In a new one, go to the folder `rattle`
 
 If you built AnTT, you have them already. Otherwise, this gets only the lessons and AnTT's library, which takes about 25 MB of disk. It uses `git`. If your Mac offers to install the command line developer tools when you first type `git`, accept, and then run the commands again.
 
+First go to a folder where you want to keep your work. The commands below use your home folder. If you just installed AnTT, your terminal is still in the installer's folder, which you may want to delete later.
+
 <!-- not run: it downloads from GitHub -->
 ```sh
+cd ~
 git clone --depth 1 --filter=blob:none --sparse https://github.com/rattlelang/rattle
 cd rattle
 git sparse-checkout set docs/learn antt/lib antt/third_party
@@ -85,6 +88,11 @@ lights.antt: 3 declaration(s) admitted, 0 rejected, 0 with holes; …
 ```
 
 If you see `0 rejected`, you're ready for [lesson 1](1-promise.md). Run all the `antt` commands in this folder.
+
+If it doesn't work, or stops working in a new terminal:
+
+- **`command not found: antt`** means that this terminal doesn't know where AnTT is. Run the `export PATH` line from [Get AnTT](#get-antt) again.
+- **`cannot read lights.antt`** means that you're in another folder. Go back to `docs/learn/antt`, inside the folder `rattle` that you downloaded.
 
 ## How a lesson works
 

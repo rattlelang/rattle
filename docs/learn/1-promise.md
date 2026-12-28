@@ -108,7 +108,7 @@ pages.antt: 7 declaration(s) admitted, 0 rejected, 0 with holes; …
 Three people share some coins. [`antt/coins.antt`](antt/coins.antt) gives each of them a third. Its test passes, but its promise is refused.
 
 1. Run `antt check coins.antt`. Which number of coins breaks the promise? With that many coins, what does each person get, and how many coins does nobody get?
-2. Repair the line marked `change me`. The three shares have to add up to `n`. Leave the test and the promise alone. `n % 3` is what's left over when you divide `n` by 3, so `7 % 3` is 1.
+2. Repair the line marked `change me`. The three shares have to add up to `n`. Leave the test and the promise alone. `n % 3` is what's left over when you divide `n` by 3, so `7 % 3` is 1. Put spaces around `/`, `%` and `+`: the checker reads `n/3` as one name.
 
 You may see a `warning` about a name that nothing uses. It isn't an error, and here it's a hint: the file brings in `%`, and the broken code doesn't use it.
 
