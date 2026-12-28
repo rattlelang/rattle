@@ -2,8 +2,9 @@
 # Copyright 2026 Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# Which compilers `--define checked=take` and `checked=record` accept. Run it by hand from rattle/,
-# since it runs Bazel. It only analyzes, so it builds and proves nothing. BAZEL names another bazel.
+# Which compilers `--define checked=take` and `checked=record` accept. Run it from rattle/, once there is a
+# build/rattle. It only analyzes, so an empty one will do. The quick job of checks.yml runs it. It is no
+# Bazel test, since it runs Bazel itself. BAZEL names another bazel.
 set -euo pipefail
 
 log=$(mktemp)
