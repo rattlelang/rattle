@@ -204,6 +204,10 @@ impl Stated {
                 seen.push(key);
             }
             match key {
+                // (two keys, so the check above doesn't see one beside the other)
+                "antt-checked" | "antt-source-only" if version.is_some() => {
+                    return Err("two format lines".into());
+                }
                 // (checked at once, so that an older format's lines below are not misreported as
                 // malformed)
                 "antt-checked" => {
@@ -1039,6 +1043,23 @@ mod tests {
         assert_eq!(said.err().as_deref(), Some("two digest lines"));
         let other = LINES.replace("module M", "module Other\nmodule M");
         assert_eq!(read(&other).err().as_deref(), Some("two module lines"));
+    }
+
+    /// A checked file's line and a source-only mark's are two keys that state one thing, the format.
+    #[test]
+    fn a_file_states_its_format_once() {
+        let (checked, mark) = (
+            format!("antt-checked {FORMAT}"),
+            format!("antt-source-only {FORMAT}"),
+        );
+        assert!(read(&mark).is_ok_and(|it| it.source_only));
+        for two in [
+            format!("{checked}\n{mark}"),
+            format!("{mark}\n{checked}"),
+            LINES.replace("module M", &format!("{mark}\nmodule M")),
+        ] {
+            assert_eq!(read(&two).err().as_deref(), Some("two format lines"));
+        }
     }
 
     /// What a message repeats of a file can't clear a terminal, go back over a line, hide what follows or turn its direction.
