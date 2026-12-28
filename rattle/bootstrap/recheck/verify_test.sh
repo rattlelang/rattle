@@ -58,13 +58,13 @@ options=("${@:4}")
 tools=$root/build/cargo/release
 for it in "${options[@]+"${options[@]}"}"; do [[ $it != --tools=* ]] || tools=$(realpath "${it#--tools=}"); done
 cd "$(mktemp -d)"
-failed=0
+failed=0 verify=$here/verify.sh
 
 # expect STATUS WORDS NAME [VARIABLE=VALUE...] DOWNLOAD PROMISE PROOF
 expect() {
   local status=0 want=$1 words=$2 name=$3
   shift 3
-  /usr/bin/env "${@:1:$#-3}" "$here/verify.sh" "${options[@]}" "${@: -3}" > log 2>&1 || status=$?
+  /usr/bin/env "${@:1:$#-3}" "$verify" "${options[@]}" "${@: -3}" > log 2>&1 || status=$?
   if [ "$status" = "$want" ] && tail -n 1 log | grep -qF -- "$words"; then
     echo "ok: $name"
   else
@@ -143,4 +143,28 @@ ln -s "$program" program_link && ln -s "$proof" proof_link
 expect 1 'the download is not a regular file' 'a link to the program' program_link "$name" "$proof"
 expect 1 'the proof is not a folder' 'a link to the proof' "$program" "$name" proof_link
 expect 1 'no promise of that name' 'a promise by its path' "$program" "../claims/$name" "$proof"
+
+# wrong NAME FILE SCRIPT: the reader's own checkout is wrong, and the download is right. Its FILE is ours, changed by sed.
+# The check has to stop at a known answer, and not at a later step or for another reason.
+wrong() {
+  sed "$3" "$root/$2" > "reader/rattle/$2"
+  ! cmp -s "$root/$2" "reader/rattle/$2" || { echo "FAILED: $1: $2 has nothing to change"; exit 1; }
+  expect 1 "antt didn't accept the promise" "$1" "$program" "$name" "$proof"
+  grep -q '/Examples\.antt:[0-9:]* TypeMismatch' log || { echo "FAILED: $1: no known answer was refused"; failed=1; }
+  cp "$root/$2" "reader/rattle/$2"
+}
+
+if [ "$name" = sha256sum ]; then
+  # The reader's checkout is a copy of this one, without what was built. The tools are the same ones.
+  mkdir -p reader/rattle
+  ln -s "$root"/../{antt,x86-model} reader
+  for it in "$root"/*; do [ "$it" = "$root/build" ] || cp -R "$it" reader/rattle; done
+  verify=$PWD/reader/rattle/bootstrap/recheck/verify.sh
+  options+=("--tools=$tools")
+  specs=$(sed -n 's/^sha256 //p' "$here/claims/$name.crates")/specs
+  # The same constant as in `hash`.
+  wrong "a wrong definition in the reader's own checkout" "$specs/Lib.antt" 's/1116352408/1116352409/'
+  wrong "a wrong known answer in the reader's own checkout" "$specs/Examples.antt" 's/\[ 186, 120, 22,/[ 187, 120, 22,/'
+  rm -rf reader
+fi
 exit $failed
