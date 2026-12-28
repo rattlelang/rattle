@@ -74,23 +74,48 @@ while [[ ${1:-} == --* ]]; do
   shift
 done
 [ $# = 3 ] || usage
-download=$1 promise=$2 proof=${3%/}
+download=$1 promise=$2 proof=$3
+# With these at its end, a link to a folder would look like a folder.
+while :; do
+  case $proof in
+    ?*/) proof=${proof%/} ;;
+    ?*/.) proof=${proof%/.} ;;
+    *) break ;;
+  esac
+done
 
 # No command may come from what was downloaded. Until this is known, only Bash's own commands run.
 stray() { unable "PATH has $1, so a file that came with the download could run as a command. Take that out of PATH, or move the download"; }
 folder_of() { case $1 in */*) folder=${1%/*}/ ;; *) folder=. ;; esac; }
 case :$PATH: in *::* | *:[!/]*) stray "an entry that is empty or doesn't start with a slash" ;; esac
-full_proof=$(cd -P -- "$proof" 2> /dev/null && pwd -P) || refuse "the proof is not a folder"
+# full_path FOLDER: its path without links. It ends in /., since $(...) would drop an end of line from the folder's name.
+full_path() { cd -P -- "$1" 2> /dev/null && printf %s/. "$PWD"; }
+# is_in FULL FOLDER: whether the full path FULL is FOLDER or leads through it. One folder can have several spellings, as in
+# other letters on a Mac, so this asks the disk and doesn't compare the names.
+is_in() {
+  up=$1
+  while [ "$up" ]; do
+    [ ! "$up" -ef "$2" ] || return 0
+    up=${up%/*}
+  done
+  [ / -ef "$2" ]
+}
+full_proof=$(full_path "$proof") || refuse "the proof is not a folder"
+# The folders that hold the program and the proof. The proof can be typed as . too, so this has the folder around the real one.
+holders=("$full_proof/..")
+for file in "$download" "$proof"; do folder_of "$file"; holders+=("$folder"); done
 rest=$PATH:
 while [ "$rest" ]; do
   entry=${rest%%:*} rest=${rest#*:}
-  full=$(cd -P -- "$entry" 2> /dev/null && pwd -P) || continue
-  case $full/ in "$full_proof"/*) stray "a folder of the proof" ;; esac
-  for file in "$download" "$proof"; do
-    folder_of "$file"
+  full=$(full_path "$entry") || continue
+  ! is_in "$full" "$full_proof" || stray "a folder of the proof"
+  for folder in "${holders[@]}"; do
     [ ! "$entry" -ef "$folder" ] || stray "the folder of the download"
   done
 done
+# What a link leads to is in a folder that wasn't looked for in PATH, so this too comes before any command.
+[ ! -L "$download" ] && [ -f "$download" ] || refuse "the download is not a regular file"
+[ ! -L "$proof" ] && [ -d "$proof" ] || refuse "the proof is not a folder"
 if [ "$kernel" = both ]; then
   case $OSTYPE in
     linux*) ;;
@@ -101,15 +126,39 @@ fi
 here=$(dirname "$0")
 here=$(realpath "$here")
 root=$(realpath "$here/../..")
-[ -z "$tools" ] || tools=$(realpath "$tools")
+# Without --tools, Cargo builds the checkers. It reads settings, which can name programs to run, from .cargo in each folder
+# around the one where it starts, and from its home folder. None may come from the download.
+if [ "$tools" ]; then
+  tools=$(realpath "$tools")
+else
+  antt=$(full_path "$root/../antt") || unable "antt could not be built"
+  home=${HOME:-}
+  [ "$home" ] || home=~
+  cargo_home=${CARGO_HOME:-$home/.cargo}
+  for place in "$root" "$antt" "$home" "$cargo_home" "${RUSTUP_HOME:-$home/.rustup}"; do
+    full=$(full_path "$place") || continue
+    for folder in "$full_proof" "${holders[@]}"; do
+      ! is_in "$full" "$folder" ||
+        unable "the program or its proof is in a folder around this checkout or around Cargo's settings. Move them to a new folder"
+    done
+  done
+  # An archive can also have the program in a folder of its own, beside such settings. So only the reader's own may be there.
+  # A checkout has none.
+  around=$antt
+  while [ "$around" ]; do
+    around=${around%/*}
+    for file in "$around/.cargo/config.toml" "$around/.cargo/config"; do
+      [ ! -e "$file" ] || [ "$around/.cargo" -ef "$home/.cargo" ] || [ "$around/.cargo" -ef "$cargo_home" ] ||
+        unable "this checkout or a folder around it has settings for Cargo, in .cargo. They can name programs to run. Move the checkout"
+    done
+  done
+fi
 
 [[ $promise =~ ^[a-z0-9_-]+$ && -f $here/claims/$promise.antt ]] || {
   names=''
   for file in "$here"/claims/*.antt; do file=${file##*/} names+=" ${file%.antt}"; done
   refuse "there is no promise of that name. These are:$names"
 }
-[ ! -L "$download" ] && [ -f "$download" ] || refuse "the download is not a regular file"
-[ ! -L "$proof" ] && [ -d "$proof" ] || refuse "the proof is not a folder"
 
 # ---- 1. Copy the download and the proof. Only these copies are read, so nobody can swap a file between two steps.
 

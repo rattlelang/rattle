@@ -15,7 +15,7 @@ It works for small x86-64 Linux programs that are published this way. There are 
 ## Run it
 
 1. Install `git`, [Rust](https://rustup.rs) and a C compiler, and get a fresh checkout of this repository. Don't take the checkout from the program's publisher. On a Mac, also run `brew install bash`, and add `--kernel=new` in step 4.
-2. Unpack the program and its proof into a new folder outside the checkout.
+2. Unpack the program and its proof into a new folder. It may not be in the checkout, nor the checkout in it.
 3. Read the promise in [`claims/`](claims/sha256sum.antt), and the definitions that it names in [`specs`](../../examples/sha256sum/specs/Lib.antt). The program's own page says it in words and explains the notation.
 4. In the checkout's `rattle` folder, run this. The first run builds AnTT, which needs network access for Rust and its crates, and more time and memory than later runs ([what it takes](#what-it-takes)). Allow about 2 GB of disk.
 
@@ -28,6 +28,7 @@ The arguments are the program, the name of the promise and the proof folder. If 
 - Start `verify.sh` by its path, as above, and not with `bash verify.sh`. By its path, it ignores settings such as `BASH_ENV` that could replace its answer.
 - Go by the last line and the exit status. A line that starts with `|` repeats a message about the files that you were given, so its words can come from their publisher. Characters other than plain English ones are shown as `?` there.
 - It refuses to run if `PATH` has an empty or relative entry, the folder of the program or its proof, or a folder inside the proof. A file there could stand in for a command. It can't notice another folder that came with the download, if you put that in `PATH` yourself.
+- Without `--tools`, Cargo builds the checkers. Cargo reads `.cargo/config.toml` in the checkout, in each folder around it and in your home folder, and such a file from the download could run a program. So the check refuses if the program or its proof is in a folder that also holds the checkout or your home folder. It also refuses if the checkout or a folder around it has such a file, unless it is your home folder's own. An archive that you unpacked straight into your home folder or the checkout could have replaced files there, and no check in this script can notice that.
 - It makes folders for temporary files, and refuses if a folder around them belongs to another user, or if others may write to it and it isn't sticky. It doesn't look at ACLs of NFS or macOS. On a shared machine, set `TMPDIR` to a folder that only you can write to.
 
 `verify.sh` uses two proof checkers by default, AnTT's fast one and its proved one. The proved one runs only on Linux. With `--kernel=new` it uses only the fast one. That is weaker: a proof made to exploit a fault in that one checker could pass.
