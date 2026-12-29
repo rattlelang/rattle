@@ -250,8 +250,8 @@ impl Module {
     /// Lets every snippet write `c.item` for an item of the module `a.b.c`. No item comes into scope.
     ///
     /// So in a pattern, an item without its `c.` is a variable and matches anything. That is usually
-    /// refused for a constructor or a `pattern abbrev`, but not for a renamed constructor or a
-    /// plain definition.
+    /// refused for a constructor or a `pattern abbrev`. A renamed constructor or a plain definition is
+    /// refused if nothing uses the variable, or if its name looks like a constant, such as `MAX_LEN`.
     pub fn use_module(&mut self, module: Path) {
         self.imports.entry(module.clone()).or_default();
         self.used.push(module);

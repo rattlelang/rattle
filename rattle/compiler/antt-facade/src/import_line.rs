@@ -126,7 +126,7 @@ pub(crate) fn free_words(term: &Snippet) -> Option<Words> {
     on_large_stack(move |stack| free_words_in(&text, stack))
 }
 
-fn placed(term: &Snippet) -> String {
+pub(crate) fn placed(term: &Snippet) -> String {
     " ".repeat(term.column as usize) + &term.text
 }
 

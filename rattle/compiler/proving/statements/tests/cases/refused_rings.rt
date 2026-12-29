@@ -57,7 +57,7 @@ pub struct Node { pub low: u8, pub high: u8, pub next: Option<Box<Node>> }
 pub struct Link { pub high: u8, pub next: Option<Box<Link>> }
 
 pub fn f(node: &Node, link: &Link)
-    requires { elim node.now [ types.make low high next ↦ 0 < low ] }
+    requires { elim node.now [ types.make low _ next ↦ 0 < low × next ≡ types.Node-option-none ] }
     requires { elim link.now [ types.make high _ ↦ 0 < high ] }
 {
 }
@@ -68,7 +68,7 @@ pub struct Node { pub low: u8, pub high: u8, pub next: Option<Box<Node>> }
 pub struct Span { pub start: u8, pub end: u8, pub rest: Option<Box<Span>> }
 
 pub fn f(span: &Span)
-    requires { elim span.now [ types.Span.make start end rest ↦ 0 < start ] }
+    requires { elim span.now [ types.Span.make start _ _ ↦ 0 < start ] }
 {
 }
 
