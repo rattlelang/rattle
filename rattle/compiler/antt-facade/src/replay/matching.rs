@@ -45,26 +45,30 @@ fn may_seem_a_value(by: BoundBy) -> bool {
     !matches!(by, BoundBy::Pun | BoundBy::Hypothesis)
 }
 
-/// Like `LIMIT`, `-1`, `1u8`, `'a'`, `u8::MAX`, `x∷[]`, `n+1` and a macro's `$name`. antt takes each for one name.
+/// Like `LIMIT`, `window-LIMIT`, `-1`, `&1`, `1u8`, `'a'`, `u8::MAX`, `x∷[]`, `n+1` and a macro's `$name`. antt takes
+/// each for one name.
 fn reads_as_a_value(name: &str) -> bool {
-    let positive = name.strip_prefix('-').unwrap_or(name);
-    let is_quoted = name.len() > 2 && name.starts_with('\'') && name.ends_with('\'');
-    is_in_capitals(positive)
-        || is_a_number(positive)
-        || is_a_signed_literal(name)
+    let operand = name.trim_start_matches(['-', '&', '!']);
+    let is_quoted = operand.len() > 2 && operand.starts_with('\'') && operand.ends_with('\'');
+    is_in_capitals(operand)
+        || is_an_inner_constant(operand)
+        || is_a_number(operand)
+        || operand.len() < name.len() && begins_a_literal(operand)
         || is_quoted
         || name.contains("::")
         || joins_two(name)
         || name.len() > 1 && name.starts_with('$')
 }
 
-/// `-0x80`, `-0b101`, `-0o17` and `-b'a'` are literals with a sign, which antt takes for one name. So is every name
-/// that starts with `-` and then a digit or `b'`.
-fn is_a_signed_literal(name: &str) -> bool {
-    match name.strip_prefix('-') {
-        Some(rest) => rest.starts_with(|it: char| it.is_ascii_digit()) || rest.starts_with("b'"),
-        None => false,
-    }
+/// `-0x80`, `-b'a'`, `&0xFF` and `!0b101` are literals with an operator, which antt takes for one name. So is every
+/// name that starts with such an operator and then a digit or `b'`.
+fn begins_a_literal(operand: &str) -> bool {
+    operand.starts_with(|it: char| it.is_ascii_digit()) || operand.starts_with("b'")
+}
+
+/// A clause writes the constant `LIMIT` of a module `window` as `types.window-LIMIT`.
+fn is_an_inner_constant(name: &str) -> bool {
+    matches!(name.rsplit_once('-'), Some((outer, own)) if !outer.is_empty() && is_in_capitals(own))
 }
 
 /// A single capital is as likely a variable, also with a prime or an index. `MAX-1` is one name.
