@@ -1,0 +1,14 @@
+# Copyright 2026 Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_binary")
+
+# `compare.py` runs it on a Mac, where the assembler is.
+rattle_binary(
+    name = "arm64_answers",
+    proved = False,
+    deps = [
+        "//compiler/backend/arm64/encode:arm64",
+        "//library/std",
+    ],
+)

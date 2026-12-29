@@ -1,0 +1,88 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Words whose address was unknown when they were encoded.
+
+use crate::{Inst, decode, encode};
+
+/// The branch, `adr` or `adrp` with another offset, in the unit of its form.
+pub fn retarget(word: u32, offset: i32) -> Option<u32>
+    ensures { result ≡ specs.retarget word offset }
+{
+    let inst = match decode(word) {
+        Some(Inst::Branch { link, .. }) => Inst::Branch { link, offset },
+        Some(Inst::BranchIf { cond, .. }) => Inst::BranchIf { cond, offset },
+        Some(
+            Inst::BranchZero {
+                nonzero,
+                width,
+                rt,
+                ..
+            },
+        ) => Inst::BranchZero {
+            nonzero,
+            width,
+            rt,
+            offset,
+        },
+        Some(
+            Inst::BranchBit {
+                nonzero,
+                rt,
+                bit,
+                ..
+            },
+        ) => Inst::BranchBit {
+            nonzero,
+            rt,
+            bit,
+            offset,
+        },
+        Some(Inst::Address { rd, .. }) => Inst::Address { rd, offset },
+        Some(Inst::AddressPage { rd, .. }) => Inst::AddressPage { rd, pages: offset },
+        _ => return None,
+    };
+    encode(&inst)
+}
+
+/// The addition of a small constant, or the load or store at an unsigned offset, with another one.
+pub fn with_low12(word: u32, low: u32) -> Option<u32>
+    ensures { result ≡ specs.with_low12 word low }
+{
+    if low >= 4096 {
+        return None;
+    }
+    let inst = match decode(word) {
+        Some(
+            Inst::AddImm {
+                op,
+                width,
+                rd,
+                rn,
+                high,
+                ..
+            },
+        ) => Inst::AddImm {
+            op,
+            width,
+            rd,
+            rn,
+            value: low,
+            high,
+        },
+        Some(Inst::Memory { access, rt, rn, .. }) => Inst::Memory {
+            access,
+            rt,
+            rn,
+            offset: low,
+        },
+        Some(Inst::VectorMemory { access, rt, rn, .. }) => Inst::VectorMemory {
+            access,
+            rt,
+            rn,
+            offset: low,
+        },
+        _ => return None,
+    };
+    encode(&inst)
+}

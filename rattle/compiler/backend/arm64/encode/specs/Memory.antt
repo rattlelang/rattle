@@ -1,0 +1,139 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Loads and stores, and signed fields.
+
+from Rattle.arm64.specs.Fields use
+    access_bits, bit, extend_bits, near_bits, or_sp, or_zero, pair_bits, reg, sp_ok, to_access,
+    to_extend, to_near, to_pair_op, zero_ok
+from Rattle.arm64.types use Access, Extend, Inst, Near, PairOp, Reg
+from RattleGenerated.Prelude use
+    Bool, cond, eqb, leb, ltb, not, pos, ℕ, ℤ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌||◌
+from RattleIntegers.Integer use leb_ℤ, magnitude, neg_ℤ
+
+-- Whether a signed field that stands for `span` numbers has this one.
+abbrev pub fits : ℤ → ℕ → Bool
+fits offset span =
+    cond (leb_ℤ (pos 0) offset) (ltb (magnitude offset) (span / 2))
+      (leb (magnitude offset) (span / 2))
+
+-- Two's complement: a negative number stands `span` higher.
+abbrev pub wrapped : ℤ → ℕ → ℕ
+wrapped offset span = cond (leb_ℤ (pos 0) offset) (magnitude offset) (span - magnitude offset)
+
+abbrev pub unwrapped : ℕ → ℕ → ℤ
+unwrapped n span = cond (ltb n (span / 2)) (pos n) (neg_ℤ (pos (span - n)))
+
+-- The bytes that an access moves.
+abbrev pub unit : Access → ℕ
+unit access =
+    let size = access_bits access / 4 in
+    cond (eqb size 0) 1 (cond (eqb size 1) 2 (cond (eqb size 2) 4 8))
+
+-- An access that moves its base can't also use it.
+abbrev pub base_ok : Near → Reg → Reg → Bool
+base_ok near rt rn = eqb (near_bits near) 0 || not (eqb (reg rt) (reg rn)) || eqb (reg rt) 31
+
+abbrev pub memory_ok : Access → Reg → Reg → ℕ → Bool
+memory_ok access rt rn offset =
+    zero_ok rt && sp_ok rn && eqb (offset % unit access) 0 && ltb (offset / (unit access)) 4096
+
+abbrev pub memory_word : Access → Reg → Reg → ℕ → ℕ
+memory_word access rt rn offset =
+    ((access_bits access / 4) * 2 ^ 30)
+    + (57 * 2 ^ 24)
+    + ((access_bits access % 4) * 2 ^ 22)
+    + ((offset / (unit access)) * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rt
+
+abbrev pub to_memory : ℕ → Inst
+to_memory word =
+    let access = to_access ((word / 2 ^ 30) * 4 + (word / 2 ^ 22) % 4) in
+    Inst.Memory access (or_zero (word % 32)) (or_sp ((word / 2 ^ 5) % 32))
+      (((word / 2 ^ 10) % 4096) * (unit access))
+
+abbrev pub near_ok : Near → Reg → Reg → ℤ → Bool
+near_ok near rt rn offset = zero_ok rt && sp_ok rn && base_ok near rt rn && fits offset 512
+
+abbrev pub near_word : Near → Access → Reg → Reg → ℤ → ℕ
+near_word near access rt rn offset =
+    ((access_bits access / 4) * 2 ^ 30)
+    + (56 * 2 ^ 24)
+    + ((access_bits access % 4) * 2 ^ 22)
+    + ((wrapped offset 512) * 2 ^ 12)
+    + (near_bits near * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rt
+
+abbrev pub to_memory_near : ℕ → Inst
+to_memory_near word =
+    Inst.MemoryNear (to_near ((word / 2 ^ 10) % 4))
+      (to_access ((word / 2 ^ 30) * 4 + (word / 2 ^ 22) % 4)) (or_zero (word % 32))
+      (or_sp ((word / 2 ^ 5) % 32)) (unwrapped ((word / 2 ^ 12) % 512) 512)
+
+abbrev pub indexed_ok : Reg → Reg → Reg → Extend → Bool
+indexed_ok rt rn rm extend = zero_ok rt && sp_ok rn && zero_ok rm && leb 2 (extend_bits extend % 4)
+
+abbrev pub indexed_word : Access → Reg → Reg → Reg → Extend → Bool → ℕ
+indexed_word access rt rn rm extend scaled =
+    ((access_bits access / 4) * 2 ^ 30)
+    + (56 * 2 ^ 24)
+    + ((access_bits access % 4) * 2 ^ 22)
+    + (1 * 2 ^ 21)
+    + (reg rm * 2 ^ 16)
+    + (extend_bits extend * 2 ^ 13)
+    + (bit scaled * 2 ^ 12)
+    + (2 * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rt
+
+abbrev pub to_memory_indexed : ℕ → Inst
+to_memory_indexed word =
+    Inst.MemoryIndexed (to_access ((word / 2 ^ 30) * 4 + (word / 2 ^ 22) % 4)) (or_zero (word % 32))
+      (or_sp ((word / 2 ^ 5) % 32)) (or_zero ((word / 2 ^ 16) % 32))
+      (to_extend ((word / 2 ^ 13) % 8)) (eqb ((word / 2 ^ 12) % 2) 1)
+
+-- The bytes of one of a pair's registers.
+abbrev pub pair_unit : PairOp → ℕ
+pair_unit op = cond (ltb (pair_bits op) 4) 4 8
+
+-- A pair writes a base that stays as 2.
+abbrev pub pair_near : Near → ℕ
+pair_near near = cond (eqb (near_bits near) 0) 2 (near_bits near)
+
+abbrev pub to_pair_near : ℕ → Near
+to_pair_near n = cond (eqb n 2) Near.Offset (to_near n)
+
+-- A load has two different registers.
+abbrev pub others_ok : PairOp → Reg → Reg → Bool
+others_ok op rt other = eqb (pair_bits op % 2) 0 || not (eqb (reg rt) (reg other))
+
+abbrev pub pair_ok : PairOp → Near → Reg → Reg → Reg → ℤ → Bool
+pair_ok op near rt other rn offset =
+    zero_ok rt
+    && zero_ok other
+    && sp_ok rn
+    && base_ok near rt rn
+    && base_ok near other rn
+    && others_ok op rt other
+    && fits offset (128 * (pair_unit op))
+    && eqb ((wrapped offset (128 * (pair_unit op))) % pair_unit op) 0
+
+abbrev pub pair_word : PairOp → Near → Reg → Reg → Reg → ℤ → ℕ
+pair_word op near rt other rn offset =
+    ((pair_bits op / 2) * 2 ^ 30)
+    + (5 * 2 ^ 27)
+    + (pair_near near * 2 ^ 23)
+    + ((pair_bits op % 2) * 2 ^ 22)
+    + (((wrapped offset (128 * (pair_unit op))) / (pair_unit op)) * 2 ^ 15)
+    + (reg other * 2 ^ 10)
+    + (reg rn * 2 ^ 5)
+    + reg rt
+
+abbrev pub to_pair : ℕ → Inst
+to_pair word =
+    let op = to_pair_op ((word / 2 ^ 30) * 2 + (word / 2 ^ 22) % 2) in
+    Inst.Pair op (to_pair_near ((word / 2 ^ 23) % 4)) (or_zero (word % 32))
+      (or_zero ((word / 2 ^ 10) % 32)) (or_sp ((word / 2 ^ 5) % 32))
+      (unwrapped (((word / 2 ^ 15) % 128) * (pair_unit op)) (128 * (pair_unit op)))

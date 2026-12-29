@@ -1,0 +1,33 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The number that a mask stands for.
+
+from Rattle.arm64.specs.Data use mask_ok, period
+from Rattle.arm64.types use Mask, Width
+from RattleGenerated.Prelude use
+    None, Option, Some, bit_and, bit_or, cond, eqb, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+
+-- The lowest `bits` bits.
+abbrev pub low_bits : ℕ → ℕ
+low_bits bits = 2 ^ bits - 1
+
+-- `part` in every `bits` bits of 64.
+abbrev pub repeat : ℕ → ℕ → ℕ
+repeat part bits = part * ((2 ^ 64 - 1) / low_bits bits) % 2 ^ 64
+
+-- So many ones, turned right by `turn` within `bits` bits.
+abbrev pub turned : ℕ → ℕ → ℕ → ℕ
+turned ones turn bits = cond (eqb turn 0) (low_bits ones) (
+    bit_or (low_bits ones / 2 ^ turn)
+      (bit_and (low_bits ones * 2 ^ (bits - turn) % 2 ^ 64) (low_bits bits)))
+
+abbrev pub masked : Mask → Width → ℕ
+masked mask Width.W32 =
+    bit_and (repeat (turned (mask.size % period mask + 1) mask.turn (period mask)) (period mask))
+      (low_bits 32)
+masked mask Width.W64 =
+    repeat (turned (mask.size % period mask + 1) mask.turn (period mask)) (period mask)
+
+abbrev pub mask_value : Mask → Width → Option ℕ
+mask_value mask width = cond (mask_ok width mask) (Some (masked mask width)) None

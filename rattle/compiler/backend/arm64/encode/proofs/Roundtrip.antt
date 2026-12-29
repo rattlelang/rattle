@@ -1,0 +1,1423 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Every form comes back from its word.
+
+from Rattle.arm64.crate.proofs.Numbers use
+    access_bits-back, access_bits-below, add_bits-back, add_bits-below, atomic_bits-back,
+    atomic_bits-below, bit-back, bit-below, cond_bits-back, cond_bits-below, extend_bits-back,
+    extend_bits-below, field_bits-back, field_bits-below, float_bits-back, float_bits-below,
+    float_one-kind, float_one_bits-back, float_one_bits-below, float_two_bits-back,
+    float_two_bits-below, fused_bits-back, fused_bits-below, jump_bits-back, jump_bits-below,
+    logic_bits-back, logic_bits-below, long-kind, long_bits-back, long_bits-below, mask-below,
+    mask_bits-back, mask_bits-below, move_bits-back, move_bits-below, mul_bits-back, mul_bits-below,
+    near_bits-back, near_bits-below, one_bits-back, one_bits-below, pair_bits-back, pair_bits-below,
+    pair_near-back, pair_near-below, pair_unit-is, reg-back, reg-below, result-back, result-below,
+    rounding_bits-back, rounding_bits-below, scaled-back, select_bits-back, select_bits-below,
+    shift_bits-back, shift_bits-below, size_bits-back, size_bits-below, sp-back, sp-below,
+    two_bits-back, two_bits-below, unbit-back, unit-back, vector-unit-back, vector_bits-back,
+    vector_bits-below, width_bits-back, width_bits-below, wrapped-back, wrapped-below
+from Rattle.arm64.specs.Codec use decode, encode
+from Rattle.arm64.specs.Data use
+    add_extended_ok, add_extended_word, add_imm_ok, add_imm_word, add_reg_ok, add_reg_word,
+    extract_ok, extract_word, field_ok, field_word, logic_imm_ok, logic_imm_word, logic_reg_ok,
+    logic_reg_word, mask_sets_flags, move_ok, move_word, multiply_high_word, multiply_long_word,
+    multiply_ok, multiply_word, one_ok, one_word, result_ok, select_word, sets_flags,
+    to_add_extended, to_add_imm, to_add_reg, to_extract, to_field, to_logic_imm, to_logic_reg,
+    to_move, to_multiply, to_multiply_high, to_multiply_long, to_one, to_select, to_two, two_ok,
+    two_word
+from Rattle.arm64.specs.Fields use
+    access_bits, add_bits, atomic_bits, bit, cond_bits, extend_bits, field_bits, float_bits,
+    float_one_bits, float_two_bits, fused_bits, jump_bits, logic_bits, long_bits, mask_bits,
+    move_bits, mul_bits, near_bits, one_bits, pair_bits, reg, rounding_bits, select_bits,
+    shift_bits, size_bits, sp_ok, two_bits, vector_bits, width_bits, zero_ok
+from Rattle.arm64.specs.Float use
+    bits_to_float_word, count_ones_word, float_compare_word, float_convert_word, float_fused_ok,
+    float_fused_word, float_one_word, float_select_word, float_to_bits_word, float_to_int_word,
+    float_two_word, int_to_float_word, mixed_ok, sum_bytes_word, three_vregs_ok, to_bits_to_float,
+    to_bytes, to_float_compare, to_float_convert, to_float_fused, to_float_one, to_float_select,
+    to_float_to_bits, to_float_to_int, to_float_two, to_int_to_float, to_vector_memory,
+    to_vector_memory_near, two_vregs_ok, vector_memory_near_word, vector_memory_ok,
+    vector_memory_word, vector_near_ok, vector_unit
+from Rattle.arm64.specs.Flow use
+    address_word, branch_bit_word, branch_if_word, branch_reg_word, branch_word, branch_zero_word,
+    break_word, reaches, system_call_word, to_address, to_branch, to_branch_bit, to_branch_if,
+    to_branch_reg, to_branch_zero, to_trap
+from Rattle.arm64.specs.Memory use
+    fits, indexed_ok, indexed_word, memory_ok, memory_word, near_ok, near_word, pair_near, pair_ok,
+    pair_unit, pair_word, to_memory, to_memory_indexed, to_memory_near, to_pair, unit, unwrapped,
+    wrapped
+from Rattle.arm64.specs.Ordered use
+    atomic_ok, atomic_word, compare_swap_word, load_acquire_word, ordered_ok, status_ok,
+    store_exclusive_word, store_release_word, thread_pointer_word, to_atomic, to_compare_swap,
+    to_load_acquire, to_store_exclusive, to_store_release, to_thread_pointer
+from Rattle.arm64.specs.Whole use to_float_other, to_floating, to_inst, to_single, valid, word_of
+from Rattle.arm64.types use
+    Access, AddOp, AtomicOp, Cond, Extend, FieldOp, Float, FloatOneOp, FloatTwoOp, FusedOp, Inst,
+    JumpOp, LogicOp, LongOp, Mask, MaskOp, MoveOp, MulOp, Near, OneOp, PairOp, Reg, Rounding,
+    SelectOp, Shift, Size, TwoOp, VectorAccess, Vreg, Width
+from RattleGenerated.Prelude use
+    Bool, None, Option, Some, cond, eqb, false, ltb, true, ℕ, ℤ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌,
+    ◌^◌, ◌≡◌, ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌
+
+-- The larger branches of `to_inst`, so that each lemma below follows one path.
+
+pub in_single : (w : ℕ) → w / 2 ^ 24 % 32 ≡ 24 → to_inst w ≡ to_single w
+in_single w tag = grind_qf
+
+pub in_floating : (w : ℕ) → w / 2 ^ 24 % 32 ≡ 30 → to_inst w ≡ to_floating w
+in_floating w tag = grind_qf
+
+pub floating_other :
+    (w : ℕ) → w / 2 ^ 24 % 4 ≡ 2 → w / 2 ^ 10 % 4 ≡ 0 → to_floating w ≡ to_float_other w
+floating_other w group tag = grind_qf
+
+pub in_float_other :
+    (w : ℕ) → w / 2 ^ 24 % 32 ≡ 30 → w / 2 ^ 10 % 4 ≡ 0 → to_inst w ≡ to_float_other w
+in_float_other w group tag = in_floating w group ∙ floating_other w (omega only group) tag
+
+pub is_move : (w : ℕ) → w / 2 ^ 23 % 64 ≡ 37 → to_inst w ≡ to_move w
+is_move w tag0 = grind_qf
+
+pub move-back : (w : ℕ) (op : MoveOp) (width : Width) (rd : Reg) (value shift : ℕ)
+    → w ≡ move_word op width rd value shift
+    → move_ok width rd value shift ≡ true
+    → to_inst w ≡ Inst.Move op width rd value shift
+move-back w op width rd value shift is ok =
+    let op_low = move_bits-below op in
+    let width_low = width_bits-below width in
+    let rd_ok : zero_ok rd ≡ true = grind_qf only ok in
+    let rd_low = reg-below rd rd_ok in
+    let value_low : value < 65536 = grind_qf only (ok, width_low) in
+    let shift_low : shift < 64 = grind_qf only (ok, width_low) in
+    let whole : shift % 16 ≡ 0 = grind_qf only ok in
+    let field0 : w / 2 ^ 29 % 4 ≡ move_bits op =
+      omega only (op_low, width_low, rd_low, value_low, shift_low, whole, is) in
+    let field1 : w / 2 ^ 21 % 4 ≡ shift / 16 =
+      omega only (op_low, width_low, rd_low, value_low, shift_low, whole, is) in
+    let field2 : w / 2 ^ 5 % 65536 ≡ value =
+      omega only (op_low, width_low, rd_low, value_low, shift_low, whole, is) in
+    let field3 : w / 2 ^ 31 ≡ width_bits width =
+      omega only (op_low, width_low, rd_low, value_low, shift_low, whole, is) in
+    let field4 : w % 32 ≡ reg rd =
+      omega only (op_low, width_low, rd_low, value_low, shift_low, whole, is) in
+    is_move w (omega only (op_low, width_low, rd_low, value_low, shift_low, whole, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, move_bits-back op,
+        width_bits-back width, reg-back rd rd_ok, whole)
+
+pub is_add_imm : (w : ℕ) → w / 2 ^ 23 % 64 ≡ 34 → to_inst w ≡ to_add_imm w
+is_add_imm w tag0 = grind_qf
+
+pub add_imm-back : (w : ℕ) (op : AddOp) (width : Width) (rd rn : Reg) (value : ℕ) (high : Bool)
+    → w ≡ add_imm_word op width rd rn value high
+    → add_imm_ok op rd rn value ≡ true
+    → to_inst w ≡ Inst.AddImm op width rd rn value high
+add_imm-back w op width rd rn value high is ok =
+    let op_low = add_bits-below op in
+    let width_low = width_bits-below width in
+    let rd_ok : result_ok (sets_flags op) rd ≡ true = grind_qf only ok in
+    let rd_low = result-below (sets_flags op) rd rd_ok in
+    let rn_ok : sp_ok rn ≡ true = grind_qf only ok in
+    let rn_low = sp-below rn rn_ok in
+    let high_low = bit-below high in
+    let value_low : value < 4096 = grind_qf only (ok, width_low) in
+    let field0 : w / 2 ^ 29 % 4 ≡ add_bits op =
+      omega only (op_low, width_low, rd_low, rn_low, high_low, value_low, is) in
+    let field1 : w / 2 ^ 10 % 4096 ≡ value =
+      omega only (op_low, width_low, rd_low, rn_low, high_low, value_low, is) in
+    let field2 : w / 2 ^ 22 % 2 ≡ bit high =
+      omega only (op_low, width_low, rd_low, rn_low, high_low, value_low, is) in
+    let field3 : w / 2 ^ 31 ≡ width_bits width =
+      omega only (op_low, width_low, rd_low, rn_low, high_low, value_low, is) in
+    let field4 : w % 32 ≡ reg rd =
+      omega only (op_low, width_low, rd_low, rn_low, high_low, value_low, is) in
+    let field5 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (op_low, width_low, rd_low, rn_low, high_low, value_low, is) in
+    is_add_imm w (omega only (op_low, width_low, rd_low, rn_low, high_low, value_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, field5, add_bits-back op,
+        width_bits-back width, result-back (sets_flags op) rd rd_ok, sp-back rn rn_ok,
+        bit-back high)
+
+pub is_add_reg : (w : ℕ) → w / 2 ^ 24 % 32 ≡ 11 → w / 2 ^ 21 % 2 ≡ 0 → to_inst w ≡ to_add_reg w
+is_add_reg w tag0 tag1 = grind_qf
+
+pub add_reg-back :
+    (w : ℕ) (op : AddOp) (width : Width) (rd rn rm : Reg) (shift : Shift) (amount : ℕ)
+    → w ≡ add_reg_word op width rd rn rm shift amount
+    → add_reg_ok width rd rn rm shift amount ≡ true
+    → to_inst w ≡ Inst.AddReg op width rd rn rm shift amount
+add_reg-back w op width rd rn rm shift amount is ok =
+    let op_low = add_bits-below op in
+    let width_low = width_bits-below width in
+    let rd_ok : zero_ok rd ≡ true = grind_qf only ok in
+    let rd_low = reg-below rd rd_ok in
+    let rn_ok : zero_ok rn ≡ true = grind_qf only ok in
+    let rn_low = reg-below rn rn_ok in
+    let rm_ok : zero_ok rm ≡ true = grind_qf only ok in
+    let rm_low = reg-below rm rm_ok in
+    let shift_low = shift_bits-below shift in
+    let amount_low : amount < 64 = grind_qf only (ok, width_low) in
+    let field0 : w / 2 ^ 29 % 4 ≡ add_bits op =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is) in
+    let field1 : w / 2 ^ 22 % 4 ≡ shift_bits shift =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is) in
+    let field2 : w / 2 ^ 10 % 64 ≡ amount =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is) in
+    let field3 : w / 2 ^ 31 ≡ width_bits width =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is) in
+    let field4 : w % 32 ≡ reg rd =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is) in
+    let field5 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is) in
+    let field6 : w / 2 ^ 16 % 32 ≡ reg rm =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is) in
+    is_add_reg w (omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is))
+      (omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, field5, field6, add_bits-back op,
+        width_bits-back width, reg-back rd rd_ok, reg-back rn rn_ok, reg-back rm rm_ok,
+        shift_bits-back shift)
+
+pub is_add_extended :
+    (w : ℕ) → w / 2 ^ 24 % 32 ≡ 11 → w / 2 ^ 21 % 2 ≡ 1 → to_inst w ≡ to_add_extended w
+is_add_extended w tag0 tag1 = grind_qf
+
+pub add_extended-back :
+    (w : ℕ) (op : AddOp) (width : Width) (rd rn rm : Reg) (extend : Extend) (amount : ℕ)
+    → w ≡ add_extended_word op width rd rn rm extend amount
+    → add_extended_ok op rd rn rm amount ≡ true
+    → to_inst w ≡ Inst.AddExtended op width rd rn rm extend amount
+add_extended-back w op width rd rn rm extend amount is ok =
+    let op_low = add_bits-below op in
+    let width_low = width_bits-below width in
+    let rd_ok : result_ok (sets_flags op) rd ≡ true = grind_qf only ok in
+    let rd_low = result-below (sets_flags op) rd rd_ok in
+    let rn_ok : sp_ok rn ≡ true = grind_qf only ok in
+    let rn_low = sp-below rn rn_ok in
+    let rm_ok : zero_ok rm ≡ true = grind_qf only ok in
+    let rm_low = reg-below rm rm_ok in
+    let extend_low = extend_bits-below extend in
+    let amount_low : amount < 5 = grind_qf only (ok, width_low) in
+    let field0 : w / 2 ^ 29 % 4 ≡ add_bits op =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, extend_low, amount_low, is) in
+    let field1 : w / 2 ^ 13 % 8 ≡ extend_bits extend =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, extend_low, amount_low, is) in
+    let field2 : w / 2 ^ 10 % 8 ≡ amount =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, extend_low, amount_low, is) in
+    let field3 : w / 2 ^ 31 ≡ width_bits width =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, extend_low, amount_low, is) in
+    let field4 : w % 32 ≡ reg rd =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, extend_low, amount_low, is) in
+    let field5 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, extend_low, amount_low, is) in
+    let field6 : w / 2 ^ 16 % 32 ≡ reg rm =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, extend_low, amount_low, is) in
+    is_add_extended w
+      (omega only (op_low, width_low, rd_low, rn_low, rm_low, extend_low, amount_low, is))
+      (omega only (op_low, width_low, rd_low, rn_low, rm_low, extend_low, amount_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, field5, field6, add_bits-back op,
+        width_bits-back width, result-back (sets_flags op) rd rd_ok, sp-back rn rn_ok,
+        reg-back rm rm_ok, extend_bits-back extend)
+
+pub is_logic_imm : (w : ℕ) → w / 2 ^ 23 % 64 ≡ 36 → to_inst w ≡ to_logic_imm w
+is_logic_imm w tag0 = grind_qf
+
+pub logic_imm-back : (w : ℕ) (op : MaskOp) (width : Width) (rd rn : Reg) (mask : Mask)
+    → w ≡ logic_imm_word op width rd rn mask
+    → logic_imm_ok op width rd rn mask ≡ true
+    → to_inst w ≡ Inst.LogicImm op width rd rn mask
+logic_imm-back w op width rd rn mask is ok =
+    let op_low = mask_bits-below op in
+    let width_low = width_bits-below width in
+    let rd_ok : result_ok (mask_sets_flags op) rd ≡ true = grind_qf only ok in
+    let rd_low = result-below (mask_sets_flags op) rd rd_ok in
+    let rn_ok : zero_ok rn ≡ true = grind_qf only ok in
+    let rn_low = reg-below rn rn_ok in
+    let mask_low = mask-below width mask (grind_qf only ok) in
+    let turn_low = mask_low.0 in
+    let size_low = mask_low.1 in
+    let wide_low = bit-below mask.wide in
+    let field0 : w / 2 ^ 29 % 4 ≡ mask_bits op =
+      omega only (op_low, width_low, rd_low, rn_low, turn_low, size_low, wide_low, is) in
+    let field1 : w / 2 ^ 22 % 2 ≡ bit mask.wide =
+      omega only (op_low, width_low, rd_low, rn_low, turn_low, size_low, wide_low, is) in
+    let field2 : w / 2 ^ 16 % 64 ≡ mask.turn =
+      omega only (op_low, width_low, rd_low, rn_low, turn_low, size_low, wide_low, is) in
+    let field3 : w / 2 ^ 10 % 64 ≡ mask.size =
+      omega only (op_low, width_low, rd_low, rn_low, turn_low, size_low, wide_low, is) in
+    let field4 : w / 2 ^ 31 ≡ width_bits width =
+      omega only (op_low, width_low, rd_low, rn_low, turn_low, size_low, wide_low, is) in
+    let field5 : w % 32 ≡ reg rd =
+      omega only (op_low, width_low, rd_low, rn_low, turn_low, size_low, wide_low, is) in
+    let field6 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (op_low, width_low, rd_low, rn_low, turn_low, size_low, wide_low, is) in
+    is_logic_imm w
+      (omega only (op_low, width_low, rd_low, rn_low, turn_low, size_low, wide_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, field5, field6, mask_bits-back op,
+        width_bits-back width, result-back (mask_sets_flags op) rd rd_ok, reg-back rn rn_ok,
+        bit-back mask.wide)
+
+pub is_logic_reg : (w : ℕ) → w / 2 ^ 24 % 32 ≡ 10 → to_inst w ≡ to_logic_reg w
+is_logic_reg w tag0 = grind_qf
+
+pub logic_reg-back :
+    (w : ℕ) (op : LogicOp) (width : Width) (rd rn rm : Reg) (shift : Shift) (amount : ℕ)
+    → w ≡ logic_reg_word op width rd rn rm shift amount
+    → logic_reg_ok width rd rn rm amount ≡ true
+    → to_inst w ≡ Inst.LogicReg op width rd rn rm shift amount
+logic_reg-back w op width rd rn rm shift amount is ok =
+    let op_low = logic_bits-below op in
+    let width_low = width_bits-below width in
+    let rd_ok : zero_ok rd ≡ true = grind_qf only ok in
+    let rd_low = reg-below rd rd_ok in
+    let rn_ok : zero_ok rn ≡ true = grind_qf only ok in
+    let rn_low = reg-below rn rn_ok in
+    let rm_ok : zero_ok rm ≡ true = grind_qf only ok in
+    let rm_low = reg-below rm rm_ok in
+    let shift_low = shift_bits-below shift in
+    let amount_low : amount < 64 = grind_qf only (ok, width_low) in
+    let field0 : w / 2 ^ 29 % 4 * 2 + w / 2 ^ 21 % 2 ≡ logic_bits op =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is) in
+    let field1 : w / 2 ^ 22 % 4 ≡ shift_bits shift =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is) in
+    let field2 : w / 2 ^ 10 % 64 ≡ amount =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is) in
+    let field3 : w / 2 ^ 31 ≡ width_bits width =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is) in
+    let field4 : w % 32 ≡ reg rd =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is) in
+    let field5 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is) in
+    let field6 : w / 2 ^ 16 % 32 ≡ reg rm =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is) in
+    is_logic_reg w
+      (omega only (op_low, width_low, rd_low, rn_low, rm_low, shift_low, amount_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, field5, field6, logic_bits-back op,
+        width_bits-back width, reg-back rd rd_ok, reg-back rn rn_ok, reg-back rm rm_ok,
+        shift_bits-back shift)
+
+pub is_field : (w : ℕ) → w / 2 ^ 23 % 64 ≡ 38 → to_inst w ≡ to_field w
+is_field w tag0 = grind_qf
+
+pub field-back : (w : ℕ) (op : FieldOp) (width : Width) (rd rn : Reg) (turn last : ℕ)
+    → w ≡ field_word op width rd rn turn last
+    → field_ok width rd rn turn last ≡ true
+    → to_inst w ≡ Inst.Field op width rd rn turn last
+field-back w op width rd rn turn last is ok =
+    let op_low = field_bits-below op in
+    let width_low = width_bits-below width in
+    let rd_ok : zero_ok rd ≡ true = grind_qf only ok in
+    let rd_low = reg-below rd rd_ok in
+    let rn_ok : zero_ok rn ≡ true = grind_qf only ok in
+    let rn_low = reg-below rn rn_ok in
+    let turn_low : turn < 64 = grind_qf only (ok, width_low) in
+    let last_low : last < 64 = grind_qf only (ok, width_low) in
+    let field0 : w / 2 ^ 29 % 4 ≡ field_bits op =
+      omega only (op_low, width_low, rd_low, rn_low, turn_low, last_low, is) in
+    let field1 : w / 2 ^ 16 % 64 ≡ turn =
+      omega only (op_low, width_low, rd_low, rn_low, turn_low, last_low, is) in
+    let field2 : w / 2 ^ 10 % 64 ≡ last =
+      omega only (op_low, width_low, rd_low, rn_low, turn_low, last_low, is) in
+    let field3 : w / 2 ^ 31 ≡ width_bits width =
+      omega only (op_low, width_low, rd_low, rn_low, turn_low, last_low, is) in
+    let field4 : w % 32 ≡ reg rd =
+      omega only (op_low, width_low, rd_low, rn_low, turn_low, last_low, is) in
+    let field5 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (op_low, width_low, rd_low, rn_low, turn_low, last_low, is) in
+    is_field w (omega only (op_low, width_low, rd_low, rn_low, turn_low, last_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, field5, field_bits-back op,
+        width_bits-back width, reg-back rd rd_ok, reg-back rn rn_ok)
+
+pub is_extract : (w : ℕ) → w / 2 ^ 23 % 64 ≡ 39 → to_inst w ≡ to_extract w
+is_extract w tag0 = grind_qf
+
+pub extract-back : (w : ℕ) (width : Width) (rd rn rm : Reg) (low : ℕ)
+    → w ≡ extract_word width rd rn rm low
+    → extract_ok width rd rn rm low ≡ true
+    → to_inst w ≡ Inst.Extract width rd rn rm low
+extract-back w width rd rn rm low is ok =
+    let width_low = width_bits-below width in
+    let rd_ok : zero_ok rd ≡ true = grind_qf only ok in
+    let rd_low = reg-below rd rd_ok in
+    let rn_ok : zero_ok rn ≡ true = grind_qf only ok in
+    let rn_low = reg-below rn rn_ok in
+    let rm_ok : zero_ok rm ≡ true = grind_qf only ok in
+    let rm_low = reg-below rm rm_ok in
+    let low_low : low < 64 = grind_qf only (ok, width_low) in
+    let field0 : w / 2 ^ 10 % 64 ≡ low =
+      omega only (width_low, rd_low, rn_low, rm_low, low_low, is) in
+    let field1 : w / 2 ^ 31 ≡ width_bits width =
+      omega only (width_low, rd_low, rn_low, rm_low, low_low, is) in
+    let field2 : w % 32 ≡ reg rd = omega only (width_low, rd_low, rn_low, rm_low, low_low, is) in
+    let field3 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (width_low, rd_low, rn_low, rm_low, low_low, is) in
+    let field4 : w / 2 ^ 16 % 32 ≡ reg rm =
+      omega only (width_low, rd_low, rn_low, rm_low, low_low, is) in
+    is_extract w (omega only (width_low, rd_low, rn_low, rm_low, low_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, width_bits-back width,
+        reg-back rd rd_ok, reg-back rn rn_ok, reg-back rm rm_ok)
+
+pub is_two : (w : ℕ) → w / 2 ^ 21 % 256 ≡ 214 → w / 2 ^ 30 % 2 ≡ 0 → to_inst w ≡ to_two w
+is_two w tag0 tag1 = grind_qf
+
+pub two-back : (w : ℕ) (op : TwoOp) (width : Width) (rd rn rm : Reg)
+    → w ≡ two_word op width rd rn rm
+    → two_ok rd rn rm ≡ true
+    → to_inst w ≡ Inst.Two op width rd rn rm
+two-back w op width rd rn rm is ok =
+    let op_low = two_bits-below op in
+    let width_low = width_bits-below width in
+    let rd_ok : zero_ok rd ≡ true = grind_qf only ok in
+    let rd_low = reg-below rd rd_ok in
+    let rn_ok : zero_ok rn ≡ true = grind_qf only ok in
+    let rn_low = reg-below rn rn_ok in
+    let rm_ok : zero_ok rm ≡ true = grind_qf only ok in
+    let rm_low = reg-below rm rm_ok in
+    let field0 : w / 2 ^ 10 % 64 ≡ two_bits op =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, is) in
+    let field1 : w / 2 ^ 31 ≡ width_bits width =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, is) in
+    let field2 : w % 32 ≡ reg rd = omega only (op_low, width_low, rd_low, rn_low, rm_low, is) in
+    let field3 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, is) in
+    let field4 : w / 2 ^ 16 % 32 ≡ reg rm =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, is) in
+    is_two w (omega only (op_low, width_low, rd_low, rn_low, rm_low, is))
+      (omega only (op_low, width_low, rd_low, rn_low, rm_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, two_bits-back op,
+        width_bits-back width, reg-back rd rd_ok, reg-back rn rn_ok, reg-back rm rm_ok)
+
+pub is_one : (w : ℕ) → w / 2 ^ 21 % 256 ≡ 214 → w / 2 ^ 30 % 2 ≡ 1 → to_inst w ≡ to_one w
+is_one w tag0 tag1 = grind_qf
+
+pub one-back : (w : ℕ) (op : OneOp) (width : Width) (rd rn : Reg)
+    → w ≡ one_word op width rd rn
+    → one_ok op width rd rn ≡ true
+    → to_inst w ≡ Inst.One op width rd rn
+one-back w op width rd rn is ok =
+    let op_low = one_bits-below op in
+    let width_low = width_bits-below width in
+    let rd_ok : zero_ok rd ≡ true = grind_qf only ok in
+    let rd_low = reg-below rd rd_ok in
+    let rn_ok : zero_ok rn ≡ true = grind_qf only ok in
+    let rn_low = reg-below rn rn_ok in
+    let field0 : w / 2 ^ 10 % 64 ≡ one_bits op =
+      omega only (op_low, width_low, rd_low, rn_low, is) in
+    let field1 : w / 2 ^ 31 ≡ width_bits width =
+      omega only (op_low, width_low, rd_low, rn_low, is) in
+    let field2 : w % 32 ≡ reg rd = omega only (op_low, width_low, rd_low, rn_low, is) in
+    let field3 : w / 2 ^ 5 % 32 ≡ reg rn = omega only (op_low, width_low, rd_low, rn_low, is) in
+    is_one w (omega only (op_low, width_low, rd_low, rn_low, is))
+      (omega only (op_low, width_low, rd_low, rn_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, one_bits-back op, width_bits-back width,
+        reg-back rd rd_ok, reg-back rn rn_ok)
+
+pub is_multiply : (w : ℕ) → w / 2 ^ 21 % 256 ≡ 216 → to_inst w ≡ to_multiply w
+is_multiply w tag0 = grind_qf
+
+pub multiply-back : (w : ℕ) (op : MulOp) (width : Width) (rd rn rm ra : Reg)
+    → w ≡ multiply_word op width rd rn rm ra
+    → multiply_ok rd rn rm ra ≡ true
+    → to_inst w ≡ Inst.Multiply op width rd rn rm ra
+multiply-back w op width rd rn rm ra is ok =
+    let op_low = mul_bits-below op in
+    let width_low = width_bits-below width in
+    let rd_ok : zero_ok rd ≡ true = grind_qf only ok in
+    let rd_low = reg-below rd rd_ok in
+    let rn_ok : zero_ok rn ≡ true = grind_qf only ok in
+    let rn_low = reg-below rn rn_ok in
+    let rm_ok : zero_ok rm ≡ true = grind_qf only ok in
+    let rm_low = reg-below rm rm_ok in
+    let ra_ok : zero_ok ra ≡ true = grind_qf only ok in
+    let ra_low = reg-below ra ra_ok in
+    let field0 : w / 2 ^ 15 % 2 ≡ mul_bits op =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, ra_low, is) in
+    let field1 : w / 2 ^ 31 ≡ width_bits width =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, ra_low, is) in
+    let field2 : w % 32 ≡ reg rd =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, ra_low, is) in
+    let field3 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, ra_low, is) in
+    let field4 : w / 2 ^ 16 % 32 ≡ reg rm =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, ra_low, is) in
+    let field5 : w / 2 ^ 10 % 32 ≡ reg ra =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, ra_low, is) in
+    is_multiply w (omega only (op_low, width_low, rd_low, rn_low, rm_low, ra_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, field5, mul_bits-back op,
+        width_bits-back width, reg-back rd rd_ok, reg-back rn rn_ok, reg-back rm rm_ok,
+        reg-back ra ra_ok)
+
+pub is_multiply_long :
+    (w : ℕ) → w / 2 ^ 24 % 32 ≡ 27 → w / 2 ^ 21 % 4 ≡ 1 → to_inst w ≡ to_multiply_long w
+is_multiply_long w tag0 tag1 = grind_qf
+
+pub multiply_long-back : (w : ℕ) (op : LongOp) (rd rn rm ra : Reg)
+    → w ≡ multiply_long_word op rd rn rm ra
+    → multiply_ok rd rn rm ra ≡ true
+    → to_inst w ≡ Inst.MultiplyLong op rd rn rm ra
+multiply_long-back w op rd rn rm ra is ok =
+    let op_low = long_bits-below op in
+    let rd_ok : zero_ok rd ≡ true = grind_qf only ok in
+    let rd_low = reg-below rd rd_ok in
+    let rn_ok : zero_ok rn ≡ true = grind_qf only ok in
+    let rn_low = reg-below rn rn_ok in
+    let rm_ok : zero_ok rm ≡ true = grind_qf only ok in
+    let rm_low = reg-below rm rm_ok in
+    let ra_ok : zero_ok ra ≡ true = grind_qf only ok in
+    let ra_low = reg-below ra ra_ok in
+    let kind = long-kind op in
+    let field0 : w / 2 ^ 21 % 8 * 2 + w / 2 ^ 15 % 2 ≡ long_bits op =
+      omega only (op_low, rd_low, rn_low, rm_low, ra_low, kind, is) in
+    let field1 : w % 32 ≡ reg rd = omega only (op_low, rd_low, rn_low, rm_low, ra_low, kind, is) in
+    let field2 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (op_low, rd_low, rn_low, rm_low, ra_low, kind, is) in
+    let field3 : w / 2 ^ 16 % 32 ≡ reg rm =
+      omega only (op_low, rd_low, rn_low, rm_low, ra_low, kind, is) in
+    let field4 : w / 2 ^ 10 % 32 ≡ reg ra =
+      omega only (op_low, rd_low, rn_low, rm_low, ra_low, kind, is) in
+    is_multiply_long w (omega only (op_low, rd_low, rn_low, rm_low, ra_low, kind, is))
+      (omega only (op_low, rd_low, rn_low, rm_low, ra_low, kind, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, long_bits-back op, reg-back rd rd_ok,
+        reg-back rn rn_ok, reg-back rm rm_ok, reg-back ra ra_ok)
+
+pub is_multiply_high :
+    (w : ℕ) → w / 2 ^ 24 % 32 ≡ 27 → w / 2 ^ 21 % 4 ≡ 2 → to_inst w ≡ to_multiply_high w
+is_multiply_high w tag0 tag1 = grind_qf
+
+pub multiply_high-back : (w : ℕ) (signed : Bool) (rd rn rm : Reg)
+    → w ≡ multiply_high_word signed rd rn rm
+    → two_ok rd rn rm ≡ true
+    → to_inst w ≡ Inst.MultiplyHigh signed rd rn rm
+multiply_high-back w signed rd rn rm is ok =
+    let signed_low = bit-below signed in
+    let rd_ok : zero_ok rd ≡ true = grind_qf only ok in
+    let rd_low = reg-below rd rd_ok in
+    let rn_ok : zero_ok rn ≡ true = grind_qf only ok in
+    let rn_low = reg-below rn rn_ok in
+    let rm_ok : zero_ok rm ≡ true = grind_qf only ok in
+    let rm_low = reg-below rm rm_ok in
+    let field0 : w / 2 ^ 23 % 2 ≡ 1 - bit signed =
+      omega only (signed_low, rd_low, rn_low, rm_low, is) in
+    let field1 : w % 32 ≡ reg rd = omega only (signed_low, rd_low, rn_low, rm_low, is) in
+    let field2 : w / 2 ^ 5 % 32 ≡ reg rn = omega only (signed_low, rd_low, rn_low, rm_low, is) in
+    let field3 : w / 2 ^ 16 % 32 ≡ reg rm = omega only (signed_low, rd_low, rn_low, rm_low, is) in
+    is_multiply_high w (omega only (signed_low, rd_low, rn_low, rm_low, is))
+      (omega only (signed_low, rd_low, rn_low, rm_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, unbit-back signed, reg-back rd rd_ok,
+        reg-back rn rn_ok, reg-back rm rm_ok)
+
+pub is_select : (w : ℕ) → w / 2 ^ 21 % 256 ≡ 212 → to_inst w ≡ to_select w
+is_select w tag0 = grind_qf
+
+pub select-back : (w : ℕ) (op : SelectOp) (width : Width) (rd rn rm : Reg) (cond : Cond)
+    → w ≡ select_word op width rd rn rm cond
+    → two_ok rd rn rm ≡ true
+    → to_inst w ≡ Inst.Select op width rd rn rm cond
+select-back w op width rd rn rm cond is ok =
+    let op_low = select_bits-below op in
+    let width_low = width_bits-below width in
+    let rd_ok : zero_ok rd ≡ true = grind_qf only ok in
+    let rd_low = reg-below rd rd_ok in
+    let rn_ok : zero_ok rn ≡ true = grind_qf only ok in
+    let rn_low = reg-below rn rn_ok in
+    let rm_ok : zero_ok rm ≡ true = grind_qf only ok in
+    let rm_low = reg-below rm rm_ok in
+    let cond_low = cond_bits-below cond in
+    let field0 : w / 2 ^ 30 % 2 * 2 + w / 2 ^ 10 % 2 ≡ select_bits op =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, cond_low, is) in
+    let field1 : w / 2 ^ 12 % 16 ≡ cond_bits cond =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, cond_low, is) in
+    let field2 : w / 2 ^ 31 ≡ width_bits width =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, cond_low, is) in
+    let field3 : w % 32 ≡ reg rd =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, cond_low, is) in
+    let field4 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, cond_low, is) in
+    let field5 : w / 2 ^ 16 % 32 ≡ reg rm =
+      omega only (op_low, width_low, rd_low, rn_low, rm_low, cond_low, is) in
+    is_select w (omega only (op_low, width_low, rd_low, rn_low, rm_low, cond_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, field5, select_bits-back op,
+        width_bits-back width, reg-back rd rd_ok, reg-back rn rn_ok, reg-back rm rm_ok,
+        cond_bits-back cond)
+
+pub is_memory : (w : ℕ) → w / 2 ^ 24 % 32 ≡ 25 → to_inst w ≡ to_memory w
+is_memory w tag0 = grind_qf
+
+pub memory-back : (w : ℕ) (access : Access) (rt rn : Reg) (offset : ℕ)
+    → w ≡ memory_word access rt rn offset
+    → memory_ok access rt rn offset ≡ true
+    → to_inst w ≡ Inst.Memory access rt rn offset
+memory-back w access rt rn offset is ok =
+    let access_low = access_bits-below access in
+    let rt_ok : zero_ok rt ≡ true = grind_qf only ok in
+    let rt_low = reg-below rt rt_ok in
+    let rn_ok : sp_ok rn ≡ true = grind_qf only ok in
+    let rn_low = sp-below rn rn_ok in
+    let whole : offset % unit access ≡ 0 = grind_qf only ok in
+    let offset_low : offset / unit access < 4096 = grind_qf only ok in
+    let field0 : w / 2 ^ 30 * 4 + w / 2 ^ 22 % 4 ≡ access_bits access =
+      omega only (access_low, rt_low, rn_low, offset_low, is) in
+    let field1 : w / 2 ^ 10 % 4096 ≡ offset / unit access =
+      omega only (access_low, rt_low, rn_low, offset_low, is) in
+    let field2 : w % 32 ≡ reg rt = omega only (access_low, rt_low, rn_low, offset_low, is) in
+    let field3 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (access_low, rt_low, rn_low, offset_low, is) in
+    is_memory w (omega only (access_low, rt_low, rn_low, offset_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, access_bits-back access, reg-back rt rt_ok,
+        sp-back rn rn_ok, unit-back offset access whole)
+
+pub is_memory_near :
+    (w : ℕ) → w / 2 ^ 24 % 32 ≡ 24 → w / 2 ^ 21 % 2 ≡ 0 → to_inst w ≡ to_memory_near w
+is_memory_near w tag0 tag1 = in_single w (omega only tag0) ∙ grind_qf
+
+pub memory_near-back : (w : ℕ) (near : Near) (access : Access) (rt rn : Reg) (offset : ℤ)
+    → w ≡ near_word near access rt rn offset
+    → near_ok near rt rn offset ≡ true
+    → to_inst w ≡ Inst.MemoryNear near access rt rn offset
+memory_near-back w near access rt rn offset is ok =
+    let near_low = near_bits-below near in
+    let access_low = access_bits-below access in
+    let rt_ok : zero_ok rt ≡ true = grind_qf only ok in
+    let rt_low = reg-below rt rt_ok in
+    let rn_ok : sp_ok rn ≡ true = grind_qf only ok in
+    let rn_low = sp-below rn rn_ok in
+    let offset_ok : fits offset 512 ≡ true = grind_qf only ok in
+    let offset_low = wrapped-below offset 512 offset_ok in
+    let field0 : w / 2 ^ 30 * 4 + w / 2 ^ 22 % 4 ≡ access_bits access =
+      omega only (near_low, access_low, rt_low, rn_low, offset_low, is) in
+    let field1 : w / 2 ^ 10 % 4 ≡ near_bits near =
+      omega only (near_low, access_low, rt_low, rn_low, offset_low, is) in
+    let field2 : w / 2 ^ 12 % 512 ≡ wrapped offset 512 =
+      omega only (near_low, access_low, rt_low, rn_low, offset_low, is) in
+    let field3 : w % 32 ≡ reg rt =
+      omega only (near_low, access_low, rt_low, rn_low, offset_low, is) in
+    let field4 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (near_low, access_low, rt_low, rn_low, offset_low, is) in
+    is_memory_near w (omega only (near_low, access_low, rt_low, rn_low, offset_low, is))
+      (omega only (near_low, access_low, rt_low, rn_low, offset_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, near_bits-back near,
+        access_bits-back access, reg-back rt rt_ok, sp-back rn rn_ok,
+        wrapped-back offset 512 offset_ok)
+
+pub is_memory_indexed : (w : ℕ)
+    → w / 2 ^ 24 % 32 ≡ 24
+    → w / 2 ^ 21 % 2 ≡ 1
+    → w / 2 ^ 10 % 4 ≡ 2
+    → to_inst w ≡ to_memory_indexed w
+is_memory_indexed w tag0 tag1 tag2 = in_single w (omega only tag0) ∙ grind_qf
+
+pub memory_indexed-back :
+    (w : ℕ) (access : Access) (rt rn rm : Reg) (extend : Extend) (scaled : Bool)
+    → w ≡ indexed_word access rt rn rm extend scaled
+    → indexed_ok rt rn rm extend ≡ true
+    → to_inst w ≡ Inst.MemoryIndexed access rt rn rm extend scaled
+memory_indexed-back w access rt rn rm extend scaled is ok =
+    let access_low = access_bits-below access in
+    let rt_ok : zero_ok rt ≡ true = grind_qf only ok in
+    let rt_low = reg-below rt rt_ok in
+    let rn_ok : sp_ok rn ≡ true = grind_qf only ok in
+    let rn_low = sp-below rn rn_ok in
+    let rm_ok : zero_ok rm ≡ true = grind_qf only ok in
+    let rm_low = reg-below rm rm_ok in
+    let extend_low = extend_bits-below extend in
+    let scaled_low = bit-below scaled in
+    let field0 : w / 2 ^ 30 * 4 + w / 2 ^ 22 % 4 ≡ access_bits access =
+      omega only (access_low, rt_low, rn_low, rm_low, extend_low, scaled_low, is) in
+    let field1 : w / 2 ^ 13 % 8 ≡ extend_bits extend =
+      omega only (access_low, rt_low, rn_low, rm_low, extend_low, scaled_low, is) in
+    let field2 : w / 2 ^ 12 % 2 ≡ bit scaled =
+      omega only (access_low, rt_low, rn_low, rm_low, extend_low, scaled_low, is) in
+    let field3 : w % 32 ≡ reg rt =
+      omega only (access_low, rt_low, rn_low, rm_low, extend_low, scaled_low, is) in
+    let field4 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (access_low, rt_low, rn_low, rm_low, extend_low, scaled_low, is) in
+    let field5 : w / 2 ^ 16 % 32 ≡ reg rm =
+      omega only (access_low, rt_low, rn_low, rm_low, extend_low, scaled_low, is) in
+    is_memory_indexed w
+      (omega only (access_low, rt_low, rn_low, rm_low, extend_low, scaled_low, is))
+      (omega only (access_low, rt_low, rn_low, rm_low, extend_low, scaled_low, is))
+      (omega only (access_low, rt_low, rn_low, rm_low, extend_low, scaled_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, field5, access_bits-back access,
+        reg-back rt rt_ok, sp-back rn rn_ok, reg-back rm rm_ok, extend_bits-back extend,
+        bit-back scaled)
+
+pub is_branch_reg : (w : ℕ) → w / 2 ^ 24 % 256 ≡ 214 → to_inst w ≡ to_branch_reg w
+is_branch_reg w tag0 = grind_qf
+
+pub branch_reg-back : (w : ℕ) (op : JumpOp) (rn : Reg)
+    → w ≡ branch_reg_word op rn
+    → zero_ok rn ≡ true
+    → to_inst w ≡ Inst.BranchReg op rn
+branch_reg-back w op rn is ok =
+    let op_low = jump_bits-below op in
+    let rn_ok : zero_ok rn ≡ true = grind_qf only ok in
+    let rn_low = reg-below rn rn_ok in
+    let field0 : w / 2 ^ 21 % 4 ≡ jump_bits op = omega only (op_low, rn_low, is) in
+    let field1 : w / 2 ^ 5 % 32 ≡ reg rn = omega only (op_low, rn_low, is) in
+    is_branch_reg w (omega only (op_low, rn_low, is))
+    ∙ grind_qf only (field0, field1, jump_bits-back op, reg-back rn rn_ok)
+
+pub is_load_acquire : (w : ℕ)
+    → w / 2 ^ 24 % 64 ≡ 8
+    → w / 2 ^ 21 % 2 ≡ 0
+    → w / 2 ^ 22 % 2 ≡ 1
+    → to_inst w ≡ to_load_acquire w
+is_load_acquire w tag0 tag1 tag2 = grind_qf
+
+pub load_acquire-back : (w : ℕ) (size : Size) (exclusive : Bool) (rt rn : Reg)
+    → w ≡ load_acquire_word size exclusive rt rn
+    → ordered_ok rt rn ≡ true
+    → to_inst w ≡ Inst.LoadAcquire size exclusive rt rn
+load_acquire-back w size exclusive rt rn is ok =
+    let size_low = size_bits-below size in
+    let exclusive_low = bit-below exclusive in
+    let rt_ok : zero_ok rt ≡ true = grind_qf only ok in
+    let rt_low = reg-below rt rt_ok in
+    let rn_ok : sp_ok rn ≡ true = grind_qf only ok in
+    let rn_low = sp-below rn rn_ok in
+    let field0 : w / 2 ^ 30 ≡ size_bits size =
+      omega only (size_low, exclusive_low, rt_low, rn_low, is) in
+    let field1 : w / 2 ^ 23 % 2 ≡ 1 - bit exclusive =
+      omega only (size_low, exclusive_low, rt_low, rn_low, is) in
+    let field2 : w % 32 ≡ reg rt = omega only (size_low, exclusive_low, rt_low, rn_low, is) in
+    let field3 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (size_low, exclusive_low, rt_low, rn_low, is) in
+    is_load_acquire w (omega only (size_low, exclusive_low, rt_low, rn_low, is))
+      (omega only (size_low, exclusive_low, rt_low, rn_low, is))
+      (omega only (size_low, exclusive_low, rt_low, rn_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, size_bits-back size, unbit-back exclusive,
+        reg-back rt rt_ok, sp-back rn rn_ok)
+
+pub is_store_release : (w : ℕ) → w / 2 ^ 21 % 512 ≡ 68 → to_inst w ≡ to_store_release w
+is_store_release w tag0 = grind_qf
+
+pub store_release-back : (w : ℕ) (size : Size) (rt rn : Reg)
+    → w ≡ store_release_word size rt rn
+    → ordered_ok rt rn ≡ true
+    → to_inst w ≡ Inst.StoreRelease size rt rn
+store_release-back w size rt rn is ok =
+    let size_low = size_bits-below size in
+    let rt_ok : zero_ok rt ≡ true = grind_qf only ok in
+    let rt_low = reg-below rt rt_ok in
+    let rn_ok : sp_ok rn ≡ true = grind_qf only ok in
+    let rn_low = sp-below rn rn_ok in
+    let field0 : w / 2 ^ 30 ≡ size_bits size = omega only (size_low, rt_low, rn_low, is) in
+    let field1 : w % 32 ≡ reg rt = omega only (size_low, rt_low, rn_low, is) in
+    let field2 : w / 2 ^ 5 % 32 ≡ reg rn = omega only (size_low, rt_low, rn_low, is) in
+    is_store_release w (omega only (size_low, rt_low, rn_low, is))
+    ∙ grind_qf only
+        (field0, field1, field2, size_bits-back size, reg-back rt rt_ok, sp-back rn rn_ok)
+
+pub is_store_exclusive : (w : ℕ) → w / 2 ^ 21 % 512 ≡ 64 → to_inst w ≡ to_store_exclusive w
+is_store_exclusive w tag0 = grind_qf
+
+pub store_exclusive-back : (w : ℕ) (size : Size) (status rt rn : Reg)
+    → w ≡ store_exclusive_word size status rt rn
+    → status_ok status rt rn ≡ true
+    → to_inst w ≡ Inst.StoreExclusive size status rt rn
+store_exclusive-back w size status rt rn is ok =
+    let size_low = size_bits-below size in
+    let status_ok : zero_ok status ≡ true = grind_qf only ok in
+    let status_low = reg-below status status_ok in
+    let rt_ok : zero_ok rt ≡ true = grind_qf only ok in
+    let rt_low = reg-below rt rt_ok in
+    let rn_ok : sp_ok rn ≡ true = grind_qf only ok in
+    let rn_low = sp-below rn rn_ok in
+    let field0 : w / 2 ^ 30 ≡ size_bits size =
+      omega only (size_low, status_low, rt_low, rn_low, is) in
+    let field1 : w / 2 ^ 16 % 32 ≡ reg status =
+      omega only (size_low, status_low, rt_low, rn_low, is) in
+    let field2 : w % 32 ≡ reg rt = omega only (size_low, status_low, rt_low, rn_low, is) in
+    let field3 : w / 2 ^ 5 % 32 ≡ reg rn = omega only (size_low, status_low, rt_low, rn_low, is) in
+    is_store_exclusive w (omega only (size_low, status_low, rt_low, rn_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, size_bits-back size, reg-back status status_ok,
+        reg-back rt rt_ok, sp-back rn rn_ok)
+
+pub is_atomic : (w : ℕ)
+    → w / 2 ^ 24 % 64 ≡ 56
+    → w / 2 ^ 21 % 2 ≡ 1
+    → w / 2 ^ 10 % 4 ≡ 0
+    → to_inst w ≡ to_atomic w
+is_atomic w tag0 tag1 tag2 = in_single w (omega only tag0) ∙ grind_qf
+
+pub atomic-back : (w : ℕ) (op : AtomicOp) (size : Size) (rs rt rn : Reg)
+    → w ≡ atomic_word op size rs rt rn
+    → atomic_ok rs rt rn ≡ true
+    → to_inst w ≡ Inst.Atomic op size rs rt rn
+atomic-back w op size rs rt rn is ok =
+    let op_low = atomic_bits-below op in
+    let size_low = size_bits-below size in
+    let rs_ok : zero_ok rs ≡ true = grind_qf only ok in
+    let rs_low = reg-below rs rs_ok in
+    let rt_ok : zero_ok rt ≡ true = grind_qf only ok in
+    let rt_low = reg-below rt rt_ok in
+    let rn_ok : sp_ok rn ≡ true = grind_qf only ok in
+    let rn_low = sp-below rn rn_ok in
+    let field0 : w / 2 ^ 30 ≡ size_bits size =
+      omega only (op_low, size_low, rs_low, rt_low, rn_low, is) in
+    let field1 : w / 2 ^ 16 % 32 ≡ reg rs =
+      omega only (op_low, size_low, rs_low, rt_low, rn_low, is) in
+    let field2 : w / 2 ^ 12 % 16 ≡ atomic_bits op =
+      omega only (op_low, size_low, rs_low, rt_low, rn_low, is) in
+    let field3 : w % 32 ≡ reg rt = omega only (op_low, size_low, rs_low, rt_low, rn_low, is) in
+    let field4 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (op_low, size_low, rs_low, rt_low, rn_low, is) in
+    is_atomic w (omega only (op_low, size_low, rs_low, rt_low, rn_low, is))
+      (omega only (op_low, size_low, rs_low, rt_low, rn_low, is))
+      (omega only (op_low, size_low, rs_low, rt_low, rn_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, atomic_bits-back op,
+        size_bits-back size, reg-back rs rs_ok, reg-back rt rt_ok, sp-back rn rn_ok)
+
+pub is_compare_swap : (w : ℕ) → w / 2 ^ 21 % 512 ≡ 71 → to_inst w ≡ to_compare_swap w
+is_compare_swap w tag0 = grind_qf
+
+pub compare_swap-back : (w : ℕ) (size : Size) (rs rt rn : Reg)
+    → w ≡ compare_swap_word size rs rt rn
+    → atomic_ok rs rt rn ≡ true
+    → to_inst w ≡ Inst.CompareSwap size rs rt rn
+compare_swap-back w size rs rt rn is ok =
+    let size_low = size_bits-below size in
+    let rs_ok : zero_ok rs ≡ true = grind_qf only ok in
+    let rs_low = reg-below rs rs_ok in
+    let rt_ok : zero_ok rt ≡ true = grind_qf only ok in
+    let rt_low = reg-below rt rt_ok in
+    let rn_ok : sp_ok rn ≡ true = grind_qf only ok in
+    let rn_low = sp-below rn rn_ok in
+    let field0 : w / 2 ^ 30 ≡ size_bits size = omega only (size_low, rs_low, rt_low, rn_low, is) in
+    let field1 : w / 2 ^ 16 % 32 ≡ reg rs = omega only (size_low, rs_low, rt_low, rn_low, is) in
+    let field2 : w % 32 ≡ reg rt = omega only (size_low, rs_low, rt_low, rn_low, is) in
+    let field3 : w / 2 ^ 5 % 32 ≡ reg rn = omega only (size_low, rs_low, rt_low, rn_low, is) in
+    is_compare_swap w (omega only (size_low, rs_low, rt_low, rn_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, size_bits-back size, reg-back rs rs_ok,
+        reg-back rt rt_ok, sp-back rn rn_ok)
+
+pub is_thread_pointer : (w : ℕ) → w / 2 ^ 21 % 2048 ≡ 1705 → to_inst w ≡ to_thread_pointer w
+is_thread_pointer w tag0 = grind_qf
+
+pub thread_pointer-back : (w : ℕ) (rd : Reg)
+    → w ≡ thread_pointer_word rd
+    → zero_ok rd ≡ true
+    → to_inst w ≡ Inst.ThreadPointer rd
+thread_pointer-back w rd is ok =
+    let rd_ok : zero_ok rd ≡ true = grind_qf only ok in
+    let rd_low = reg-below rd rd_ok in
+    let field0 : w % 32 ≡ reg rd = omega only (rd_low, is) in
+    is_thread_pointer w (omega only (rd_low, is)) ∙ grind_qf only (field0, reg-back rd rd_ok)
+
+pub is_float_two : (w : ℕ) → w / 2 ^ 24 % 256 ≡ 30 → w / 2 ^ 10 % 4 ≡ 2 → to_inst w ≡ to_float_two w
+is_float_two w tag0 tag1 = in_floating w (omega only tag0) ∙ grind_qf
+
+pub float_two-back : (w : ℕ) (op : FloatTwoOp) (float : Float) (rd rn rm : Vreg)
+    → w ≡ float_two_word op float rd rn rm
+    → three_vregs_ok rd rn rm ≡ true
+    → to_inst w ≡ Inst.FloatTwo op float rd rn rm
+float_two-back w op float rd rn rm is ok =
+    let op_low = float_two_bits-below op in
+    let float_low = float_bits-below float in
+    let rd_low : rd.n < 32 = grind_qf only ok in
+    let rn_low : rn.n < 32 = grind_qf only ok in
+    let rm_low : rm.n < 32 = grind_qf only ok in
+    let field0 : w / 2 ^ 12 % 16 ≡ float_two_bits op =
+      omega only (op_low, float_low, rd_low, rn_low, rm_low, is) in
+    let field1 : w / 2 ^ 22 % 4 ≡ float_bits float =
+      omega only (op_low, float_low, rd_low, rn_low, rm_low, is) in
+    let field2 : w % 32 ≡ rd.n = omega only (op_low, float_low, rd_low, rn_low, rm_low, is) in
+    let field3 : w / 2 ^ 5 % 32 ≡ rn.n =
+      omega only (op_low, float_low, rd_low, rn_low, rm_low, is) in
+    let field4 : w / 2 ^ 16 % 32 ≡ rm.n =
+      omega only (op_low, float_low, rd_low, rn_low, rm_low, is) in
+    is_float_two w (omega only (op_low, float_low, rd_low, rn_low, rm_low, is))
+      (omega only (op_low, float_low, rd_low, rn_low, rm_low, is))
+    ∙ grind_qf only
+        (field0, field1, field2, field3, field4, float_two_bits-back op, float_bits-back float)
+
+pub is_float_one : (w : ℕ)
+    → w / 2 ^ 24 % 256 ≡ 30
+    → w / 2 ^ 10 % 32 ≡ 16
+    → w / 2 ^ 17 % 16 ≢ 1
+    → to_inst w ≡ to_float_one w
+is_float_one w tag0 tag1 other = in_float_other w (omega only tag0) (omega only tag1) ∙ grind_qf
+
+pub float_one-back : (w : ℕ) (op : FloatOneOp) (float : Float) (rd rn : Vreg)
+    → w ≡ float_one_word op float rd rn
+    → two_vregs_ok rd rn ≡ true
+    → to_inst w ≡ Inst.FloatOne op float rd rn
+float_one-back w op float rd rn is ok =
+    let op_low = float_one_bits-below op in
+    let float_low = float_bits-below float in
+    let rd_low : rd.n < 32 = grind_qf only ok in
+    let rn_low : rn.n < 32 = grind_qf only ok in
+    let kind = float_one-kind op in
+    let field0 : w / 2 ^ 15 % 64 ≡ float_one_bits op =
+      omega only (op_low, float_low, rd_low, rn_low, kind, is) in
+    let field1 : w / 2 ^ 22 % 4 ≡ float_bits float =
+      omega only (op_low, float_low, rd_low, rn_low, kind, is) in
+    let field2 : w % 32 ≡ rd.n = omega only (op_low, float_low, rd_low, rn_low, kind, is) in
+    let field3 : w / 2 ^ 5 % 32 ≡ rn.n = omega only (op_low, float_low, rd_low, rn_low, kind, is) in
+    is_float_one w (omega only (op_low, float_low, rd_low, rn_low, kind, is))
+      (omega only (op_low, float_low, rd_low, rn_low, kind, is))
+      (omega only (op_low, float_low, rd_low, rn_low, kind, is))
+    ∙ grind_qf only (field0, field1, field2, field3, float_one_bits-back op, float_bits-back float)
+
+pub is_float_convert : (w : ℕ)
+    → w / 2 ^ 24 % 256 ≡ 30
+    → w / 2 ^ 10 % 32 ≡ 16
+    → w / 2 ^ 16 % 32 ≡ 2
+    → to_inst w ≡ to_float_convert w
+is_float_convert w tag0 tag1 tag2 = in_float_other w (omega only tag0) (omega only tag1) ∙ grind_qf
+
+pub float_convert-back : (w : ℕ) (from : Float) (rd rn : Vreg)
+    → w ≡ float_convert_word from rd rn
+    → two_vregs_ok rd rn ≡ true
+    → to_inst w ≡ Inst.FloatConvert from rd rn
+float_convert-back w from rd rn is ok =
+    let from_low = float_bits-below from in
+    let rd_low : rd.n < 32 = grind_qf only ok in
+    let rn_low : rn.n < 32 = grind_qf only ok in
+    let field0 : w / 2 ^ 22 % 4 ≡ float_bits from = omega only (from_low, rd_low, rn_low, is) in
+    let field1 : w % 32 ≡ rd.n = omega only (from_low, rd_low, rn_low, is) in
+    let field2 : w / 2 ^ 5 % 32 ≡ rn.n = omega only (from_low, rd_low, rn_low, is) in
+    is_float_convert w (omega only (from_low, rd_low, rn_low, is))
+      (omega only (from_low, rd_low, rn_low, is)) (omega only (from_low, rd_low, rn_low, is))
+    ∙ grind_qf only (field0, field1, field2, float_bits-back from)
+
+pub is_float_compare :
+    (w : ℕ) → w / 2 ^ 24 % 256 ≡ 30 → w / 2 ^ 10 % 64 ≡ 8 → to_inst w ≡ to_float_compare w
+is_float_compare w tag0 tag1 = in_float_other w (omega only tag0) (omega only tag1) ∙ grind_qf
+
+pub float_compare-back : (w : ℕ) (float : Float) (rn rm : Vreg)
+    → w ≡ float_compare_word float rn rm
+    → two_vregs_ok rn rm ≡ true
+    → to_inst w ≡ Inst.FloatCompare float rn rm
+float_compare-back w float rn rm is ok =
+    let float_low = float_bits-below float in
+    let rn_low : rn.n < 32 = grind_qf only ok in
+    let rm_low : rm.n < 32 = grind_qf only ok in
+    let field0 : w / 2 ^ 22 % 4 ≡ float_bits float = omega only (float_low, rn_low, rm_low, is) in
+    let field1 : w / 2 ^ 5 % 32 ≡ rn.n = omega only (float_low, rn_low, rm_low, is) in
+    let field2 : w / 2 ^ 16 % 32 ≡ rm.n = omega only (float_low, rn_low, rm_low, is) in
+    is_float_compare w (omega only (float_low, rn_low, rm_low, is))
+      (omega only (float_low, rn_low, rm_low, is))
+    ∙ grind_qf only (field0, field1, field2, float_bits-back float)
+
+pub is_float_select :
+    (w : ℕ) → w / 2 ^ 24 % 256 ≡ 30 → w / 2 ^ 10 % 4 ≡ 3 → to_inst w ≡ to_float_select w
+is_float_select w tag0 tag1 = in_floating w (omega only tag0) ∙ grind_qf
+
+pub float_select-back : (w : ℕ) (float : Float) (rd rn rm : Vreg) (cond : Cond)
+    → w ≡ float_select_word float rd rn rm cond
+    → three_vregs_ok rd rn rm ≡ true
+    → to_inst w ≡ Inst.FloatSelect float rd rn rm cond
+float_select-back w float rd rn rm cond is ok =
+    let float_low = float_bits-below float in
+    let rd_low : rd.n < 32 = grind_qf only ok in
+    let rn_low : rn.n < 32 = grind_qf only ok in
+    let rm_low : rm.n < 32 = grind_qf only ok in
+    let cond_low = cond_bits-below cond in
+    let field0 : w / 2 ^ 22 % 4 ≡ float_bits float =
+      omega only (float_low, rd_low, rn_low, rm_low, cond_low, is) in
+    let field1 : w / 2 ^ 12 % 16 ≡ cond_bits cond =
+      omega only (float_low, rd_low, rn_low, rm_low, cond_low, is) in
+    let field2 : w % 32 ≡ rd.n = omega only (float_low, rd_low, rn_low, rm_low, cond_low, is) in
+    let field3 : w / 2 ^ 5 % 32 ≡ rn.n =
+      omega only (float_low, rd_low, rn_low, rm_low, cond_low, is) in
+    let field4 : w / 2 ^ 16 % 32 ≡ rm.n =
+      omega only (float_low, rd_low, rn_low, rm_low, cond_low, is) in
+    is_float_select w (omega only (float_low, rd_low, rn_low, rm_low, cond_low, is))
+      (omega only (float_low, rd_low, rn_low, rm_low, cond_low, is))
+    ∙ grind_qf only
+        (field0, field1, field2, field3, field4, float_bits-back float, cond_bits-back cond)
+
+pub is_float_fused : (w : ℕ) → w / 2 ^ 24 % 256 ≡ 31 → to_inst w ≡ to_float_fused w
+is_float_fused w tag0 = grind_qf
+
+pub float_fused-back : (w : ℕ) (op : FusedOp) (float : Float) (rd rn rm ra : Vreg)
+    → w ≡ float_fused_word op float rd rn rm ra
+    → float_fused_ok rd rn rm ra ≡ true
+    → to_inst w ≡ Inst.FloatFused op float rd rn rm ra
+float_fused-back w op float rd rn rm ra is ok =
+    let op_low = fused_bits-below op in
+    let float_low = float_bits-below float in
+    let rd_low : rd.n < 32 = grind_qf only ok in
+    let rn_low : rn.n < 32 = grind_qf only ok in
+    let rm_low : rm.n < 32 = grind_qf only ok in
+    let ra_low : ra.n < 32 = grind_qf only ok in
+    let field0 : w / 2 ^ 21 % 2 * 2 + w / 2 ^ 15 % 2 ≡ fused_bits op =
+      omega only (op_low, float_low, rd_low, rn_low, rm_low, ra_low, is) in
+    let field1 : w / 2 ^ 22 % 4 ≡ float_bits float =
+      omega only (op_low, float_low, rd_low, rn_low, rm_low, ra_low, is) in
+    let field2 : w % 32 ≡ rd.n =
+      omega only (op_low, float_low, rd_low, rn_low, rm_low, ra_low, is) in
+    let field3 : w / 2 ^ 5 % 32 ≡ rn.n =
+      omega only (op_low, float_low, rd_low, rn_low, rm_low, ra_low, is) in
+    let field4 : w / 2 ^ 16 % 32 ≡ rm.n =
+      omega only (op_low, float_low, rd_low, rn_low, rm_low, ra_low, is) in
+    let field5 : w / 2 ^ 10 % 32 ≡ ra.n =
+      omega only (op_low, float_low, rd_low, rn_low, rm_low, ra_low, is) in
+    is_float_fused w (omega only (op_low, float_low, rd_low, rn_low, rm_low, ra_low, is))
+    ∙ grind_qf only
+        (field0, field1, field2, field3, field4, field5, fused_bits-back op, float_bits-back float)
+
+pub is_float_to_int : (w : ℕ)
+    → w / 2 ^ 24 % 32 ≡ 30
+    → w / 2 ^ 10 % 64 ≡ 0
+    → w / 2 ^ 17 % 4 ≡ 0
+    → to_inst w ≡ to_float_to_int w
+is_float_to_int w tag0 tag1 tag2 = in_float_other w (omega only tag0) (omega only tag1) ∙ grind_qf
+
+pub float_to_int-back :
+    (w : ℕ) (rounding : Rounding) (signed : Bool) (width : Width) (float : Float) (rd : Reg)
+    (rn : Vreg)
+    → w ≡ float_to_int_word rounding signed width float rd rn
+    → mixed_ok rd rn ≡ true
+    → to_inst w ≡ Inst.FloatToInt rounding signed width float rd rn
+float_to_int-back w rounding signed width float rd rn is ok =
+    let rounding_low = rounding_bits-below rounding in
+    let signed_low = bit-below signed in
+    let width_low = width_bits-below width in
+    let float_low = float_bits-below float in
+    let rd_ok : zero_ok rd ≡ true = grind_qf only ok in
+    let rd_low = reg-below rd rd_ok in
+    let rn_low : rn.n < 32 = grind_qf only ok in
+    let field0 : w / 2 ^ 19 % 4 ≡ rounding_bits rounding =
+      omega only (rounding_low, signed_low, width_low, float_low, rd_low, rn_low, is) in
+    let field1 : w / 2 ^ 16 % 2 ≡ 1 - bit signed =
+      omega only (rounding_low, signed_low, width_low, float_low, rd_low, rn_low, is) in
+    let field2 : w / 2 ^ 22 % 4 ≡ float_bits float =
+      omega only (rounding_low, signed_low, width_low, float_low, rd_low, rn_low, is) in
+    let field3 : w / 2 ^ 31 ≡ width_bits width =
+      omega only (rounding_low, signed_low, width_low, float_low, rd_low, rn_low, is) in
+    let field4 : w % 32 ≡ reg rd =
+      omega only (rounding_low, signed_low, width_low, float_low, rd_low, rn_low, is) in
+    let field5 : w / 2 ^ 5 % 32 ≡ rn.n =
+      omega only (rounding_low, signed_low, width_low, float_low, rd_low, rn_low, is) in
+    is_float_to_int w
+      (omega only (rounding_low, signed_low, width_low, float_low, rd_low, rn_low, is))
+      (omega only (rounding_low, signed_low, width_low, float_low, rd_low, rn_low, is))
+      (omega only (rounding_low, signed_low, width_low, float_low, rd_low, rn_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, field5, rounding_bits-back rounding,
+        unbit-back signed, width_bits-back width, float_bits-back float, reg-back rd rd_ok)
+
+pub is_int_to_float : (w : ℕ)
+    → w / 2 ^ 24 % 32 ≡ 30
+    → w / 2 ^ 10 % 64 ≡ 0
+    → w / 2 ^ 17 % 4 ≡ 1
+    → to_inst w ≡ to_int_to_float w
+is_int_to_float w tag0 tag1 tag2 = in_float_other w (omega only tag0) (omega only tag1) ∙ grind_qf
+
+pub int_to_float-back :
+    (w : ℕ) (signed : Bool) (width : Width) (float : Float) (rd : Vreg) (rn : Reg)
+    → w ≡ int_to_float_word signed width float rd rn
+    → mixed_ok rn rd ≡ true
+    → to_inst w ≡ Inst.IntToFloat signed width float rd rn
+int_to_float-back w signed width float rd rn is ok =
+    let signed_low = bit-below signed in
+    let width_low = width_bits-below width in
+    let float_low = float_bits-below float in
+    let rd_low : rd.n < 32 = grind_qf only ok in
+    let rn_ok : zero_ok rn ≡ true = grind_qf only ok in
+    let rn_low = reg-below rn rn_ok in
+    let field0 : w / 2 ^ 16 % 2 ≡ 1 - bit signed =
+      omega only (signed_low, width_low, float_low, rd_low, rn_low, is) in
+    let field1 : w / 2 ^ 22 % 4 ≡ float_bits float =
+      omega only (signed_low, width_low, float_low, rd_low, rn_low, is) in
+    let field2 : w / 2 ^ 31 ≡ width_bits width =
+      omega only (signed_low, width_low, float_low, rd_low, rn_low, is) in
+    let field3 : w % 32 ≡ rd.n =
+      omega only (signed_low, width_low, float_low, rd_low, rn_low, is) in
+    let field4 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (signed_low, width_low, float_low, rd_low, rn_low, is) in
+    is_int_to_float w (omega only (signed_low, width_low, float_low, rd_low, rn_low, is))
+      (omega only (signed_low, width_low, float_low, rd_low, rn_low, is))
+      (omega only (signed_low, width_low, float_low, rd_low, rn_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, unbit-back signed,
+        width_bits-back width, float_bits-back float, reg-back rn rn_ok)
+
+pub is_float_to_bits : (w : ℕ)
+    → w / 2 ^ 24 % 32 ≡ 30
+    → w / 2 ^ 10 % 64 ≡ 0
+    → w / 2 ^ 16 % 8 ≡ 6
+    → to_inst w ≡ to_float_to_bits w
+is_float_to_bits w tag0 tag1 tag2 = in_float_other w (omega only tag0) (omega only tag1) ∙ grind_qf
+
+pub float_to_bits-back : (w : ℕ) (width : Width) (rd : Reg) (rn : Vreg)
+    → w ≡ float_to_bits_word width rd rn
+    → mixed_ok rd rn ≡ true
+    → to_inst w ≡ Inst.FloatToBits width rd rn
+float_to_bits-back w width rd rn is ok =
+    let width_low = width_bits-below width in
+    let rd_ok : zero_ok rd ≡ true = grind_qf only ok in
+    let rd_low = reg-below rd rd_ok in
+    let rn_low : rn.n < 32 = grind_qf only ok in
+    let field0 : w / 2 ^ 31 ≡ width_bits width = omega only (width_low, rd_low, rn_low, is) in
+    let field1 : w % 32 ≡ reg rd = omega only (width_low, rd_low, rn_low, is) in
+    let field2 : w / 2 ^ 5 % 32 ≡ rn.n = omega only (width_low, rd_low, rn_low, is) in
+    is_float_to_bits w (omega only (width_low, rd_low, rn_low, is))
+      (omega only (width_low, rd_low, rn_low, is)) (omega only (width_low, rd_low, rn_low, is))
+    ∙ grind_qf only (field0, field1, field2, width_bits-back width, reg-back rd rd_ok)
+
+pub is_bits_to_float : (w : ℕ)
+    → w / 2 ^ 24 % 32 ≡ 30
+    → w / 2 ^ 10 % 64 ≡ 0
+    → w / 2 ^ 16 % 8 ≡ 7
+    → to_inst w ≡ to_bits_to_float w
+is_bits_to_float w tag0 tag1 tag2 = in_float_other w (omega only tag0) (omega only tag1) ∙ grind_qf
+
+pub bits_to_float-back : (w : ℕ) (width : Width) (rd : Vreg) (rn : Reg)
+    → w ≡ bits_to_float_word width rd rn
+    → mixed_ok rn rd ≡ true
+    → to_inst w ≡ Inst.BitsToFloat width rd rn
+bits_to_float-back w width rd rn is ok =
+    let width_low = width_bits-below width in
+    let rd_low : rd.n < 32 = grind_qf only ok in
+    let rn_ok : zero_ok rn ≡ true = grind_qf only ok in
+    let rn_low = reg-below rn rn_ok in
+    let field0 : w / 2 ^ 31 ≡ width_bits width = omega only (width_low, rd_low, rn_low, is) in
+    let field1 : w % 32 ≡ rd.n = omega only (width_low, rd_low, rn_low, is) in
+    let field2 : w / 2 ^ 5 % 32 ≡ reg rn = omega only (width_low, rd_low, rn_low, is) in
+    is_bits_to_float w (omega only (width_low, rd_low, rn_low, is))
+      (omega only (width_low, rd_low, rn_low, is)) (omega only (width_low, rd_low, rn_low, is))
+    ∙ grind_qf only (field0, field1, field2, width_bits-back width, reg-back rn rn_ok)
+
+pub is_vector_memory : (w : ℕ) → w / 2 ^ 24 % 64 ≡ 61 → to_inst w ≡ to_vector_memory w
+is_vector_memory w tag0 = grind_qf
+
+pub vector_memory-back : (w : ℕ) (access : VectorAccess) (rt : Vreg) (rn : Reg) (offset : ℕ)
+    → w ≡ vector_memory_word access rt rn offset
+    → vector_memory_ok access rt rn offset ≡ true
+    → to_inst w ≡ Inst.VectorMemory access rt rn offset
+vector_memory-back w access rt rn offset is ok =
+    let access_low = vector_bits-below access in
+    let rt_low : rt.n < 32 = grind_qf only ok in
+    let rn_ok : sp_ok rn ≡ true = grind_qf only ok in
+    let rn_low = sp-below rn rn_ok in
+    let whole : offset % vector_unit access ≡ 0 = grind_qf only ok in
+    let offset_low : offset / vector_unit access < 4096 = grind_qf only ok in
+    let field0 : w / 2 ^ 30 * 4 + w / 2 ^ 22 % 4 ≡ vector_bits access =
+      omega only (access_low, rt_low, rn_low, offset_low, is) in
+    let field1 : w / 2 ^ 10 % 4096 ≡ offset / vector_unit access =
+      omega only (access_low, rt_low, rn_low, offset_low, is) in
+    let field2 : w % 32 ≡ rt.n = omega only (access_low, rt_low, rn_low, offset_low, is) in
+    let field3 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (access_low, rt_low, rn_low, offset_low, is) in
+    is_vector_memory w (omega only (access_low, rt_low, rn_low, offset_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, vector_bits-back access, sp-back rn rn_ok,
+        vector-unit-back offset access whole)
+
+pub is_vector_memory_near : (w : ℕ) → w / 2 ^ 24 % 64 ≡ 60 → to_inst w ≡ to_vector_memory_near w
+is_vector_memory_near w tag0 = grind_qf
+
+pub vector_memory_near-back :
+    (w : ℕ) (near : Near) (access : VectorAccess) (rt : Vreg) (rn : Reg) (offset : ℤ)
+    → w ≡ vector_memory_near_word near access rt rn offset
+    → vector_near_ok rt rn offset ≡ true
+    → to_inst w ≡ Inst.VectorMemoryNear near access rt rn offset
+vector_memory_near-back w near access rt rn offset is ok =
+    let near_low = near_bits-below near in
+    let access_low = vector_bits-below access in
+    let rt_low : rt.n < 32 = grind_qf only ok in
+    let rn_ok : sp_ok rn ≡ true = grind_qf only ok in
+    let rn_low = sp-below rn rn_ok in
+    let offset_ok : fits offset 512 ≡ true = grind_qf only ok in
+    let offset_low = wrapped-below offset 512 offset_ok in
+    let field0 : w / 2 ^ 30 * 4 + w / 2 ^ 22 % 4 ≡ vector_bits access =
+      omega only (near_low, access_low, rt_low, rn_low, offset_low, is) in
+    let field1 : w / 2 ^ 10 % 4 ≡ near_bits near =
+      omega only (near_low, access_low, rt_low, rn_low, offset_low, is) in
+    let field2 : w / 2 ^ 12 % 512 ≡ wrapped offset 512 =
+      omega only (near_low, access_low, rt_low, rn_low, offset_low, is) in
+    let field3 : w % 32 ≡ rt.n =
+      omega only (near_low, access_low, rt_low, rn_low, offset_low, is) in
+    let field4 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (near_low, access_low, rt_low, rn_low, offset_low, is) in
+    is_vector_memory_near w (omega only (near_low, access_low, rt_low, rn_low, offset_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, near_bits-back near,
+        vector_bits-back access, sp-back rn rn_ok, wrapped-back offset 512 offset_ok)
+
+pub is_pair : (w : ℕ) → w / 2 ^ 27 % 8 ≡ 5 → w / 2 ^ 25 % 4 ≡ 0 → to_inst w ≡ to_pair w
+is_pair w tag0 tag1 = grind_qf
+
+pub pair-back : (w : ℕ) (op : PairOp) (near : Near) (rt other rn : Reg) (offset : ℤ)
+    → w ≡ pair_word op near rt other rn offset
+    → pair_ok op near rt other rn offset ≡ true
+    → to_inst w ≡ Inst.Pair op near rt other rn offset
+pair-back w op near rt other rn offset is ok =
+    let rt_ok : zero_ok rt ≡ true = grind_qf only ok in
+    let other_ok : zero_ok other ≡ true = grind_qf only ok in
+    let rn_ok : sp_ok rn ≡ true = grind_qf only ok in
+    let offset_ok : fits offset (128 * pair_unit op) ≡ true = grind_qf only ok in
+    let whole : wrapped offset (128 * pair_unit op) % pair_unit op ≡ 0 = grind_qf only ok in
+    let offset_low = wrapped-below offset (128 * pair_unit op) offset_ok in
+    let count_low : wrapped offset (128 * pair_unit op) / pair_unit op < 128 =
+      grind only (offset_low, pair_unit-is op) in
+    let low0 = reg-below rt rt_ok in
+    let low1 = reg-below other other_ok in
+    let low2 = sp-below rn rn_ok in
+    let low3 = pair_bits-below op in
+    let low4 = pair_near-below near in
+    let field0 : w / 2 ^ 30 * 2 + w / 2 ^ 22 % 2 ≡ pair_bits op =
+      omega only (low0, low1, low2, low3, low4, count_low, is) in
+    let field1 : w / 2 ^ 23 % 4 ≡ pair_near near =
+      omega only (low0, low1, low2, low3, low4, count_low, is) in
+    let field2 : w % 32 ≡ reg rt = omega only (low0, low1, low2, low3, low4, count_low, is) in
+    let field3 : w / 2 ^ 10 % 32 ≡ reg other =
+      omega only (low0, low1, low2, low3, low4, count_low, is) in
+    let field4 : w / 2 ^ 5 % 32 ≡ reg rn =
+      omega only (low0, low1, low2, low3, low4, count_low, is) in
+    let field5 : w / 2 ^ 15 % 128 ≡ wrapped offset (128 * pair_unit op) / pair_unit op =
+      omega only (low0, low1, low2, low3, low4, count_low, is) in
+    is_pair w (omega only (low0, low1, low2, low3, low4, count_low, is))
+      (omega only (low0, low1, low2, low3, low4, count_low, is))
+    ∙ grind_qf only (field0, field1, field2, field3, field4, field5, pair_bits-back op,
+        pair_near-back near, reg-back rt rt_ok, reg-back other other_ok, sp-back rn rn_ok,
+        scaled-back offset (128 * pair_unit op) (pair_unit op) offset_ok whole)
+
+-- A branch's field, and the offset that comes back from it.
+pub counted : (offset : ℤ) (count : ℕ)
+    → reaches offset (4 * count) ≡ true
+    → (wrapped offset (4 * count) / 4 < count)
+      × (unwrapped (wrapped offset (4 * count) / 4 * 4) (4 * count) ≡ offset)
+counted offset count ok =
+    let offset_ok : fits offset (4 * count) ≡ true = grind_qf only ok in
+    let whole : wrapped offset (4 * count) % 4 ≡ 0 = grind_qf only ok in
+    let below = wrapped-below offset (4 * count) offset_ok in
+    (omega only below, scaled-back offset (4 * count) 4 offset_ok whole)
+
+pub is_branch : (w : ℕ) → w / 2 ^ 26 % 32 ≡ 5 → to_inst w ≡ to_branch w
+is_branch w tag = grind_qf
+
+pub branch-back : (w : ℕ) (link : Bool) (offset : ℤ)
+    → w ≡ branch_word link offset
+    → reaches offset 268435456 ≡ true
+    → to_inst w ≡ Inst.Branch link offset
+branch-back w link offset is ok =
+    let far = counted offset 67108864 ok in
+    let low = far.0 in
+    let link_low = bit-below link in
+    let field0 : w % 67108864 ≡ wrapped offset 268435456 / 4 = omega only (low, link_low, is) in
+    let field1 : w / 2 ^ 31 ≡ bit link = omega only (low, link_low, is) in
+    is_branch w (omega only (low, link_low, is))
+    ∙ grind_qf only (field0, field1, far.1, bit-back link)
+
+pub is_branch_if : (w : ℕ) → w / 2 ^ 24 ≡ 84 → to_inst w ≡ to_branch_if w
+is_branch_if w tag = grind_qf
+
+pub branch_if-back : (w : ℕ) (cond : Cond) (offset : ℤ)
+    → w ≡ branch_if_word cond offset
+    → reaches offset 2097152 ≡ true
+    → to_inst w ≡ Inst.BranchIf cond offset
+branch_if-back w cond offset is ok =
+    let far = counted offset 524288 ok in
+    let low = far.0 in
+    let cond_low = cond_bits-below cond in
+    let field0 : w / 2 ^ 5 % 524288 ≡ wrapped offset 2097152 / 4 = omega only (low, cond_low, is) in
+    let field1 : w % 32 ≡ cond_bits cond = omega only (low, cond_low, is) in
+    is_branch_if w (omega only (low, cond_low, is))
+    ∙ grind_qf only (field0, field1, far.1, cond_bits-back cond)
+
+pub is_branch_zero : (w : ℕ) → w / 2 ^ 25 % 64 ≡ 26 → to_inst w ≡ to_branch_zero w
+is_branch_zero w tag = grind_qf
+
+pub branch_zero-back : (w : ℕ) (nonzero : Bool) (width : Width) (rt : Reg) (offset : ℤ)
+    → w ≡ branch_zero_word nonzero width rt offset
+    → (zero_ok rt && reaches offset 2097152) ≡ true
+    → to_inst w ≡ Inst.BranchZero nonzero width rt offset
+branch_zero-back w nonzero width rt offset is ok =
+    let rt_ok : zero_ok rt ≡ true = grind_qf only ok in
+    let far = counted offset 524288 (grind_qf only ok) in
+    let low0 = far.0 in
+    let low1 = bit-below nonzero in
+    let low2 = width_bits-below width in
+    let low3 = reg-below rt rt_ok in
+    let field0 : w / 2 ^ 5 % 524288 ≡ wrapped offset 2097152 / 4 =
+      omega only (low0, low1, low2, low3, is) in
+    let field1 : w % 32 ≡ reg rt = omega only (low0, low1, low2, low3, is) in
+    let field2 : w / 2 ^ 24 % 2 ≡ bit nonzero = omega only (low0, low1, low2, low3, is) in
+    let field3 : w / 2 ^ 31 ≡ width_bits width = omega only (low0, low1, low2, low3, is) in
+    is_branch_zero w (omega only (low0, low1, low2, low3, is))
+    ∙ grind_qf only (field0, field1, field2, field3, far.1, bit-back nonzero, width_bits-back width,
+        reg-back rt rt_ok)
+
+pub is_branch_bit : (w : ℕ) → w / 2 ^ 25 % 64 ≡ 27 → to_inst w ≡ to_branch_bit w
+is_branch_bit w tag = grind_qf
+
+pub branch_bit-back : (w : ℕ) (nonzero : Bool) (rt : Reg) (number : ℕ) (offset : ℤ)
+    → w ≡ branch_bit_word nonzero rt number offset
+    → (zero_ok rt && ltb number 64 && reaches offset 65536) ≡ true
+    → to_inst w ≡ Inst.BranchBit nonzero rt number offset
+branch_bit-back w nonzero rt number offset is ok =
+    let rt_ok : zero_ok rt ≡ true = grind_qf only ok in
+    let small : number < 64 = grind_qf only ok in
+    let far = counted offset 16384 (grind_qf only ok) in
+    let low0 = far.0 in
+    let low1 = bit-below nonzero in
+    let low3 = reg-below rt rt_ok in
+    let field0 : w / 2 ^ 5 % 16384 ≡ wrapped offset 65536 / 4 =
+      omega only (low0, low1, small, low3, is) in
+    let field1 : w % 32 ≡ reg rt = omega only (low0, low1, small, low3, is) in
+    let field2 : w / 2 ^ 24 % 2 ≡ bit nonzero = omega only (low0, low1, small, low3, is) in
+    let field3 : w / 2 ^ 31 * 32 + w / 2 ^ 19 % 32 ≡ number =
+      omega only (low0, low1, small, low3, is) in
+    is_branch_bit w (omega only (low0, low1, small, low3, is))
+    ∙ grind_qf only (field0, field1, field2, field3, far.1, bit-back nonzero, reg-back rt rt_ok)
+
+pub is_address : (w : ℕ) → w / 2 ^ 24 % 32 ≡ 16 → to_inst w ≡ to_address w
+is_address w tag = grind_qf
+
+pub address-back : (w : ℕ) (page : Bool) (rd : Reg) (offset : ℤ)
+    → w ≡ address_word page rd offset
+    → (zero_ok rd && fits offset 2097152) ≡ true
+    → to_inst w ≡ cond page (Inst.AddressPage rd offset) (Inst.Address rd offset)
+address-back w page rd offset is ok =
+    let rd_ok : zero_ok rd ≡ true = grind_qf only ok in
+    let offset_ok : fits offset 2097152 ≡ true = grind_qf only ok in
+    let low0 = wrapped-below offset 2097152 offset_ok in
+    let low1 = bit-below page in
+    let low2 = reg-below rd rd_ok in
+    let field0 : w / 2 ^ 5 % 524288 * 4 + w / 2 ^ 29 % 4 ≡ wrapped offset 2097152 =
+      omega only (low0, low1, low2, is) in
+    let field1 : w % 32 ≡ reg rd = omega only (low0, low1, low2, is) in
+    let field2 : w / 2 ^ 31 ≡ bit page = omega only (low0, low1, low2, is) in
+    is_address w (omega only (low0, low1, low2, is))
+    ∙ grind_qf only (field0, field1, field2, wrapped-back offset 2097152 offset_ok, bit-back page,
+        reg-back rd rd_ok)
+
+pub is_trap : (w : ℕ) → w / 2 ^ 24 ≡ 212 → to_inst w ≡ to_trap w
+is_trap w tag = grind_qf
+
+pub break-back :
+    (w code : ℕ) → w ≡ break_word code → ltb code 65536 ≡ true → to_inst w ≡ Inst.Break code
+break-back w code is ok =
+    let small : code < 65536 = grind_qf only ok in
+    let field0 : w / 2 ^ 5 % 65536 ≡ code = omega only (small, is) in
+    let field1 : w / 2 ^ 21 % 2 ≡ 1 = omega only (small, is) in
+    is_trap w (omega only (small, is)) ∙ grind_qf only (field0, field1)
+
+pub system_call-back : (w code : ℕ)
+    → w ≡ system_call_word code
+    → ltb code 65536 ≡ true
+    → to_inst w ≡ Inst.SystemCall code
+system_call-back w code is ok =
+    let small : code < 65536 = grind_qf only ok in
+    let field0 : w / 2 ^ 5 % 65536 ≡ code = omega only (small, is) in
+    let field1 : w / 2 ^ 21 % 2 ≡ 0 = omega only (small, is) in
+    is_trap w (omega only (small, is)) ∙ grind_qf only (field0, field1)
+
+pub is_bytes : (w : ℕ) → w / 2 ^ 24 % 32 ≡ 14 → to_inst w ≡ to_bytes w
+is_bytes w tag = grind_qf
+
+pub count_ones-back : (w : ℕ) (rd rn : Vreg)
+    → w ≡ count_ones_word rd rn
+    → two_vregs_ok rd rn ≡ true
+    → to_inst w ≡ Inst.CountOnes rd rn
+count_ones-back w rd rn is ok =
+    let rd_low : rd.n < 32 = grind_qf only ok in
+    let rn_low : rn.n < 32 = grind_qf only ok in
+    let field0 : w % 32 ≡ rd.n = omega only (rd_low, rn_low, is) in
+    let field1 : w / 2 ^ 5 % 32 ≡ rn.n = omega only (rd_low, rn_low, is) in
+    let field2 : w / 2 ^ 16 % 32 ≡ 0 = omega only (rd_low, rn_low, is) in
+    is_bytes w (omega only (rd_low, rn_low, is)) ∙ grind_qf only (field0, field1, field2)
+
+pub sum_bytes-back : (w : ℕ) (rd rn : Vreg)
+    → w ≡ sum_bytes_word rd rn
+    → two_vregs_ok rd rn ≡ true
+    → to_inst w ≡ Inst.SumBytes rd rn
+sum_bytes-back w rd rn is ok =
+    let rd_low : rd.n < 32 = grind_qf only ok in
+    let rn_low : rn.n < 32 = grind_qf only ok in
+    let field0 : w % 32 ≡ rd.n = omega only (rd_low, rn_low, is) in
+    let field1 : w / 2 ^ 5 % 32 ≡ rn.n = omega only (rd_low, rn_low, is) in
+    let field2 : w / 2 ^ 16 % 32 ≡ 17 = omega only (rd_low, rn_low, is) in
+    is_bytes w (omega only (rd_low, rn_low, is)) ∙ grind_qf only (field0, field1, field2)
+
+-- All of them.
+pub inst-back : (inst : Inst) → valid inst ≡ true → to_inst (word_of inst) ≡ inst
+inst-back (Inst.Move op width rd value shift) ok = move-back _ op width rd value shift refl ok
+inst-back (Inst.AddImm op width rd rn value high) ok =
+    add_imm-back _ op width rd rn value high refl ok
+inst-back (Inst.AddReg op width rd rn rm shift amount) ok =
+    add_reg-back _ op width rd rn rm shift amount refl ok
+inst-back (Inst.AddExtended op width rd rn rm extend amount) ok =
+    add_extended-back _ op width rd rn rm extend amount refl ok
+inst-back (Inst.LogicImm op width rd rn mask) ok = logic_imm-back _ op width rd rn mask refl ok
+inst-back (Inst.LogicReg op width rd rn rm shift amount) ok =
+    logic_reg-back _ op width rd rn rm shift amount refl ok
+inst-back (Inst.Field op width rd rn turn last) ok = field-back _ op width rd rn turn last refl ok
+inst-back (Inst.Extract width rd rn rm low) ok = extract-back _ width rd rn rm low refl ok
+inst-back (Inst.Two op width rd rn rm) ok = two-back _ op width rd rn rm refl ok
+inst-back (Inst.One op width rd rn) ok = one-back _ op width rd rn refl ok
+inst-back (Inst.Multiply op width rd rn rm ra) ok = multiply-back _ op width rd rn rm ra refl ok
+inst-back (Inst.MultiplyLong op rd rn rm ra) ok = multiply_long-back _ op rd rn rm ra refl ok
+inst-back (Inst.MultiplyHigh signed rd rn rm) ok = multiply_high-back _ signed rd rn rm refl ok
+inst-back (Inst.Select op width rd rn rm cond) ok = select-back _ op width rd rn rm cond refl ok
+inst-back (Inst.Memory access rt rn offset) ok = memory-back _ access rt rn offset refl ok
+inst-back (Inst.MemoryNear near access rt rn offset) ok =
+    memory_near-back _ near access rt rn offset refl ok
+inst-back (Inst.MemoryIndexed access rt rn rm extend scaled) ok =
+    memory_indexed-back _ access rt rn rm extend scaled refl ok
+inst-back (Inst.Pair op near rt other rn offset) ok = pair-back _ op near rt other rn offset refl ok
+inst-back (Inst.Branch link offset) ok = branch-back _ link offset refl ok
+inst-back (Inst.BranchIf cond offset) ok = branch_if-back _ cond offset refl ok
+inst-back (Inst.BranchZero nonzero width rt offset) ok =
+    branch_zero-back _ nonzero width rt offset refl ok
+inst-back (Inst.BranchBit nonzero rt bit offset) ok =
+    branch_bit-back _ nonzero rt bit offset refl ok
+inst-back (Inst.BranchReg op rn) ok = branch_reg-back _ op rn refl ok
+inst-back (Inst.Address rd offset) ok = address-back _ false rd offset refl ok
+inst-back (Inst.AddressPage rd pages) ok = address-back _ true rd pages refl ok
+inst-back (Inst.Break code) ok = break-back _ code refl ok
+inst-back (Inst.SystemCall code) ok = system_call-back _ code refl ok
+inst-back Inst.Nop ok = refl
+inst-back (Inst.LoadAcquire size exclusive rt rn) ok =
+    load_acquire-back _ size exclusive rt rn refl ok
+inst-back (Inst.StoreRelease size rt rn) ok = store_release-back _ size rt rn refl ok
+inst-back (Inst.StoreExclusive size status rt rn) ok =
+    store_exclusive-back _ size status rt rn refl ok
+inst-back (Inst.Atomic op size rs rt rn) ok = atomic-back _ op size rs rt rn refl ok
+inst-back (Inst.CompareSwap size rs rt rn) ok = compare_swap-back _ size rs rt rn refl ok
+inst-back Inst.Barrier ok = refl
+inst-back (Inst.ThreadPointer rd) ok = thread_pointer-back _ rd refl ok
+inst-back (Inst.FloatTwo op float rd rn rm) ok = float_two-back _ op float rd rn rm refl ok
+inst-back (Inst.FloatOne op float rd rn) ok = float_one-back _ op float rd rn refl ok
+inst-back (Inst.FloatConvert from rd rn) ok = float_convert-back _ from rd rn refl ok
+inst-back (Inst.FloatCompare float rn rm) ok = float_compare-back _ float rn rm refl ok
+inst-back (Inst.FloatSelect float rd rn rm cond) ok =
+    float_select-back _ float rd rn rm cond refl ok
+inst-back (Inst.FloatFused op float rd rn rm ra) ok =
+    float_fused-back _ op float rd rn rm ra refl ok
+inst-back (Inst.FloatToInt rounding signed width float rd rn) ok =
+    float_to_int-back _ rounding signed width float rd rn refl ok
+inst-back (Inst.IntToFloat signed width float rd rn) ok =
+    int_to_float-back _ signed width float rd rn refl ok
+inst-back (Inst.FloatToBits width rd rn) ok = float_to_bits-back _ width rd rn refl ok
+inst-back (Inst.BitsToFloat width rd rn) ok = bits_to_float-back _ width rd rn refl ok
+inst-back (Inst.CountOnes rd rn) ok = count_ones-back _ rd rn refl ok
+inst-back (Inst.SumBytes rd rn) ok = sum_bytes-back _ rd rn refl ok
+inst-back (Inst.VectorMemory access rt rn offset) ok =
+    vector_memory-back _ access rt rn offset refl ok
+inst-back (Inst.VectorMemoryNear near access rt rn offset) ok =
+    vector_memory_near-back _ near access rt rn offset refl ok
+
+-- What `decode` does with the instruction that it finds.
+abbrev pub checked_inst : ℕ → Inst → Option Inst
+checked_inst w inst = cond (valid inst && eqb (word_of inst) w) (Some inst) None
+
+pub checked : (w : ℕ) (inst other : Inst)
+    → other ≡ inst
+    → valid inst ≡ true
+    → word_of inst ≡ w
+    → checked_inst w other ≡ Some inst
+checked w inst other same ok is = ap (checked_inst w) same ∙ grind_qf only (ok, is)
+
+pub found : (w : ℕ) (inst other : Inst) → checked_inst w other ≡ Some inst → encode inst ≡ Some w
+found w inst other is = grind_qf
+
+pub decode-encode : (w : ℕ) (inst : Inst) → encode inst ≡ Some w → decode w ≡ Some inst
+decode-encode w inst is =
+    let ok : valid inst ≡ true = grind_qf only is in
+    let same : word_of inst ≡ w = grind_qf only is in
+    let back : to_inst w ≡ inst = ap to_inst (sym same) ∙ inst-back inst ok in
+    checked w inst (to_inst w) back ok same
+
+pub encode-decode : (w : ℕ) (inst : Inst) → decode w ≡ Some inst → encode inst ≡ Some w
+encode-decode w inst is = found w inst (to_inst w) is

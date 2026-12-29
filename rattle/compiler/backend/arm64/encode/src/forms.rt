@@ -1,0 +1,272 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Shorthands of the assembler. A count that its shift has no room for gives an instruction that
+//! `encode` refuses.
+
+use crate::data::bits_of;
+use crate::{AddOp, Cond, FieldOp, Inst, JumpOp, LogicOp, MulOp, Reg, SelectOp, Shift, Width};
+
+pub const FP: Reg = Reg::X { n: 29 };
+
+pub const LR: Reg = Reg::X { n: 30 };
+
+pub fn x(n: u32) -> Reg
+    ensures { result ≡ types.Reg.X n }
+{
+    Reg::X { n }
+}
+
+/// Either may be the stack pointer, and `rn` may be zero if `rd` isn't the stack pointer.
+pub fn mov(width: Width, rd: Reg, rn: Reg) -> Inst {
+    match (rd, rn) {
+        (Reg::Sp, _) | (_, Reg::Sp) => Inst::AddImm {
+            op: AddOp::Add,
+            width,
+            rd,
+            rn,
+            value: 0,
+            high: false,
+        },
+        _ => Inst::LogicReg {
+            op: LogicOp::Orr,
+            width,
+            rd,
+            rn: Reg::Zr,
+            rm: rn,
+            shift: Shift::Lsl,
+            amount: 0,
+        },
+    }
+}
+
+/// `op` of two registers.
+pub fn add(op: AddOp, width: Width, rd: Reg, rn: Reg, rm: Reg) -> Inst {
+    Inst::AddReg {
+        op,
+        width,
+        rd,
+        rn,
+        rm,
+        shift: Shift::Lsl,
+        amount: 0,
+    }
+}
+
+/// `op` of a register and a constant below 4096.
+pub fn add_imm(op: AddOp, width: Width, rd: Reg, rn: Reg, value: u32) -> Inst {
+    Inst::AddImm {
+        op,
+        width,
+        rd,
+        rn,
+        value,
+        high: false,
+    }
+}
+
+pub fn logic(op: LogicOp, width: Width, rd: Reg, rn: Reg, rm: Reg) -> Inst {
+    Inst::LogicReg {
+        op,
+        width,
+        rd,
+        rn,
+        rm,
+        shift: Shift::Lsl,
+        amount: 0,
+    }
+}
+
+pub fn cmp(width: Width, rn: Reg, rm: Reg) -> Inst {
+    add(AddOp::Subs, width, Reg::Zr, rn, rm)
+}
+
+pub fn cmp_imm(width: Width, rn: Reg, value: u32) -> Inst {
+    add_imm(AddOp::Subs, width, Reg::Zr, rn, value)
+}
+
+pub fn cmn_imm(width: Width, rn: Reg, value: u32) -> Inst {
+    add_imm(AddOp::Adds, width, Reg::Zr, rn, value)
+}
+
+pub fn tst(width: Width, rn: Reg, rm: Reg) -> Inst {
+    logic(LogicOp::Ands, width, Reg::Zr, rn, rm)
+}
+
+pub fn neg(width: Width, rd: Reg, rm: Reg) -> Inst {
+    add(AddOp::Sub, width, rd, Reg::Zr, rm)
+}
+
+pub fn mvn(width: Width, rd: Reg, rm: Reg) -> Inst {
+    logic(LogicOp::Orn, width, rd, Reg::Zr, rm)
+}
+
+fn refused(op: FieldOp, width: Width, rd: Reg, rn: Reg) -> Inst {
+    Inst::Field {
+        op,
+        width,
+        rd,
+        rn,
+        turn: 64,
+        last: 64,
+    }
+}
+
+pub fn lsl(width: Width, rd: Reg, rn: Reg, by: u32) -> Inst {
+    let bits = bits_of(width);
+    if by < bits {
+        Inst::Field {
+            op: FieldOp::Ubfm,
+            width,
+            rd,
+            rn,
+            turn: (bits - by) % bits,
+            last: bits - 1 - by,
+        }
+    } else {
+        refused(FieldOp::Ubfm, width, rd, rn)
+    }
+}
+
+pub fn lsr(width: Width, rd: Reg, rn: Reg, by: u32) -> Inst {
+    Inst::Field {
+        op: FieldOp::Ubfm,
+        width,
+        rd,
+        rn,
+        turn: by,
+        last: bits_of(width) - 1,
+    }
+}
+
+pub fn asr(width: Width, rd: Reg, rn: Reg, by: u32) -> Inst {
+    Inst::Field {
+        op: FieldOp::Sbfm,
+        width,
+        rd,
+        rn,
+        turn: by,
+        last: bits_of(width) - 1,
+    }
+}
+
+pub fn ror(width: Width, rd: Reg, rn: Reg, by: u32) -> Inst {
+    Inst::Extract {
+        width,
+        rd,
+        rn,
+        rm: rn,
+        low: by,
+    }
+}
+
+/// Keeps the low `bits`, from 1 to 32, and clears the others.
+pub fn zero_extend(rd: Reg, rn: Reg, bits: u32) -> Inst {
+    if 1 <= bits && bits <= 32 {
+        Inst::Field {
+            op: FieldOp::Ubfm,
+            width: Width::W32,
+            rd,
+            rn,
+            turn: 0,
+            last: bits - 1,
+        }
+    } else {
+        refused(FieldOp::Ubfm, Width::W32, rd, rn)
+    }
+}
+
+/// Copies the highest of the low `bits`, from 1 to the width, into those above.
+pub fn sign_extend(width: Width, rd: Reg, rn: Reg, bits: u32) -> Inst {
+    if 1 <= bits {
+        Inst::Field {
+            op: FieldOp::Sbfm,
+            width,
+            rd,
+            rn,
+            turn: 0,
+            last: bits - 1,
+        }
+    } else {
+        refused(FieldOp::Sbfm, width, rd, rn)
+    }
+}
+
+pub fn mul(width: Width, rd: Reg, rn: Reg, rm: Reg) -> Inst {
+    Inst::Multiply {
+        op: MulOp::Madd,
+        width,
+        rd,
+        rn,
+        rm,
+        ra: Reg::Zr,
+    }
+}
+
+pub fn umulh(rd: Reg, rn: Reg, rm: Reg) -> Inst {
+    Inst::MultiplyHigh {
+        signed: false,
+        rd,
+        rn,
+        rm,
+    }
+}
+
+pub fn smulh(rd: Reg, rn: Reg, rm: Reg) -> Inst {
+    Inst::MultiplyHigh {
+        signed: true,
+        rd,
+        rn,
+        rm,
+    }
+}
+
+pub fn inverse(cond: Cond) -> Cond {
+    match cond {
+        Cond::Eq => Cond::Ne,
+        Cond::Ne => Cond::Eq,
+        Cond::Cs => Cond::Cc,
+        Cond::Cc => Cond::Cs,
+        Cond::Mi => Cond::Pl,
+        Cond::Pl => Cond::Mi,
+        Cond::Vs => Cond::Vc,
+        Cond::Vc => Cond::Vs,
+        Cond::Hi => Cond::Ls,
+        Cond::Ls => Cond::Hi,
+        Cond::Ge => Cond::Lt,
+        Cond::Lt => Cond::Ge,
+        Cond::Gt => Cond::Le,
+        Cond::Le => Cond::Gt,
+    }
+}
+
+/// 1 if the condition holds, and 0 if not.
+pub fn cset(width: Width, rd: Reg, cond: Cond) -> Inst {
+    Inst::Select {
+        op: SelectOp::Csinc,
+        width,
+        rd,
+        rn: Reg::Zr,
+        rm: Reg::Zr,
+        cond: inverse(cond),
+    }
+}
+
+/// All ones if the condition holds, and 0 if not.
+pub fn csetm(width: Width, rd: Reg, cond: Cond) -> Inst {
+    Inst::Select {
+        op: SelectOp::Csinv,
+        width,
+        rd,
+        rn: Reg::Zr,
+        rm: Reg::Zr,
+        cond: inverse(cond),
+    }
+}
+
+pub fn ret() -> Inst {
+    Inst::BranchReg {
+        op: JumpOp::Ret,
+        rn: LR,
+    }
+}

@@ -1,0 +1,42 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the crate gives for an instruction and for a word.
+
+from Rattle.arm64.specs.Fields use bit
+from Rattle.arm64.specs.Whole use to_inst, valid, word_of
+from Rattle.arm64.types use Inst
+from RattleGenerated.Prelude use None, Option, Some, cond, eqb, ltb, ℕ, ℤ, ◌&&◌
+
+abbrev pub encode : Inst → Option ℕ
+encode inst = cond (valid inst) (Some (word_of inst)) None
+
+abbrev pub decode : ℕ → Option Inst
+decode w = cond (valid (to_inst w) && eqb (word_of (to_inst w)) w) (Some (to_inst w)) None
+
+-- The same instruction with another offset, if it has one.
+abbrev pub moved : ℤ → Option Inst → Option Inst
+moved offset (Some (Inst.Branch link _)) = Some (Inst.Branch link offset)
+moved offset (Some (Inst.BranchIf cond _)) = Some (Inst.BranchIf cond offset)
+moved offset (Some (Inst.BranchZero nonzero width rt _)) =
+    Some (Inst.BranchZero nonzero width rt offset)
+moved offset (Some (Inst.BranchBit nonzero rt bit _)) = Some (Inst.BranchBit nonzero rt bit offset)
+moved offset (Some (Inst.Address rd _)) = Some (Inst.Address rd offset)
+moved offset (Some (Inst.AddressPage rd _)) = Some (Inst.AddressPage rd offset)
+moved _ _ = None
+
+abbrev pub lowered : ℕ → Option Inst → Option Inst
+lowered low (Some (Inst.AddImm op width rd rn _ high)) = Some (Inst.AddImm op width rd rn low high)
+lowered low (Some (Inst.Memory access rt rn _)) = Some (Inst.Memory access rt rn low)
+lowered low (Some (Inst.VectorMemory access rt rn _)) = Some (Inst.VectorMemory access rt rn low)
+lowered _ _ = None
+
+abbrev pub encoded : Option Inst → Option ℕ
+encoded (Some inst) = encode inst
+encoded None = None
+
+abbrev pub retarget : ℕ → ℤ → Option ℕ
+retarget w offset = encoded (moved offset (decode w))
+
+abbrev pub with_low12 : ℕ → ℕ → Option ℕ
+with_low12 w low = cond (ltb low 4096) (encoded (lowered low (decode w))) None

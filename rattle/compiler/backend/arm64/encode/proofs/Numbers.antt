@@ -1,0 +1,539 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Each register and operation comes back from its number, which fits its field.
+
+from Rattle.arm64.specs.Data use mask_ok, result_ok, to_result
+from Rattle.arm64.specs.Fields use
+    access_bits, add_bits, atomic_bits, bit, cond_bits, extend_bits, field_bits, float_bits,
+    float_one_bits, float_two_bits, fused_bits, jump_bits, logic_bits, long_bits, mask_bits,
+    move_bits, mul_bits, near_bits, one_bits, or_sp, or_zero, pair_bits, reg, rounding_bits,
+    select_bits, shift_bits, size_bits, sp_ok, to_access, to_add_op, to_atomic_op, to_cond,
+    to_extend, to_field_op, to_float, to_float_one_op, to_float_two_op, to_fused_op, to_jump_op,
+    to_logic_op, to_long_op, to_mask_op, to_move_op, to_mul_op, to_near, to_one_op, to_pair_op,
+    to_rounding, to_select_op, to_shift, to_size, to_two_op, to_vector_access, to_width, two_bits,
+    vector_bits, width_bits, zero_ok
+from Rattle.arm64.specs.Float use vector_unit
+from Rattle.arm64.specs.Memory use
+    fits, pair_near, pair_unit, to_pair_near, unit, unwrapped, wrapped
+from Rattle.arm64.types use
+    Access, AddOp, AtomicOp, Cond, Extend, FieldOp, Float, FloatOneOp, FloatTwoOp, FusedOp, JumpOp,
+    LogicOp, LongOp, Mask, MaskOp, MoveOp, MulOp, Near, OneOp, PairOp, Reg, Rounding, SelectOp,
+    Shift, Size, TwoOp, VectorAccess, Width
+from RattleGenerated.Prelude use
+    Bool, eqb, false, inl, inr, pos, true, ℕ, ℤ, ◌%◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleIntegers.Integer use negsuc
+from std.Path use ap, refl, ◌∙◌
+
+pub reg-below : (r : Reg) → zero_ok r ≡ true → reg r < 32
+reg-below (Reg.X n) ok = grind_qf
+reg-below Reg.Sp ok = omega
+reg-below Reg.Zr ok = omega
+
+pub sp-below : (r : Reg) → sp_ok r ≡ true → reg r < 32
+sp-below (Reg.X n) ok = grind_qf
+sp-below Reg.Sp ok = omega
+sp-below Reg.Zr ok = omega
+
+pub reg-back : (r : Reg) → zero_ok r ≡ true → or_zero (reg r) ≡ r
+reg-back (Reg.X n) ok = grind_qf
+reg-back Reg.Sp ok = grind_qf
+reg-back Reg.Zr ok = refl
+
+pub sp-back : (r : Reg) → sp_ok r ≡ true → or_sp (reg r) ≡ r
+sp-back (Reg.X n) ok = grind_qf
+sp-back Reg.Sp ok = refl
+sp-back Reg.Zr ok = grind_qf
+
+pub result-below : (flags : Bool) (r : Reg) → result_ok flags r ≡ true → reg r < 32
+result-below false r ok = sp-below r ok
+result-below true r ok = reg-below r ok
+
+pub result-back : (flags : Bool) (r : Reg) → result_ok flags r ≡ true → to_result flags (reg r) ≡ r
+result-back false r ok = sp-back r ok
+result-back true r ok = reg-back r ok
+
+pub unbit-back : (b : Bool) → eqb (1 - bit b) 0 ≡ b
+unbit-back false = refl
+unbit-back true = refl
+
+pub mask-below :
+    (width : Width) (mask : Mask) → mask_ok width mask ≡ true → (mask.turn < 64) × (mask.size < 64)
+mask-below width mask ok = grind_qf
+
+pub unit-back : (offset : ℕ) (access : Access)
+    → offset % unit access ≡ 0
+    → offset / unit access * unit access ≡ offset
+unit-back offset access whole = grind_qf
+
+pub wrapped-below : (offset : ℤ) (span : ℕ) → fits offset span ≡ true → wrapped offset span < span
+wrapped-below (pos n) span ok = grind_qf
+wrapped-below (negsuc n) span ok = grind_qf
+
+pub wrapped-back : (offset : ℤ) (span : ℕ)
+    → fits offset span ≡ true
+    → unwrapped (wrapped offset span) span ≡ offset
+wrapped-back (pos n) span ok = grind_qf
+wrapped-back (negsuc n) span ok = grind_qf
+
+pub bit-below : (b : Bool) → bit b < 2
+bit-below false = omega
+bit-below true = omega
+
+pub bit-back : (b : Bool) → eqb (bit b) 1 ≡ b
+bit-back false = refl
+bit-back true = refl
+
+pub width_bits-back : (op : Width) → to_width (width_bits op) ≡ op
+width_bits-back Width.W32 = refl
+width_bits-back Width.W64 = refl
+
+pub width_bits-below : (op : Width) → width_bits op < 2
+width_bits-below Width.W32 = omega
+width_bits-below Width.W64 = omega
+
+pub cond_bits-back : (op : Cond) → to_cond (cond_bits op) ≡ op
+cond_bits-back Cond.Eq = refl
+cond_bits-back Cond.Ne = refl
+cond_bits-back Cond.Cs = refl
+cond_bits-back Cond.Cc = refl
+cond_bits-back Cond.Mi = refl
+cond_bits-back Cond.Pl = refl
+cond_bits-back Cond.Vs = refl
+cond_bits-back Cond.Vc = refl
+cond_bits-back Cond.Hi = refl
+cond_bits-back Cond.Ls = refl
+cond_bits-back Cond.Ge = refl
+cond_bits-back Cond.Lt = refl
+cond_bits-back Cond.Gt = refl
+cond_bits-back Cond.Le = refl
+
+pub cond_bits-below : (op : Cond) → cond_bits op < 14
+cond_bits-below Cond.Eq = omega
+cond_bits-below Cond.Ne = omega
+cond_bits-below Cond.Cs = omega
+cond_bits-below Cond.Cc = omega
+cond_bits-below Cond.Mi = omega
+cond_bits-below Cond.Pl = omega
+cond_bits-below Cond.Vs = omega
+cond_bits-below Cond.Vc = omega
+cond_bits-below Cond.Hi = omega
+cond_bits-below Cond.Ls = omega
+cond_bits-below Cond.Ge = omega
+cond_bits-below Cond.Lt = omega
+cond_bits-below Cond.Gt = omega
+cond_bits-below Cond.Le = omega
+
+pub shift_bits-back : (op : Shift) → to_shift (shift_bits op) ≡ op
+shift_bits-back Shift.Lsl = refl
+shift_bits-back Shift.Lsr = refl
+shift_bits-back Shift.Asr = refl
+shift_bits-back Shift.Ror = refl
+
+pub shift_bits-below : (op : Shift) → shift_bits op < 4
+shift_bits-below Shift.Lsl = omega
+shift_bits-below Shift.Lsr = omega
+shift_bits-below Shift.Asr = omega
+shift_bits-below Shift.Ror = omega
+
+pub extend_bits-back : (op : Extend) → to_extend (extend_bits op) ≡ op
+extend_bits-back Extend.Uxtb = refl
+extend_bits-back Extend.Uxth = refl
+extend_bits-back Extend.Uxtw = refl
+extend_bits-back Extend.Uxtx = refl
+extend_bits-back Extend.Sxtb = refl
+extend_bits-back Extend.Sxth = refl
+extend_bits-back Extend.Sxtw = refl
+extend_bits-back Extend.Sxtx = refl
+
+pub extend_bits-below : (op : Extend) → extend_bits op < 8
+extend_bits-below Extend.Uxtb = omega
+extend_bits-below Extend.Uxth = omega
+extend_bits-below Extend.Uxtw = omega
+extend_bits-below Extend.Uxtx = omega
+extend_bits-below Extend.Sxtb = omega
+extend_bits-below Extend.Sxth = omega
+extend_bits-below Extend.Sxtw = omega
+extend_bits-below Extend.Sxtx = omega
+
+pub move_bits-back : (op : MoveOp) → to_move_op (move_bits op) ≡ op
+move_bits-back MoveOp.Movn = refl
+move_bits-back MoveOp.Movz = refl
+move_bits-back MoveOp.Movk = refl
+
+pub move_bits-below : (op : MoveOp) → move_bits op < 4
+move_bits-below MoveOp.Movn = omega
+move_bits-below MoveOp.Movz = omega
+move_bits-below MoveOp.Movk = omega
+
+pub add_bits-back : (op : AddOp) → to_add_op (add_bits op) ≡ op
+add_bits-back AddOp.Add = refl
+add_bits-back AddOp.Adds = refl
+add_bits-back AddOp.Sub = refl
+add_bits-back AddOp.Subs = refl
+
+pub add_bits-below : (op : AddOp) → add_bits op < 4
+add_bits-below AddOp.Add = omega
+add_bits-below AddOp.Adds = omega
+add_bits-below AddOp.Sub = omega
+add_bits-below AddOp.Subs = omega
+
+pub mask_bits-back : (op : MaskOp) → to_mask_op (mask_bits op) ≡ op
+mask_bits-back MaskOp.And = refl
+mask_bits-back MaskOp.Orr = refl
+mask_bits-back MaskOp.Eor = refl
+mask_bits-back MaskOp.Ands = refl
+
+pub mask_bits-below : (op : MaskOp) → mask_bits op < 4
+mask_bits-below MaskOp.And = omega
+mask_bits-below MaskOp.Orr = omega
+mask_bits-below MaskOp.Eor = omega
+mask_bits-below MaskOp.Ands = omega
+
+pub logic_bits-back : (op : LogicOp) → to_logic_op (logic_bits op) ≡ op
+logic_bits-back LogicOp.And = refl
+logic_bits-back LogicOp.Bic = refl
+logic_bits-back LogicOp.Orr = refl
+logic_bits-back LogicOp.Orn = refl
+logic_bits-back LogicOp.Eor = refl
+logic_bits-back LogicOp.Eon = refl
+logic_bits-back LogicOp.Ands = refl
+logic_bits-back LogicOp.Bics = refl
+
+pub logic_bits-below : (op : LogicOp) → logic_bits op < 8
+logic_bits-below LogicOp.And = omega
+logic_bits-below LogicOp.Bic = omega
+logic_bits-below LogicOp.Orr = omega
+logic_bits-below LogicOp.Orn = omega
+logic_bits-below LogicOp.Eor = omega
+logic_bits-below LogicOp.Eon = omega
+logic_bits-below LogicOp.Ands = omega
+logic_bits-below LogicOp.Bics = omega
+
+pub field_bits-back : (op : FieldOp) → to_field_op (field_bits op) ≡ op
+field_bits-back FieldOp.Sbfm = refl
+field_bits-back FieldOp.Bfm = refl
+field_bits-back FieldOp.Ubfm = refl
+
+pub field_bits-below : (op : FieldOp) → field_bits op < 3
+field_bits-below FieldOp.Sbfm = omega
+field_bits-below FieldOp.Bfm = omega
+field_bits-below FieldOp.Ubfm = omega
+
+pub two_bits-back : (op : TwoOp) → to_two_op (two_bits op) ≡ op
+two_bits-back TwoOp.Udiv = refl
+two_bits-back TwoOp.Sdiv = refl
+two_bits-back TwoOp.Lsl = refl
+two_bits-back TwoOp.Lsr = refl
+two_bits-back TwoOp.Asr = refl
+two_bits-back TwoOp.Ror = refl
+
+pub two_bits-below : (op : TwoOp) → two_bits op < 12
+two_bits-below TwoOp.Udiv = omega
+two_bits-below TwoOp.Sdiv = omega
+two_bits-below TwoOp.Lsl = omega
+two_bits-below TwoOp.Lsr = omega
+two_bits-below TwoOp.Asr = omega
+two_bits-below TwoOp.Ror = omega
+
+pub one_bits-back : (op : OneOp) → to_one_op (one_bits op) ≡ op
+one_bits-back OneOp.Rbit = refl
+one_bits-back OneOp.Rev16 = refl
+one_bits-back OneOp.Rev32 = refl
+one_bits-back OneOp.Rev64 = refl
+one_bits-back OneOp.Clz = refl
+one_bits-back OneOp.Cls = refl
+
+pub one_bits-below : (op : OneOp) → one_bits op < 6
+one_bits-below OneOp.Rbit = omega
+one_bits-below OneOp.Rev16 = omega
+one_bits-below OneOp.Rev32 = omega
+one_bits-below OneOp.Rev64 = omega
+one_bits-below OneOp.Clz = omega
+one_bits-below OneOp.Cls = omega
+
+pub mul_bits-back : (op : MulOp) → to_mul_op (mul_bits op) ≡ op
+mul_bits-back MulOp.Madd = refl
+mul_bits-back MulOp.Msub = refl
+
+pub mul_bits-below : (op : MulOp) → mul_bits op < 2
+mul_bits-below MulOp.Madd = omega
+mul_bits-below MulOp.Msub = omega
+
+pub long_bits-back : (op : LongOp) → to_long_op (long_bits op) ≡ op
+long_bits-back LongOp.Smaddl = refl
+long_bits-back LongOp.Smsubl = refl
+long_bits-back LongOp.Umaddl = refl
+long_bits-back LongOp.Umsubl = refl
+
+pub long_bits-below : (op : LongOp) → long_bits op < 12
+long_bits-below LongOp.Smaddl = omega
+long_bits-below LongOp.Smsubl = omega
+long_bits-below LongOp.Umaddl = omega
+long_bits-below LongOp.Umsubl = omega
+
+pub select_bits-back : (op : SelectOp) → to_select_op (select_bits op) ≡ op
+select_bits-back SelectOp.Csel = refl
+select_bits-back SelectOp.Csinc = refl
+select_bits-back SelectOp.Csinv = refl
+select_bits-back SelectOp.Csneg = refl
+
+pub select_bits-below : (op : SelectOp) → select_bits op < 4
+select_bits-below SelectOp.Csel = omega
+select_bits-below SelectOp.Csinc = omega
+select_bits-below SelectOp.Csinv = omega
+select_bits-below SelectOp.Csneg = omega
+
+pub access_bits-back : (op : Access) → to_access (access_bits op) ≡ op
+access_bits-back Access.Store8 = refl
+access_bits-back Access.Load8 = refl
+access_bits-back Access.Signed8To64 = refl
+access_bits-back Access.Signed8To32 = refl
+access_bits-back Access.Store16 = refl
+access_bits-back Access.Load16 = refl
+access_bits-back Access.Signed16To64 = refl
+access_bits-back Access.Signed16To32 = refl
+access_bits-back Access.Store32 = refl
+access_bits-back Access.Load32 = refl
+access_bits-back Access.Signed32To64 = refl
+access_bits-back Access.Store64 = refl
+access_bits-back Access.Load64 = refl
+
+pub access_bits-below : (op : Access) → access_bits op < 14
+access_bits-below Access.Store8 = omega
+access_bits-below Access.Load8 = omega
+access_bits-below Access.Signed8To64 = omega
+access_bits-below Access.Signed8To32 = omega
+access_bits-below Access.Store16 = omega
+access_bits-below Access.Load16 = omega
+access_bits-below Access.Signed16To64 = omega
+access_bits-below Access.Signed16To32 = omega
+access_bits-below Access.Store32 = omega
+access_bits-below Access.Load32 = omega
+access_bits-below Access.Signed32To64 = omega
+access_bits-below Access.Store64 = omega
+access_bits-below Access.Load64 = omega
+
+pub near_bits-back : (op : Near) → to_near (near_bits op) ≡ op
+near_bits-back Near.Offset = refl
+near_bits-back Near.Post = refl
+near_bits-back Near.Pre = refl
+
+pub near_bits-below : (op : Near) → near_bits op < 4
+near_bits-below Near.Offset = omega
+near_bits-below Near.Post = omega
+near_bits-below Near.Pre = omega
+
+pub pair_bits-back : (op : PairOp) → to_pair_op (pair_bits op) ≡ op
+pair_bits-back PairOp.Store32 = refl
+pair_bits-back PairOp.Load32 = refl
+pair_bits-back PairOp.Signed32To64 = refl
+pair_bits-back PairOp.Store64 = refl
+pair_bits-back PairOp.Load64 = refl
+
+pub pair_bits-below : (op : PairOp) → pair_bits op < 6
+pair_bits-below PairOp.Store32 = omega
+pair_bits-below PairOp.Load32 = omega
+pair_bits-below PairOp.Signed32To64 = omega
+pair_bits-below PairOp.Store64 = omega
+pair_bits-below PairOp.Load64 = omega
+
+pub jump_bits-back : (op : JumpOp) → to_jump_op (jump_bits op) ≡ op
+jump_bits-back JumpOp.Br = refl
+jump_bits-back JumpOp.Blr = refl
+jump_bits-back JumpOp.Ret = refl
+
+pub jump_bits-below : (op : JumpOp) → jump_bits op < 3
+jump_bits-below JumpOp.Br = omega
+jump_bits-below JumpOp.Blr = omega
+jump_bits-below JumpOp.Ret = omega
+
+-- A long product's kind has 1 in its low two bits.
+pub long-kind : (op : LongOp) → long_bits op / 2 % 4 ≡ 1
+long-kind LongOp.Smaddl = refl
+long-kind LongOp.Smsubl = refl
+long-kind LongOp.Umaddl = refl
+long-kind LongOp.Umsubl = refl
+
+pub pair_near-below : (near : Near) → pair_near near < 4
+pair_near-below Near.Offset = omega
+pair_near-below Near.Post = omega
+pair_near-below Near.Pre = omega
+
+pub pair_near-back : (near : Near) → to_pair_near (pair_near near) ≡ near
+pair_near-back Near.Offset = refl
+pair_near-back Near.Post = refl
+pair_near-back Near.Pre = refl
+
+pub pair_unit-is : (op : PairOp) → (pair_unit op ≡ 4) ⊎ (pair_unit op ≡ 8)
+pair_unit-is PairOp.Store32 = inl refl
+pair_unit-is PairOp.Load32 = inl refl
+pair_unit-is PairOp.Signed32To64 = inl refl
+pair_unit-is PairOp.Store64 = inr refl
+pair_unit-is PairOp.Load64 = inr refl
+
+-- A signed field that counts `unit`s comes back.
+pub scaled-back : (offset : ℤ) (span unit : ℕ)
+    → fits offset span ≡ true
+    → wrapped offset span % unit ≡ 0
+    → unwrapped (wrapped offset span / unit * unit) span ≡ offset
+scaled-back offset span unit ok whole =
+    let same : wrapped offset span / unit * unit ≡ wrapped offset span = grind only whole in
+    ap (λ n. unwrapped n span) same ∙ wrapped-back offset span ok
+
+pub size_bits-back : (op : Size) → to_size (size_bits op) ≡ op
+size_bits-back Size.B1 = refl
+size_bits-back Size.B2 = refl
+size_bits-back Size.B4 = refl
+size_bits-back Size.B8 = refl
+
+pub size_bits-below : (op : Size) → size_bits op < 4
+size_bits-below Size.B1 = omega
+size_bits-below Size.B2 = omega
+size_bits-below Size.B4 = omega
+size_bits-below Size.B8 = omega
+
+pub atomic_bits-back : (op : AtomicOp) → to_atomic_op (atomic_bits op) ≡ op
+atomic_bits-back AtomicOp.Add = refl
+atomic_bits-back AtomicOp.Clear = refl
+atomic_bits-back AtomicOp.Xor = refl
+atomic_bits-back AtomicOp.Set = refl
+atomic_bits-back AtomicOp.SignedMax = refl
+atomic_bits-back AtomicOp.SignedMin = refl
+atomic_bits-back AtomicOp.UnsignedMax = refl
+atomic_bits-back AtomicOp.UnsignedMin = refl
+atomic_bits-back AtomicOp.Swap = refl
+
+pub atomic_bits-below : (op : AtomicOp) → atomic_bits op < 9
+atomic_bits-below AtomicOp.Add = omega
+atomic_bits-below AtomicOp.Clear = omega
+atomic_bits-below AtomicOp.Xor = omega
+atomic_bits-below AtomicOp.Set = omega
+atomic_bits-below AtomicOp.SignedMax = omega
+atomic_bits-below AtomicOp.SignedMin = omega
+atomic_bits-below AtomicOp.UnsignedMax = omega
+atomic_bits-below AtomicOp.UnsignedMin = omega
+atomic_bits-below AtomicOp.Swap = omega
+
+pub float_bits-back : (op : Float) → to_float (float_bits op) ≡ op
+float_bits-back Float.F32 = refl
+float_bits-back Float.F64 = refl
+
+pub float_bits-below : (op : Float) → float_bits op < 2
+float_bits-below Float.F32 = omega
+float_bits-below Float.F64 = omega
+
+pub float_two_bits-back : (op : FloatTwoOp) → to_float_two_op (float_two_bits op) ≡ op
+float_two_bits-back FloatTwoOp.Fmul = refl
+float_two_bits-back FloatTwoOp.Fdiv = refl
+float_two_bits-back FloatTwoOp.Fadd = refl
+float_two_bits-back FloatTwoOp.Fsub = refl
+float_two_bits-back FloatTwoOp.Fmax = refl
+float_two_bits-back FloatTwoOp.Fmin = refl
+float_two_bits-back FloatTwoOp.Fmaxnm = refl
+float_two_bits-back FloatTwoOp.Fminnm = refl
+float_two_bits-back FloatTwoOp.Fnmul = refl
+
+pub float_two_bits-below : (op : FloatTwoOp) → float_two_bits op < 9
+float_two_bits-below FloatTwoOp.Fmul = omega
+float_two_bits-below FloatTwoOp.Fdiv = omega
+float_two_bits-below FloatTwoOp.Fadd = omega
+float_two_bits-below FloatTwoOp.Fsub = omega
+float_two_bits-below FloatTwoOp.Fmax = omega
+float_two_bits-below FloatTwoOp.Fmin = omega
+float_two_bits-below FloatTwoOp.Fmaxnm = omega
+float_two_bits-below FloatTwoOp.Fminnm = omega
+float_two_bits-below FloatTwoOp.Fnmul = omega
+
+pub float_one_bits-back : (op : FloatOneOp) → to_float_one_op (float_one_bits op) ≡ op
+float_one_bits-back FloatOneOp.Fmov = refl
+float_one_bits-back FloatOneOp.Fabs = refl
+float_one_bits-back FloatOneOp.Fneg = refl
+float_one_bits-back FloatOneOp.Fsqrt = refl
+float_one_bits-back FloatOneOp.Frintn = refl
+float_one_bits-back FloatOneOp.Frintp = refl
+float_one_bits-back FloatOneOp.Frintm = refl
+float_one_bits-back FloatOneOp.Frintz = refl
+float_one_bits-back FloatOneOp.Frinta = refl
+float_one_bits-back FloatOneOp.Frintx = refl
+float_one_bits-back FloatOneOp.Frinti = refl
+
+pub float_one_bits-below : (op : FloatOneOp) → float_one_bits op < 16
+float_one_bits-below FloatOneOp.Fmov = omega
+float_one_bits-below FloatOneOp.Fabs = omega
+float_one_bits-below FloatOneOp.Fneg = omega
+float_one_bits-below FloatOneOp.Fsqrt = omega
+float_one_bits-below FloatOneOp.Frintn = omega
+float_one_bits-below FloatOneOp.Frintp = omega
+float_one_bits-below FloatOneOp.Frintm = omega
+float_one_bits-below FloatOneOp.Frintz = omega
+float_one_bits-below FloatOneOp.Frinta = omega
+float_one_bits-below FloatOneOp.Frintx = omega
+float_one_bits-below FloatOneOp.Frinti = omega
+
+pub fused_bits-back : (op : FusedOp) → to_fused_op (fused_bits op) ≡ op
+fused_bits-back FusedOp.Fmadd = refl
+fused_bits-back FusedOp.Fmsub = refl
+fused_bits-back FusedOp.Fnmadd = refl
+fused_bits-back FusedOp.Fnmsub = refl
+
+pub fused_bits-below : (op : FusedOp) → fused_bits op < 4
+fused_bits-below FusedOp.Fmadd = omega
+fused_bits-below FusedOp.Fmsub = omega
+fused_bits-below FusedOp.Fnmadd = omega
+fused_bits-below FusedOp.Fnmsub = omega
+
+pub rounding_bits-back : (op : Rounding) → to_rounding (rounding_bits op) ≡ op
+rounding_bits-back Rounding.Nearest = refl
+rounding_bits-back Rounding.Up = refl
+rounding_bits-back Rounding.Down = refl
+rounding_bits-back Rounding.Zero = refl
+
+pub rounding_bits-below : (op : Rounding) → rounding_bits op < 4
+rounding_bits-below Rounding.Nearest = omega
+rounding_bits-below Rounding.Up = omega
+rounding_bits-below Rounding.Down = omega
+rounding_bits-below Rounding.Zero = omega
+
+pub vector_bits-back : (op : VectorAccess) → to_vector_access (vector_bits op) ≡ op
+vector_bits-back VectorAccess.Store8 = refl
+vector_bits-back VectorAccess.Load8 = refl
+vector_bits-back VectorAccess.Store128 = refl
+vector_bits-back VectorAccess.Load128 = refl
+vector_bits-back VectorAccess.Store16 = refl
+vector_bits-back VectorAccess.Load16 = refl
+vector_bits-back VectorAccess.Store32 = refl
+vector_bits-back VectorAccess.Load32 = refl
+vector_bits-back VectorAccess.Store64 = refl
+vector_bits-back VectorAccess.Load64 = refl
+
+pub vector_bits-below : (op : VectorAccess) → vector_bits op < 14
+vector_bits-below VectorAccess.Store8 = omega
+vector_bits-below VectorAccess.Load8 = omega
+vector_bits-below VectorAccess.Store128 = omega
+vector_bits-below VectorAccess.Load128 = omega
+vector_bits-below VectorAccess.Store16 = omega
+vector_bits-below VectorAccess.Load16 = omega
+vector_bits-below VectorAccess.Store32 = omega
+vector_bits-below VectorAccess.Load32 = omega
+vector_bits-below VectorAccess.Store64 = omega
+vector_bits-below VectorAccess.Load64 = omega
+
+pub vector-unit-back : (offset : ℕ) (access : VectorAccess)
+    → offset % vector_unit access ≡ 0
+    → offset / vector_unit access * vector_unit access ≡ offset
+vector-unit-back offset access whole = grind_qf
+
+-- No other operation has the numbers 4 and 5, which convert.
+pub float_one-kind : (op : FloatOneOp) → float_one_bits op / 4 ≢ 1
+float_one-kind FloatOneOp.Fmov = omega
+float_one-kind FloatOneOp.Fabs = omega
+float_one-kind FloatOneOp.Fneg = omega
+float_one-kind FloatOneOp.Fsqrt = omega
+float_one-kind FloatOneOp.Frintn = omega
+float_one-kind FloatOneOp.Frintp = omega
+float_one-kind FloatOneOp.Frintm = omega
+float_one-kind FloatOneOp.Frintz = omega
+float_one-kind FloatOneOp.Frinta = omega
+float_one-kind FloatOneOp.Frintx = omega
+float_one-kind FloatOneOp.Frinti = omega

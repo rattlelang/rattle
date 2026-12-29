@@ -1,0 +1,630 @@
+// Copyright 2026 Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! ARM64 instructions as data, and the 32-bit words that spell them.
+//!
+//! `encode` refuses an operand that its instruction has no room or no meaning for. `decode` gives
+//! back what `encode` was given, and refuses every word that `encode` can't produce. Both are proved.
+//!
+//! That each word is the processor's own is tested: `tests/compare.py` compares them with an assembler.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod data;
+mod fields;
+mod float;
+mod flow;
+pub mod forms;
+pub mod mask;
+mod memory;
+mod ordered;
+mod patch;
+mod whole;
+
+pub use patch::{retarget, with_low12};
+pub use whole::valid;
+
+/// Number 31 names the stack pointer in some places and zero in others, so they are apart here.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Reg {
+    /// `x0` to `x30`, or `w0` to `w30`.
+    X { n: u32 },
+    Sp,
+    Zr,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Width {
+    W32,
+    W64,
+}
+
+/// In the processor's numbering. `Cs` is also `hs`, unsigned at least, and `Cc` is `lo`, unsigned below.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Cond {
+    Eq,
+    Ne,
+    Cs,
+    Cc,
+    Mi,
+    Pl,
+    Vs,
+    Vc,
+    Hi,
+    Ls,
+    Ge,
+    Lt,
+    Gt,
+    Le,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Shift {
+    Lsl,
+    Lsr,
+    Asr,
+    Ror,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Extend {
+    Uxtb,
+    Uxth,
+    Uxtw,
+    Uxtx,
+    Sxtb,
+    Sxth,
+    Sxtw,
+    Sxtx,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MoveOp {
+    Movn,
+    Movz,
+    Movk,
+}
+
+/// `Adds` and `Subs` set the flags.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AddOp {
+    Add,
+    Adds,
+    Sub,
+    Subs,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MaskOp {
+    And,
+    Orr,
+    Eor,
+    Ands,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LogicOp {
+    And,
+    Bic,
+    Orr,
+    Orn,
+    Eor,
+    Eon,
+    Ands,
+    Bics,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FieldOp {
+    Sbfm,
+    Bfm,
+    Ubfm,
+}
+
+/// Shifts take their count modulo the width.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TwoOp {
+    Udiv,
+    Sdiv,
+    Lsl,
+    Lsr,
+    Asr,
+    Ror,
+}
+
+/// `Rev16` and `Rev32` reverse the bytes in each part of 16 or 32 bits, and `Rev64` needs a 64-bit width.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OneOp {
+    Rbit,
+    Rev16,
+    Rev32,
+    Rev64,
+    Clz,
+    Cls,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MulOp {
+    Madd,
+    Msub,
+}
+
+/// 32 bits times 32 bits plus or minus 64.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LongOp {
+    Smaddl,
+    Smsubl,
+    Umaddl,
+    Umsubl,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SelectOp {
+    Csel,
+    Csinc,
+    Csinv,
+    Csneg,
+}
+
+/// What a load or a store moves. `Load8` to `Load32` clear the rest of the register, and `Signed8To64`
+/// loads 8 bits and extends their sign to 64.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    Store8,
+    Load8,
+    Signed8To64,
+    Signed8To32,
+    Store16,
+    Load16,
+    Signed16To64,
+    Signed16To32,
+    Store32,
+    Load32,
+    Signed32To64,
+    Store64,
+    Load64,
+}
+
+/// `Post` moves the base after the access, and `Pre` before it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Near {
+    Offset,
+    Post,
+    Pre,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PairOp {
+    Store32,
+    Load32,
+    Signed32To64,
+    Store64,
+    Load64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum JumpOp {
+    Br,
+    Blr,
+    Ret,
+}
+
+/// How many bytes an atomic operation moves.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Size {
+    B1,
+    B2,
+    B4,
+    B8,
+}
+
+/// What an atomic operation does to memory with its operand. `Clear` keeps the bits that the operand
+/// doesn't have.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AtomicOp {
+    Add,
+    Clear,
+    Xor,
+    Set,
+    SignedMax,
+    SignedMin,
+    UnsignedMax,
+    UnsignedMin,
+    Swap,
+}
+
+/// `d0` to `d31`, or their low halves `s0` to `s31`, or `q0` to `q31`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Vreg {
+    pub n: u32,
+}
+
+/// `f32` or `f64`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Float {
+    F32,
+    F64,
+}
+
+/// `Fmax` gives NaN if either is one, and `Fmaxnm` the other operand. `Fnmul` negates the product.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FloatTwoOp {
+    Fmul,
+    Fdiv,
+    Fadd,
+    Fsub,
+    Fmax,
+    Fmin,
+    Fmaxnm,
+    Fminnm,
+    Fnmul,
+}
+
+/// The `Frint` operations round to an integer: `n` to nearest with ties to even, `p` up, `m` down, `z` to
+/// zero, `a` to nearest with ties away from zero, and `x` and `i` by the current mode.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FloatOneOp {
+    Fmov,
+    Fabs,
+    Fneg,
+    Fsqrt,
+    Frintn,
+    Frintp,
+    Frintm,
+    Frintz,
+    Frinta,
+    Frintx,
+    Frinti,
+}
+
+/// `Fmadd` is `ra + rn * rm`, `Fmsub` is `ra - rn * rm`, and the others are their negations.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FusedOp {
+    Fmadd,
+    Fmsub,
+    Fnmadd,
+    Fnmsub,
+}
+
+/// To nearest with ties to even, up, down, or to zero.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Rounding {
+    Nearest,
+    Up,
+    Down,
+    Zero,
+}
+
+/// What a load or a store of a vector register moves. A load clears the rest of the register.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum VectorAccess {
+    Store8,
+    Load8,
+    Store128,
+    Load128,
+    Store16,
+    Load16,
+    Store32,
+    Load32,
+    Store64,
+    Load64,
+}
+
+/// The mask of a logical immediate, as the instruction spells it. `mask::of` makes one from a number.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Mask {
+    pub wide: bool,
+    pub turn: u32,
+    pub size: u32,
+}
+
+/// Operands stand in the order of the assembler. `rd` is written, `rn`, `rm` and `ra` are read, and
+/// `rt` is loaded or stored. An `offset` counts bytes from the instruction or the base.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Inst {
+    /// `value` below 2 ^ 16, and `shift` 0, 16, 32 or 48.
+    Move {
+        op: MoveOp,
+        width: Width,
+        rd: Reg,
+        value: u32,
+        shift: u32,
+    },
+    /// `value` below 4096, which `high` multiplies by 4096. `rn` may be `Sp` and not `Zr`. So may `rd`,
+    /// unless the flags are set, where it may be `Zr` and not `Sp`.
+    AddImm {
+        op: AddOp,
+        width: Width,
+        rd: Reg,
+        rn: Reg,
+        value: u32,
+        high: bool,
+    },
+    /// `amount` below the width, and no `Ror`.
+    AddReg {
+        op: AddOp,
+        width: Width,
+        rd: Reg,
+        rn: Reg,
+        rm: Reg,
+        shift: Shift,
+        amount: u32,
+    },
+    /// `rd` and `rn` as in `AddImm`, and `amount` up to 4.
+    AddExtended {
+        op: AddOp,
+        width: Width,
+        rd: Reg,
+        rn: Reg,
+        rm: Reg,
+        extend: Extend,
+        amount: u32,
+    },
+    /// `rd` may be `Sp` and not `Zr`, unless the flags are set.
+    LogicImm {
+        op: MaskOp,
+        width: Width,
+        rd: Reg,
+        rn: Reg,
+        mask: Mask,
+    },
+    LogicReg {
+        op: LogicOp,
+        width: Width,
+        rd: Reg,
+        rn: Reg,
+        rm: Reg,
+        shift: Shift,
+        amount: u32,
+    },
+    /// The manual's `immr` and `imms`, each below the width.
+    Field {
+        op: FieldOp,
+        width: Width,
+        rd: Reg,
+        rn: Reg,
+        turn: u32,
+        last: u32,
+    },
+    /// The low bits of `rn:rm` from bit `low` on, which is below the width.
+    Extract {
+        width: Width,
+        rd: Reg,
+        rn: Reg,
+        rm: Reg,
+        low: u32,
+    },
+    Two {
+        op: TwoOp,
+        width: Width,
+        rd: Reg,
+        rn: Reg,
+        rm: Reg,
+    },
+    One {
+        op: OneOp,
+        width: Width,
+        rd: Reg,
+        rn: Reg,
+    },
+    Multiply {
+        op: MulOp,
+        width: Width,
+        rd: Reg,
+        rn: Reg,
+        rm: Reg,
+        ra: Reg,
+    },
+    MultiplyLong {
+        op: LongOp,
+        rd: Reg,
+        rn: Reg,
+        rm: Reg,
+        ra: Reg,
+    },
+    /// The high 64 bits of a product.
+    MultiplyHigh {
+        signed: bool,
+        rd: Reg,
+        rn: Reg,
+        rm: Reg,
+    },
+    Select {
+        op: SelectOp,
+        width: Width,
+        rd: Reg,
+        rn: Reg,
+        rm: Reg,
+        cond: Cond,
+    },
+    /// `offset` is a multiple of the access's size, and below 4096 times it.
+    Memory {
+        access: Access,
+        rt: Reg,
+        rn: Reg,
+        offset: u32,
+    },
+    /// `offset` from -256 to 255, of any alignment. A base that moves isn't `rt`.
+    MemoryNear {
+        near: Near,
+        access: Access,
+        rt: Reg,
+        rn: Reg,
+        offset: i32,
+    },
+    /// `extend` is `Uxtw`, `Uxtx` (which is `lsl`), `Sxtw` or `Sxtx`. `scaled` multiplies `rm` by the
+    /// access's size.
+    MemoryIndexed {
+        access: Access,
+        rt: Reg,
+        rn: Reg,
+        rm: Reg,
+        extend: Extend,
+        scaled: bool,
+    },
+    /// `offset` is a multiple of the size of one register, from -64 to 63 times it. A base that moves is
+    /// neither register, and a load has two different ones.
+    Pair {
+        op: PairOp,
+        near: Near,
+        rt: Reg,
+        other: Reg,
+        rn: Reg,
+        offset: i32,
+    },
+    /// Within 2 ^ 27 bytes.
+    Branch { link: bool, offset: i32 },
+    /// Within 2 ^ 20 bytes.
+    BranchIf { cond: Cond, offset: i32 },
+    /// `cbz` and `cbnz`, within 2 ^ 20 bytes.
+    BranchZero {
+        nonzero: bool,
+        width: Width,
+        rt: Reg,
+        offset: i32,
+    },
+    /// `tbz` and `tbnz` on a `bit` below 64, within 2 ^ 15 bytes.
+    BranchBit {
+        nonzero: bool,
+        rt: Reg,
+        bit: u32,
+        offset: i32,
+    },
+    BranchReg { op: JumpOp, rn: Reg },
+    /// `adr`, within 2 ^ 20 bytes.
+    Address { rd: Reg, offset: i32 },
+    /// `adrp`: `pages` of 4096 bytes from the instruction's own page, within 2 ^ 20 of them.
+    AddressPage { rd: Reg, pages: i32 },
+    Break { code: u32 },
+    SystemCall { code: u32 },
+    Nop,
+    /// `ldar`, or `ldaxr` if `exclusive`. No later access goes before it.
+    LoadAcquire {
+        size: Size,
+        exclusive: bool,
+        rt: Reg,
+        rn: Reg,
+    },
+    /// `stlr`. No earlier access goes after it.
+    StoreRelease { size: Size, rt: Reg, rn: Reg },
+    /// `stlxr`: `status` is 0 if it stored. It is neither `rt` nor the base.
+    StoreExclusive {
+        size: Size,
+        status: Reg,
+        rt: Reg,
+        rn: Reg,
+    },
+    /// `ldaddal` and the like: `rt` is what memory held. It both acquires and releases.
+    Atomic {
+        op: AtomicOp,
+        size: Size,
+        rs: Reg,
+        rt: Reg,
+        rn: Reg,
+    },
+    /// `casal`: stores `rt` if memory holds `rs`, and `rs` becomes what it held.
+    CompareSwap {
+        size: Size,
+        rs: Reg,
+        rt: Reg,
+        rn: Reg,
+    },
+    /// `dmb ish`.
+    Barrier,
+    /// `mrs` from `tpidrro_el0`, whose value above its low three bits is the address of the thread's own data.
+    ThreadPointer { rd: Reg },
+    FloatTwo {
+        op: FloatTwoOp,
+        float: Float,
+        rd: Vreg,
+        rn: Vreg,
+        rm: Vreg,
+    },
+    FloatOne {
+        op: FloatOneOp,
+        float: Float,
+        rd: Vreg,
+        rn: Vreg,
+    },
+    /// `fcvt` from this format to the other one.
+    FloatConvert { from: Float, rd: Vreg, rn: Vreg },
+    /// After it, `Mi` is less, `Ls` at most, `Eq` equal, `Gt` greater, `Ge` at least, and `Vs` unordered.
+    FloatCompare { float: Float, rn: Vreg, rm: Vreg },
+    FloatSelect {
+        float: Float,
+        rd: Vreg,
+        rn: Vreg,
+        rm: Vreg,
+        cond: Cond,
+    },
+    FloatFused {
+        op: FusedOp,
+        float: Float,
+        rd: Vreg,
+        rn: Vreg,
+        rm: Vreg,
+        ra: Vreg,
+    },
+    /// NaN gives 0, and a number that doesn't fit the nearest one that does, as in Rust's `as`.
+    FloatToInt {
+        rounding: Rounding,
+        signed: bool,
+        width: Width,
+        float: Float,
+        rd: Reg,
+        rn: Vreg,
+    },
+    IntToFloat {
+        signed: bool,
+        width: Width,
+        float: Float,
+        rd: Vreg,
+        rn: Reg,
+    },
+    /// `fmov` of the bits, 32 or 64 by the width.
+    FloatToBits { width: Width, rd: Reg, rn: Vreg },
+    BitsToFloat { width: Width, rd: Vreg, rn: Reg },
+    /// `cnt` counts the ones in each of the low 8 bytes, and `addv` adds these bytes up.
+    CountOnes { rd: Vreg, rn: Vreg },
+    SumBytes { rd: Vreg, rn: Vreg },
+    /// `offset` as in `Memory`.
+    VectorMemory {
+        access: VectorAccess,
+        rt: Vreg,
+        rn: Reg,
+        offset: u32,
+    },
+    /// `offset` as in `MemoryNear`.
+    VectorMemoryNear {
+        near: Near,
+        access: VectorAccess,
+        rt: Vreg,
+        rn: Reg,
+        offset: i32,
+    },
+}
+
+/// The instruction's word, or `None` if an operand is out of range.
+pub fn encode(inst: &Inst) -> Option<u32>
+    ensures { result ≡ specs.encode inst.now }
+{
+    if valid(inst) {
+        Some(whole::word(inst))
+    } else {
+        None
+    }
+}
+
+/// The instruction that `encode` gives this word for, if there is one.
+pub fn decode(word: u32) -> Option<Inst>
+    ensures { result ≡ specs.decode word }
+    ensures exact { (inst : types.Inst) → (result ≡ Some inst) ↔ (specs.encode inst ≡ Some word) }
+{
+    let inst = whole::to_inst(word);
+    if valid(&inst) && whole::word(&inst) == word {
+        Some(inst)
+    } else {
+        None
+    }
+}

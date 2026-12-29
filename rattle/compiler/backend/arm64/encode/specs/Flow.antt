@@ -1,0 +1,88 @@
+-- Copyright 2026 Rattle contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Branches, addresses near the instruction, and traps.
+
+from Rattle.arm64.specs.Fields use
+    bit, cond_bits, jump_bits, or_zero, reg, to_cond, to_jump_op, to_width, width_bits
+from Rattle.arm64.specs.Memory use fits, unwrapped, wrapped
+from Rattle.arm64.types use Cond, Inst, JumpOp, Reg, Width
+from RattleGenerated.Prelude use Bool, cond, eqb, ℕ, ℤ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+
+abbrev pub reaches : ℤ → ℕ → Bool
+reaches offset span = fits offset span && eqb ((wrapped offset span) % 4) 0
+
+abbrev pub branch_word : Bool → ℤ → ℕ
+branch_word link offset = (bit link * 2 ^ 31) + (5 * 2 ^ 26) + (wrapped offset 268435456) / 4
+
+abbrev pub to_branch : ℕ → Inst
+to_branch word = Inst.Branch (eqb (word / 2 ^ 31) 1) (unwrapped ((word % 67108864) * 4) 268435456)
+
+abbrev pub branch_if_word : Cond → ℤ → ℕ
+branch_if_word cond offset =
+    (84 * 2 ^ 24) + (((wrapped offset 2097152) / 4) * 2 ^ 5) + cond_bits cond
+
+abbrev pub to_branch_if : ℕ → Inst
+to_branch_if word =
+    Inst.BranchIf (to_cond (word % 32)) (unwrapped (((word / 2 ^ 5) % 524288) * 4) 2097152)
+
+abbrev pub branch_zero_word : Bool → Width → Reg → ℤ → ℕ
+branch_zero_word nonzero width rt offset =
+    (width_bits width * 2 ^ 31)
+    + (26 * 2 ^ 25)
+    + (bit nonzero * 2 ^ 24)
+    + (((wrapped offset 2097152) / 4) * 2 ^ 5)
+    + reg rt
+
+abbrev pub to_branch_zero : ℕ → Inst
+to_branch_zero word =
+    Inst.BranchZero (eqb ((word / 2 ^ 24) % 2) 1) (to_width (word / 2 ^ 31)) (or_zero (word % 32))
+      (unwrapped (((word / 2 ^ 5) % 524288) * 4) 2097152)
+
+-- The bit's number has its highest digit at the top of the word.
+abbrev pub branch_bit_word : Bool → Reg → ℕ → ℤ → ℕ
+branch_bit_word nonzero rt number offset =
+    ((number / 32) * 2 ^ 31)
+    + (27 * 2 ^ 25)
+    + (bit nonzero * 2 ^ 24)
+    + ((number % 32) * 2 ^ 19)
+    + (((wrapped offset 65536) / 4) * 2 ^ 5)
+    + reg rt
+
+abbrev pub to_branch_bit : ℕ → Inst
+to_branch_bit word =
+    Inst.BranchBit (eqb ((word / 2 ^ 24) % 2) 1) (or_zero (word % 32))
+      ((word / 2 ^ 31) * 32 + (word / 2 ^ 19) % 32) (unwrapped (((word / 2 ^ 5) % 16384) * 4) 65536)
+
+abbrev pub branch_reg_word : JumpOp → Reg → ℕ
+branch_reg_word op rn = (107 * 2 ^ 25) + (jump_bits op * 2 ^ 21) + (31 * 2 ^ 16) + (reg rn * 2 ^ 5)
+
+abbrev pub to_branch_reg : ℕ → Inst
+to_branch_reg word =
+    Inst.BranchReg (to_jump_op ((word / 2 ^ 21) % 4)) (or_zero ((word / 2 ^ 5) % 32))
+
+-- The two lowest bits of an address stand apart from the others.
+abbrev pub address_word : Bool → Reg → ℤ → ℕ
+address_word page rd offset =
+    (bit page * 2 ^ 31)
+    + (((wrapped offset 2097152) % 4) * 2 ^ 29)
+    + (16 * 2 ^ 24)
+    + (((wrapped offset 2097152) / 4) * 2 ^ 5)
+    + reg rd
+
+abbrev pub to_address : ℕ → Inst
+to_address word =
+    let rd = or_zero (word % 32) in
+    let offset = unwrapped (((word / 2 ^ 5) % 524288) * 4 + (word / 2 ^ 29) % 4) 2097152 in
+    cond (eqb (word / 2 ^ 31) 0) (Inst.Address rd offset) (Inst.AddressPage rd offset)
+
+abbrev pub break_word : ℕ → ℕ
+break_word code = (1697 * 2 ^ 21) + (code * 2 ^ 5)
+
+abbrev pub system_call_word : ℕ → ℕ
+system_call_word code = (1696 * 2 ^ 21) + (code * 2 ^ 5) + 1
+
+abbrev pub to_trap : ℕ → Inst
+to_trap word =
+    let code = (word / 2 ^ 5) % 65536 in
+    cond (eqb ((word / 2 ^ 21) % 2) 1) (Inst.Break code) (Inst.SystemCall code)
