@@ -371,8 +371,8 @@ fn a_macros_variable_is_refused_where_a_tuple_or_a_record_is_taken_apart() {
     };
 
     // A use beside a pattern, one in a pattern's type, and a plain binder of the name stay.
-    checked("let (m , k) : ℕ × ℕ = ($n , 3) in m").unwrap();
-    checked("let f : ℕ × ℕ → ℕ = λ ((m , k) : ℕ × (λ (j : ℕ). ℕ) $n). m in f ($n , 3)").unwrap();
+    checked("let (m , _) : ℕ × ℕ = ($n , 3) in m").unwrap();
+    checked("let f : ℕ × ℕ → ℕ = λ ((m , _) : ℕ × (λ (j : ℕ). ℕ) $n). m in f ($n , 3)").unwrap();
     checked("let $n : ℕ = 2 in $n").unwrap();
 
     for text in [

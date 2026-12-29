@@ -89,12 +89,15 @@ check_assuming() {
     fails assuming 'an escaped name in an axiom' 'an escaped name'
 
     edit $source 'fn main' 'const K: u16 = 1; fn main'
-    edit $source 'ensures { result ≡ x % 256' 'requires { elim (Some x) [ Some K ↦ ⊤ | None ↦ ⊥ ] } ensures { result ≡ x % 256'
+    edit $source 'ensures { result ≡ x % 256' 'requires { elim (Some x) [ Some K ↦ K ≡ K | None ↦ ⊥ ] } ensures { result ≡ x % 256'
     fails assuming "a pattern that binds a constant's name" "isn't the constant"
 
     edit $source 'fn main' 'const ONE: u16 = 1; fn main'
     edit $source 'ensures { result ≡ x % 256' 'requires { elim (Some x) [ Some ONE ↦ ⊤ | None ↦ ⊥ ] } ensures { result ≡ x % 256'
     fails assuming 'a pattern that binds a name in capitals' 'would match anything in a pattern'
+
+    edit $source 'ensures { result ≡ x % 256' 'requires { elim (Some x) [ Some limit ↦ ⊤ | None ↦ ⊥ ] } ensures { result ≡ x % 256'
+    fails assuming 'a pattern whose variable nothing uses' 'binds a variable that nothing uses'
 
     printf 'mod specs (Holds : Type 0) where\nabbrev pub It : Type 0\nIt = Holds\n' > "$here/assuming/specs/Lib.antt"
     edit $source 'fn main' 'ghost { from Rattle.assuming.specs ⊥ use It }; fn main'
@@ -126,7 +129,7 @@ check_assuming() {
     edit $source 'exchange(&mut x, &mut y);' 'exchange(&mut x, &mut y); let _file = tmpfile();'
     proves assuming 'an import whose result has a marker with no layout'
 
-    edit $source 'ensures { result ≡ x % 256' 'requires { elim (Some (x + 1)) [ Some x ↦ ⊤ | None ↦ ⊥ ] } ensures { result ≡ x % 256'
+    edit $source 'ensures { result ≡ x % 256' 'requires { elim (Some (x + 1)) [ Some x ↦ x ≡ x | None ↦ ⊥ ] } ensures { result ≡ x % 256'
     fails assuming "a pattern that binds a parameter's name" 'matches any value'
 
     local counted='#[repr(C)] #[derive(Drop)] struct Counted { id: u32, count: core::cell::Cell<u32> } unsafe extern "C" { #[total] #[link_name = "htons"] safe fn merge(a: &Counted, b: &Counted)'

@@ -103,7 +103,7 @@ pub fn second(f: fn() -> u8, g: fn() -> u8)
 {
 }
 
-// ---- A variant without `types.` would match everything: constructor
+// ---- A variant without `types.` would match everything: a variant's path
 
 pub enum Color {
     Red,
